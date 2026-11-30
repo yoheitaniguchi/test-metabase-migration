@@ -629,7 +629,8 @@ URL」は移しません）</td>
 <tr class="odd">
 <td>個人用コレクションの中身</td>
 <td>× 対象外</td>
-<td>必要なものは、事前に共有のコレクションへ移しておきます（5 章）</td>
+<td>個人用コレクションの下に作ったサブコレクションも対象外です。必要なものは、事前に共有のコレクションへ移しておきます（5
+章）</td>
 </tr>
 <tr class="even">
 <td>アクション、セグメント、タイムライン、ドキュメント</td>
@@ -753,9 +754,11 @@ URL」は移しません）</td>
 <tr class="even">
 <td>P-6</td>
 <td>新 DB に、旧 DB
-と<strong>同じテーブル名・列名</strong>でデータが入っている</td>
-<td>新 DB
-の管理者に確認する。名前が違うテーブル・列を使う質問は移せません</td>
+と<strong>同じスキーマ名・テーブル名・列名</strong>でデータが入っている</td>
+<td>新 DB の管理者に確認する（11.9
+のコマンドで旧・新を比べられます）。スキーマ名（PostgreSQL の
+<code>public</code>
+など）も含めて名前で対応づけるため、名前が違うテーブル・列を使う質問は移せません</td>
 </tr>
 <tr class="odd">
 <td>P-7</td>
@@ -1208,8 +1211,20 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 <td>上と同じ理由で、中身が全部対象外のダッシュボードです</td>
 </tr>
 <tr class="odd">
-<td><code>field 123 の新しい ID が見つかりません</code></td>
-<td>新 DB に同じ名前の列がありません。P-6 を確かめます</td>
+<td><code>新環境に対応するものがないため作成しませんでした（field 123）</code></td>
+<td>新 DB
+に同じ名前の列（またはテーブル）がないため、その質問は作っていません。別のものを指したまま作られるのを防ぐためです。P-6
+を確かめ、新 DB を直してから import
+をもう一度実行するか、新環境で質問を作り直します</td>
+</tr>
+<tr class="even">
+<td><code>フィルター … のつながり先が新環境にないので外しました</code></td>
+<td>ダッシュボードのフィルターとカードのつながりを外しました。ダッシュボードを編集してつなぎ直します</td>
+</tr>
+<tr class="odd">
+<td><code>外部キーの参照先の列が新DBにないので…</code></td>
+<td>テーブルメタデータの外部キーの設定を移していません。必要なら 管理 →
+テーブルメタデータ で設定します</td>
 </tr>
 <tr class="even">
 <td><code>セグメント／メジャーの参照は自動で移せません</code></td>
@@ -1230,6 +1245,12 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 <p><strong>確認</strong>：</p>
 <ul>
 <li>「質問の実行」の結果が <code>失敗 0 件</code> であること</li>
+<li><code>[旧も失敗]</code>
+と出た質問は、旧環境でも同じく実行できなかったもの（例：既定値のない必須の変数がある
+SQL
+の質問）です。移行の失敗ではないので、新環境の画面で変数に値を入れて動くかを確かめます。export
+で <code>--run-queries</code> を付けていないと区別できず
+<code>[NG]</code> になります</li>
 <li><code>--run-queries</code> を付けて export
 した場合、<code>行数の差 0 件</code> であること。差があるときは、新 DB
 のデータが旧 DB
@@ -1244,7 +1265,7 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 ■ 質問の実行（新環境）
   [OK  ] カテゴリ別注文数（新ID 40）行数 2 / 旧 2
   [OK  ] 都道府県別の顧客（SQL）（新ID 44）行数 3 / 旧 3
-  結果: 成功 5 件 / 失敗 0 件 / 行数の差 0 件
+  結果: 成功 5 件 / 失敗 0 件 / 旧環境でも失敗 0 件 / 行数の差 0 件
 ■ ダッシュボードのカード数
   [OK  ] 営業ダッシュボード: 4 → 4  https://metabase-new.example.com/dashboard/2</code></pre>
 <p>（この例では、Sample Database を使う 39 件の質問と 1
@@ -1496,10 +1517,15 @@ URL</strong>」に<strong>新環境の URL</strong>
 </tr>
 <tr class="odd">
 <td>verify で <code>[NG]</code> が出る</td>
-<td>新 DB の列・権限・SQL の書き方の違いなど</td>
-<td>表示されたエラー文を読み、新環境の画面でその質問を開いて直す</td>
+<td>新 DB の列・権限・SQL の書き方の違い、必須の変数がある SQL など</td>
+<td>表示されたエラー文を読み、新環境の画面でその質問を開いて直す。「値を選択する必要があります」のような文なら、必須の変数に値を入れずに実行しただけなので、画面で値を入れて動けば問題ありません</td>
 </tr>
 <tr class="even">
+<td><code>通信に失敗しました</code> が途中で出る</td>
+<td>重い質問の実行がタイムアウトした、通信が切れた</td>
+<td>同じコマンドをもう一度実行する（import は続きから進みます）</td>
+</tr>
+<tr class="odd">
 <td>ダッシュボードのフィルターが効かない</td>
 <td>フィルターがつながる列が新 DB にない</td>
 <td>ダッシュボードを編集し、フィルターの対応づけをやり直す</td>
@@ -1646,11 +1672,13 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 <span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, collection_id})&#39;</span></span>
 <span id="cb26-12"><a href="#cb26-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードの購読の一覧（7.3 で作り直す）</span></span>
-<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/pulse&quot;</span> <span class="dt">\</span></span>
-<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, dashboard_id})&#39;</span></span>
-<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問のアラートの件数（7.3 で作り直す）</span></span>
-<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/alert&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;length&#39;</span></span></code></pre></div>
+<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a><span class="co"># ※ /api/pulse と /api/alert は、v0.54 以降は新しい /api/notification に置き換わりつつあり、</span></span>
+<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a><span class="co">#   将来の版でなくなる予定です。動かないときは管理画面で一覧を確かめてください</span></span>
+<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/pulse&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, dashboard_id})&#39;</span></span>
+<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-19"><a href="#cb26-19" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問のアラートの件数（7.3 で作り直す）</span></span>
+<span id="cb26-20"><a href="#cb26-20" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/alert&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;length&#39;</span></span></code></pre></div>
 <h2 id="コレクション質問ダッシュボードの中身を見る">11.11
 コレクション・質問・ダッシュボードの中身を見る</h2>
 <div class="sourceCode" id="cb27"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションの中身</span></span>

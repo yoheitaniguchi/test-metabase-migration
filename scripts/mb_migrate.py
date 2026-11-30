@@ -16,12 +16,12 @@ Metabase（OSS 版）のコンテンツを、REST API だけを使って旧環�
 """
 
 import argparse
+import http.client
 import json
 import os
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -70,7 +70,10 @@ class Metabase:
             res = self.call("POST", "/api/session", {"username": user, "password": password})
             self.headers = {"X-Metabase-Session": res["id"]}
 
-    def call(self, method, path, body=None, retry=3):
+    def call(self, method, path, body=None, retry=None):
+        # 作成の POST は、サーバー側で成功したあとに通信が切れると二重に作られるので、やり直さない
+        if retry is None:
+            retry = 3 if method in ("GET", "PUT") else 1
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.url + path, data=data, method=method)
         for k, v in self.headers.items():
@@ -87,11 +90,13 @@ class Metabase:
                     time.sleep(2 * attempt)
                     continue
                 raise RuntimeError(f"{self.label} {method} {path} が失敗しました（HTTP {e.code}）: {detail}")
-            except urllib.error.URLError as e:
+            except (OSError, http.client.HTTPException) as e:
+                # 接続できない・読み取りのタイムアウト・通信が途中で切れた、など
                 if attempt < retry:
                     time.sleep(2 * attempt)
                     continue
-                raise RuntimeError(f"{self.label} に接続できません: {e.reason}")
+                reason = getattr(e, "reason", None) or e
+                raise RuntimeError(f"{self.label} {method} {path} で通信に失敗しました: {reason}")
 
     def get(self, path):
         return self.call("GET", path)
@@ -143,6 +148,10 @@ def cmd_export(args):
     mb = old_mb()
     out = args.out
     os.makedirs(out, exist_ok=True)
+    try:
+        os.chmod(out, 0o700)  # メールアドレスなどを含むので、本人だけが読めるようにする
+    except OSError:
+        pass
 
     props = mb.get("/api/session/properties")
     version = (props.get("version") or {}).get("tag")
@@ -179,15 +188,19 @@ def cmd_export(args):
     save(os.path.join(out, "users.json"), users)
     log(f"  グループ: {len(groups)} 件 / ユーザー: {len(users)} 件")
 
-    # コレクション（個人用コレクションとゴミ箱は除く）
-    cols = []
-    for c in mb.get("/api/collection"):
-        if not isinstance(c.get("id"), int):
-            continue
-        if c.get("personal_owner_id") or c.get("archived") or c.get("type") == "trash":
+    # コレクション（個人用コレクションとその下のサブコレクション、ゴミ箱は除く）
+    all_cols = [c for c in mb.get("/api/collection") if isinstance(c.get("id"), int)]
+    all_cols.sort(key=lambda c: (c.get("location") or "/").count("/"))
+    cols, kept = [], set()
+    for c in all_cols:
+        if c.get("personal_owner_id") or c.get("is_personal") or c.get("archived") or c.get("type") == "trash":
             continue
         if c.get("namespace"):
             continue
+        ancestors = [int(x) for x in (c.get("location") or "/").split("/") if x]
+        if any(a not in kept for a in ancestors):
+            continue  # 親が対象外（個人用・ゴミ箱など）なら、その下も対象外
+        kept.add(c["id"])
         cols.append(c)
     save(os.path.join(out, "collections.json"), cols)
     log(f"  コレクション: {len(cols)} 件")
@@ -268,15 +281,19 @@ class IdMap:
         raw = load(path, {})
         self.m = {k: {int(a): b for a, b in raw.get(k, {}).items()} for k in self.KINDS}
         self.warnings = []
+        self.missing = []
 
     def save(self):
         save(self.path, {k: {str(a): b for a, b in v.items()} for k, v in self.m.items()})
 
     def get(self, kind, old_id, where=""):
+        """新しい ID を返す。見つからないときは None を返し、missing に記録する。
+        （旧 ID をそのまま返すと、新環境でたまたま同じ ID の別のものを指してしまうため）"""
         if old_id in self.m[kind]:
             return self.m[kind][old_id]
+        self.missing.append(f"{kind} {old_id}")
         self.warnings.append(f"{where}: {kind} {old_id} の新しい ID が見つかりません")
-        return old_id
+        return None
 
     def has(self, kind, old_id):
         return old_id in self.m[kind]
@@ -338,6 +355,27 @@ def remap(obj, ids, where):
     return obj
 
 
+def strip_broken_links(obj):
+    """リンク先が新環境にない「クリック時の動作」を取り除く"""
+    if isinstance(obj, list):
+        return [strip_broken_links(v) for v in obj]
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k == "click_behavior" and isinstance(v, dict) and "targetId" in v and v.get("targetId") is None:
+                continue
+            out[k] = strip_broken_links(v)
+        return out
+    return obj
+
+
+def remap_tracked(obj, ids, where):
+    """remap して、新しい ID が見つからなかったものがあったかも返す"""
+    before = len(ids.missing)
+    res = remap(obj, ids, where)
+    return res, ids.missing[before:]
+
+
 def remap_result_metadata(cols, ids, where):
     """モデルの列の情報（表示名や説明の編集）を、新環境の ID に付け替えて引き継ぐ"""
     out = []
@@ -373,7 +411,19 @@ def card_deps(card):
             for v in o:
                 walk(v)
 
+    def walk_links(o):
+        # 表示設定の「クリックで別の質問へ移動」のリンク先も、先に作る
+        if isinstance(o, dict):
+            if o.get("linkType") == "question" and isinstance(o.get("targetId"), int):
+                deps.add(o["targetId"])
+            for v in o.values():
+                walk_links(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk_links(v)
+
     walk(card.get("dataset_query"))
+    walk_links(card.get("visualization_settings"))
     deps.discard(card["id"])
     return deps
 
@@ -441,10 +491,14 @@ def apply_metadata(mb, ids, old_md, new_md):
         if not ids.has("table", t["id"]):
             continue
         nt = new_tables[ids.m["table"][t["id"]]]
-        body = {k: t.get(k) for k in TABLE_KEYS if k in t and t.get(k) != nt.get(k)}
+        body = {k: t.get(k) for k in TABLE_KEYS
+                if k in t and t.get(k) is not None and t.get(k) != nt.get(k)}
         if body:
-            mb.put(f"/api/table/{nt['id']}", body)
-            n_t += 1
+            try:
+                mb.put(f"/api/table/{nt['id']}", body)
+                n_t += 1
+            except RuntimeError as e:
+                ids.warnings.append(f"テーブル {t['name']} のメタデータを更新できませんでした: {str(e)[:200]}")
         for f in t["fields"]:
             if not ids.has("field", f["id"]):
                 continue
@@ -454,8 +508,14 @@ def apply_metadata(mb, ids, old_md, new_md):
                 if k not in f:
                     continue
                 v = f.get(k)
-                if k == "fk_target_field_id" and isinstance(v, int):
-                    v = ids.get("field", v, f"フィールド {f['name']}")
+                if v is None:
+                    continue  # 既定値（null）は送らない（版によっては null を受け付けない）
+                if k == "fk_target_field_id":
+                    if not ids.has("field", v):
+                        ids.warnings.append(f"列 {t['name']}.{f['name']}: 外部キーの参照先の列が新DBにないので、"
+                                            "外部キーの設定は移していません")
+                        continue
+                    v = ids.m["field"][v]
                 if v != nf.get(k):
                     body[k] = v
             if body:
@@ -463,7 +523,7 @@ def apply_metadata(mb, ids, old_md, new_md):
                     mb.put(f"/api/field/{nf['id']}", body)
                     n_f += 1
                 except RuntimeError as e:
-                    log(f"    [注意] フィールド {t['name']}.{f['name']} のメタデータを更新できませんでした: {e}")
+                    ids.warnings.append(f"列 {t['name']}.{f['name']} のメタデータを更新できませんでした: {str(e)[:200]}")
     log(f"  テーブルのメタデータを {n_t} 件、フィールドのメタデータを {n_f} 件 更新しました")
 
 
@@ -490,7 +550,7 @@ def import_groups_users(src, mb, ids):
 
     old_users = load(os.path.join(src, "users.json"), [])
     new_users = {u["email"].lower(): u for u in as_list(mb.get("/api/user"))}
-    created = 0
+    created = added = 0
     for u in old_users:
         if ids.has("user", u["id"]):
             continue
@@ -499,7 +559,17 @@ def import_groups_users(src, mb, ids):
             continue  # Metabase の内部ユーザーは対象外
         memberships = [{"id": ids.m["group"][gid]} for gid in (u.get("group_ids") or []) if gid in ids.m["group"]]
         if email in new_users:
-            ids.set("user", u["id"], new_users[email]["id"])
+            # 新環境に既にいるユーザー（最初の管理者など）は、足りないグループ所属だけを足す
+            nu = new_users[email]
+            have = set(nu.get("group_ids") or [])
+            for m in memberships:
+                if m["id"] not in have:
+                    try:
+                        mb.post("/api/permissions/membership", {"group_id": m["id"], "user_id": nu["id"]})
+                        added += 1
+                    except RuntimeError as e:
+                        ids.warnings.append(f"ユーザー {u['email']} をグループ {m['id']} に追加できませんでした: {str(e)[:200]}")
+            ids.set("user", u["id"], nu["id"])
             continue
         body = {"first_name": u.get("first_name"), "last_name": u.get("last_name"), "email": u["email"],
                 "user_group_memberships": memberships}
@@ -507,6 +577,8 @@ def import_groups_users(src, mb, ids):
         ids.set("user", u["id"], nu["id"])
         created += 1
     log(f"  ユーザー: {created} 件を作成しました（パスワードは移りません。手順書の 7 章で設定します）")
+    if added:
+        log(f"  既にいたユーザーのグループ所属: {added} 件を足しました")
 
 
 def import_settings(src, mb, ids):
@@ -615,21 +687,31 @@ def import_cards(src, mb, ids, db_map):
             continue
         c = todo[cid]
         where = f"カード {cid}「{c['name']}」"
+        # v0.48 以前はモデルに type がなく dataset: true で表す
+        card_type = c.get("type") or ("model" if c.get("dataset") else "question")
+        dq, miss = remap_tracked(c["dataset_query"], ids, where)
+        params, miss2 = remap_tracked(c.get("parameters") or [], ids, where)
+        if miss or miss2:
+            # 対応する列・テーブル・質問が新環境にないまま作ると、別のものを指したり壊れたりするので作らない
+            msg = f"{where}: 新環境に対応するものがないため作成しませんでした（{', '.join(sorted(set(miss + miss2)))}）"
+            ids.warnings.append(msg)
+            log(f"    [対象外] {msg}")
+            continue
         body = {
             "name": c["name"],
             "description": c.get("description"),
-            "type": c.get("type") or "question",
+            "type": card_type,
             "display": c["display"],
-            "dataset_query": remap(c["dataset_query"], ids, where),
-            "visualization_settings": remap(c.get("visualization_settings") or {}, ids, where),
+            "dataset_query": dq,
+            "visualization_settings": strip_broken_links(remap(c.get("visualization_settings") or {}, ids, where)),
             "collection_id": col_id(ids, c.get("collection_id"), where),
             "collection_position": c.get("collection_position"),
-            "parameters": remap(c.get("parameters") or [], ids, where),
+            "parameters": params,
             "parameter_mappings": remap(c.get("parameter_mappings") or [], ids, where),
         }
-        if c.get("dashboard_id"):
-            body["dashboard_id"] = ids.get("dashboard", c["dashboard_id"], where)
-        if c.get("type") == "model" and c.get("result_metadata"):
+        if c.get("dashboard_id") and ids.has("dashboard", c["dashboard_id"]):
+            body["dashboard_id"] = ids.m["dashboard"][c["dashboard_id"]]
+        if card_type == "model" and c.get("result_metadata"):
             body["result_metadata"] = remap_result_metadata(c["result_metadata"], ids, where)
         if c.get("cache_ttl"):
             body["cache_ttl"] = c["cache_ttl"]
@@ -674,21 +756,43 @@ def import_dashboards(src, mb, ids):
             if dc.get("action_id"):
                 ids.warnings.append(f"{where}: アクションのボタンは移せません。手で作り直してください")
                 continue
+            mappings = []
+            for pm in dc.get("parameter_mappings") or []:
+                npm, miss = remap_tracked(pm, ids, where)
+                if miss:
+                    ids.warnings.append(f"{where}: フィルター {pm.get('parameter_id')} のつながり先が新環境にないので外しました")
+                    continue
+                mappings.append(npm)
+            series = []
+            for sr in dc.get("series") or []:
+                if ids.has("card", sr["id"]):
+                    series.append({"id": ids.m["card"][sr["id"]]})
+                else:
+                    ids.warnings.append(f"{where}: 重ねて表示する質問 {sr['id']} が移っていないので外しました")
             item = {
                 "id": -(i + 1),
                 "card_id": None if card_id is None else ids.m["card"][card_id],
                 "row": dc["row"], "col": dc["col"], "size_x": dc["size_x"], "size_y": dc["size_y"],
-                "visualization_settings": remap(dc.get("visualization_settings") or {}, ids, where),
-                "parameter_mappings": remap(dc.get("parameter_mappings") or [], ids, where),
-                "series": [{"id": ids.get("card", s["id"], where)} for s in dc.get("series") or []],
+                "visualization_settings": strip_broken_links(remap(dc.get("visualization_settings") or {}, ids, where)),
+                "parameter_mappings": mappings,
+                "series": series,
             }
             if dc.get("inline_parameters"):
                 item["inline_parameters"] = dc["inline_parameters"]
             if dc.get("dashboard_tab_id") is not None:
                 item["dashboard_tab_id"] = tab_map.get(dc["dashboard_tab_id"])
             dashcards.append(item)
+        params = []
+        for prm in d.get("parameters") or []:
+            nprm, miss = remap_tracked(prm, ids, where)
+            if miss:
+                # 選択肢の元にしていた質問などが移っていない：選択肢の設定だけ外してフィルターは残す
+                nprm = remap({k: v for k, v in prm.items() if k not in ("values_source_type", "values_source_config")},
+                             ids, where)
+                ids.warnings.append(f"{where}: フィルター「{prm.get('name')}」の選択肢の元が新環境にないので、選択肢の設定を外しました")
+            params.append(nprm)
         body = {
-            "parameters": remap(d.get("parameters") or [], ids, where),
+            "parameters": params,
             "dashcards": dashcards,
             "tabs": tabs,
         }
@@ -714,7 +818,10 @@ def import_permissions(src, mb, ids):
         cur = mb.get("/api/collection/graph")
         groups = {}
         moved = list(ids.m["collection"].items())
+        new_admin = {g["id"] for g in mb.get("/api/permissions/group") if g.get("magic_group_type") == "admin"}
         for gid, new_gid in ids.m["group"].items():
+            if new_gid in new_admin or str(gid) not in old["groups"]:
+                continue  # 管理者グループは常に全権限。旧の権限表にないグループは触らない
             perms = old["groups"].get(str(gid), {})
             # 旧環境の一覧に出てこないコレクションは「権限なし（none）」の意味なので、明示して送る
             new_perms = {str(new_cid): perms.get(str(old_cid), "none") for old_cid, new_cid in moved}
@@ -756,9 +863,15 @@ def import_permissions(src, mb, ids):
                         nv = {}
                         for schema, sv in v.items():
                             if isinstance(sv, dict):
-                                tables = {str(t): "no" for t in new_tables.get((ids.m["database"][dbid], schema), [])}
+                                tables = {}
+                                if k == "create-queries":
+                                    # 書いていないテーブルは「なし」にならないので、新DBの全テーブルを「no」で並べる
+                                    tables = {str(t): "no" for t in new_tables.get((ids.m["database"][dbid], schema), [])}
                                 for t, tv in sv.items():
-                                    tables[str(ids.get("table", int(t), "データの権限"))] = tv
+                                    if not ids.has("table", int(t)):
+                                        ids.warnings.append(f"データの権限: テーブル {t} が新DBにないので、その権限は移していません")
+                                        continue
+                                    tables[str(ids.m["table"][int(t)])] = tv
                                 nv[schema] = tables
                             else:
                                 nv[schema] = sv
@@ -846,7 +959,7 @@ def cmd_verify(args):
     log(f"  ダッシュボード      : {len(dashes)} → {len(ids.m['dashboard'])}")
 
     log("■ 質問の実行（新環境）")
-    ok = ng = diff = 0
+    ok = ng = diff = both = 0
     report = []
     for c in cards:
         if not ids.has("card", c["id"]):
@@ -864,10 +977,14 @@ def cmd_verify(args):
                 mark = "差あり"
             log(f"  [{mark}] {c['name']}（新ID {new_id}）行数 {r.get('row_count')}"
                 + (f" / 旧 {old.get('row_count')}" if old else ""))
+        elif old and old.get("status") != "completed":
+            # 旧環境でも同じく実行できなかった（必須の変数に既定値がない SQL など）。移行の失敗ではない
+            both += 1
+            log(f"  [旧も失敗] {c['name']}（新ID {new_id}）{r.get('error')}")
         else:
             ng += 1
             log(f"  [NG  ] {c['name']}（新ID {new_id}）{r.get('error')}")
-    log(f"  結果: 成功 {ok} 件 / 失敗 {ng} 件 / 行数の差 {diff} 件")
+    log(f"  結果: 成功 {ok} 件 / 失敗 {ng} 件 / 旧環境でも失敗 {both} 件 / 行数の差 {diff} 件")
 
     log("■ ダッシュボードのカード数")
     dng = 0

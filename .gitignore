@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# 移行の作業ファイル（メールアドレスや API キーを含む）
+export/
+env.sh

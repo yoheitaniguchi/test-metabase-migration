@@ -9,6 +9,8 @@ Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移�
 |---|---|
 | [docs/metabase-migration-runbook.md](docs/metabase-migration-runbook.md) | 移行手順書（正本の Markdown） |
 | [docs/metabase-migration-runbook.html](docs/metabase-migration-runbook.html) | 説明用の資料（上の Markdown から作った HTML。ブラウザで開くだけで読めます） |
+| [docs/metabase-migration-runbook-appdb.md](docs/metabase-migration-runbook-appdb.md) | 別の方法の手順書：内部 DB コピー方式（API 方式がとれない場合に使う。内部 DB を丸ごと移し、接続先を新 DB に付け替える） |
+| [docs/metabase-migration-runbook-appdb.html](docs/metabase-migration-runbook-appdb.html) | 上の手順書の HTML |
 | [scripts/mb_migrate.py](scripts/mb_migrate.py) | 移行スクリプト（export → import → verify。Python 3 の標準ライブラリだけで動きます） |
 | [scripts/build_html.sh](scripts/build_html.sh) | Markdown から HTML を作るスクリプト（pandoc 3.x を使います） |
 | docs/assets/ | HTML の見た目（CSS）とひな形 |
@@ -29,7 +31,8 @@ python3 scripts/mb_migrate.py verify
 Markdown を直したら、HTML を作り直してから一緒にコミットします。
 
 ```bash
-bash scripts/build_html.sh
+bash scripts/build_html.sh                                          # 全部の手順書
+bash scripts/build_html.sh docs/metabase-migration-runbook-appdb.md # 1 つだけ
 ```
 
 ## 動作を確かめた環境

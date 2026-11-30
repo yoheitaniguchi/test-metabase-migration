@@ -1,0 +1,244 @@
+/* Metabase 移行手順書（HTML 版）のスタイル */
+:root {
+  --bg: #f7f8fa;
+  --paper: #ffffff;
+  --ink: #1f2933;
+  --ink-soft: #52606d;
+  --line: #e1e5ea;
+  --accent: #2f6fbe;
+  --accent-soft: #e8f0fb;
+  --note-bg: #fff8e6;
+  --note-line: #e3a008;
+  --code-bg: #1e2430;
+  --code-ink: #e6edf3;
+  --inline-code-bg: #eef1f5;
+  --th-bg: #f0f3f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161c;
+    --paper: #1a1f27;
+    --ink: #e4e8ee;
+    --ink-soft: #a3adba;
+    --line: #2e3643;
+    --accent: #7fb0f0;
+    --accent-soft: #1f2d42;
+    --note-bg: #2b2414;
+    --note-line: #d69e2e;
+    --code-bg: #0d1117;
+    --code-ink: #e6edf3;
+    --inline-code-bg: #262d38;
+    --th-bg: #222a35;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161c;
+  --paper: #1a1f27;
+  --ink: #e4e8ee;
+  --ink-soft: #a3adba;
+  --line: #2e3643;
+  --accent: #7fb0f0;
+  --accent-soft: #1f2d42;
+  --note-bg: #2b2414;
+  --note-line: #d69e2e;
+  --code-bg: #0d1117;
+  --code-ink: #e6edf3;
+  --inline-code-bg: #262d38;
+  --th-bg: #222a35;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.85;
+  max-width: none;
+  padding: 0;
+}
+
+/* 表紙 */
+header#title-block-header {
+  background: linear-gradient(135deg, #1f4e8c, #2f6fbe 60%, #4a90d9);
+  color: #fff;
+  padding: 48px 24px 40px;
+  margin: 0;
+  text-align: left;
+}
+header#title-block-header .title {
+  max-width: 1180px;
+  margin: 0 auto;
+  font-size: 2rem;
+  line-height: 1.4;
+  border: none;
+  color: #fff;
+}
+header#title-block-header .subtitle {
+  max-width: 1180px;
+  margin: 8px auto 0;
+  font-size: 1.05rem;
+  opacity: 0.9;
+}
+
+/* 2 段組み：目次と本文 */
+.layout {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 32px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+nav#TOC {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 12px 16px 8px;
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+nav#TOC::before {
+  content: "目次";
+  display: block;
+  font-weight: 700;
+  padding: 0 0 8px 12px;
+  color: var(--ink-soft);
+}
+nav#TOC ul { list-style: none; margin: 0; padding-left: 12px; }
+nav#TOC > ul > li { margin: 4px 0; }
+nav#TOC > ul > li > a { font-weight: 600; }
+nav#TOC ul ul { display: none; }
+nav#TOC li.open > ul { display: block; }
+nav#TOC a { color: var(--ink); text-decoration: none; display: block; padding: 2px 6px; border-radius: 6px; }
+nav#TOC a:hover { background: var(--accent-soft); }
+nav#TOC a.active { background: var(--accent-soft); color: var(--accent); }
+
+main {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 40px 40px;
+  min-width: 0;
+}
+
+h1 {
+  font-size: 1.55rem;
+  margin: 48px 0 16px;
+  padding: 0 0 10px;
+  border-bottom: 3px solid var(--accent);
+}
+h2 {
+  font-size: 1.2rem;
+  margin: 36px 0 12px;
+  padding-left: 12px;
+  border-left: 5px solid var(--accent);
+}
+h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+
+a { color: var(--accent); }
+p, ul, ol { margin: 10px 0; }
+li { margin: 4px 0; }
+strong { color: inherit; }
+
+/* 表 */
+.table-wrap { overflow-x: auto; margin: 14px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; line-height: 1.6; }
+/* pandoc が付ける列幅の指定を外し、中身に合わせた幅にする */
+col { width: auto !important; }
+table.short-first tr > :first-child { white-space: nowrap; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: left; }
+th { background: var(--th-bg); white-space: nowrap; }
+tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--th-bg) 40%, transparent); }
+
+/* 注意・ポイント */
+blockquote {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--note-bg);
+  border-left: 5px solid var(--note-line);
+  border-radius: 0 8px 8px 0;
+}
+blockquote p { margin: 4px 0; }
+
+/* コード */
+code {
+  font-family: "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK JP", monospace;
+  font-size: 0.88em;
+}
+:not(pre) > code {
+  background: var(--inline-code-bg);
+  padding: 1px 6px;
+  border-radius: 4px;
+  word-break: break-all;
+}
+.code-wrap { position: relative; margin: 14px 0; }
+pre {
+  background: var(--code-bg);
+  color: var(--code-ink);
+  padding: 16px 18px;
+  border-radius: 10px;
+  overflow-x: auto;
+  line-height: 1.6;
+  margin: 0;
+}
+pre code { background: none; padding: 0; color: inherit; }
+pre code span { color: inherit; }
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6edf3;
+  cursor: pointer;
+}
+.copy-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.copy-btn.done { background: #2f855a; border-color: #2f855a; }
+
+.theme-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* スマホ・タブレット */
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; padding: 16px 16px 64px; gap: 16px; }
+  nav#TOC { position: static; max-height: none; }
+  main { padding: 4px 16px 24px; }
+  header#title-block-header { padding: 32px 16px 28px; }
+  header#title-block-header .title { font-size: 1.5rem; }
+}
+
+/* 印刷 */
+@media print {
+  body { background: #fff; color: #000; }
+  .layout { display: block; padding: 0; }
+  nav#TOC, .copy-btn, .theme-toggle { display: none; }
+  main { border: none; padding: 0; }
+  header#title-block-header { background: none; color: #000; padding: 0 0 16px; }
+  header#title-block-header .title { color: #000; }
+  pre { white-space: pre-wrap; background: #f4f4f4; color: #000; border: 1px solid #ccc; }
+  h1 { page-break-before: always; }
+  h1:first-of-type { page-break-before: avoid; }
+}

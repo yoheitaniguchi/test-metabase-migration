@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="$lang$">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title$</title>
+<style>
+$styles.html()$
+</style>
+$for(css)$
+<link rel="stylesheet" href="$css$">
+$endfor$
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">$title$</h1>
+$if(subtitle)$
+<p class="subtitle">$subtitle$</p>
+$endif$
+</header>
+<div class="layout">
+<nav id="TOC" aria-label="目次">
+$table-of-contents$
+</nav>
+<main>
+$body$
+</main>
+</div>
+<button class="theme-toggle" type="button" aria-label="表示の明るさを切り替える">明暗を切り替え</button>
+<script>
+(function () {
+  // 表は横にはみ出さないように枠で囲む
+  document.querySelectorAll("main table").forEach(function (t) {
+    var w = document.createElement("div");
+    w.className = "table-wrap";
+    t.parentNode.insertBefore(w, t);
+    w.appendChild(t);
+    // 1 列目が「P-1」のような短い番号だけの表は、番号を折り返さない
+    var firsts = Array.prototype.map.call(t.querySelectorAll("tr > :first-child"), function (c) { return c.textContent.trim(); });
+    if (firsts.every(function (x) { return x.length <= 6; })) t.classList.add("short-first");
+  });
+
+  // コードに「コピー」ボタンを付ける
+  document.querySelectorAll("main pre").forEach(function (pre) {
+    var wrap = document.createElement("div");
+    wrap.className = "code-wrap";
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copy-btn";
+    btn.textContent = "コピー";
+    btn.addEventListener("click", function () {
+      var text = pre.innerText.replace(/\n$$/, "");
+      var done = function () {
+        btn.textContent = "コピーしました";
+        btn.classList.add("done");
+        setTimeout(function () { btn.textContent = "コピー"; btn.classList.remove("done"); }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallback(text); done(); });
+      } else { fallback(text); done(); }
+    });
+    wrap.appendChild(btn);
+  });
+  function fallback(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  // 目次：いま読んでいる章を目立たせ、その章の節だけを開く
+  var links = Array.prototype.slice.call(document.querySelectorAll("nav#TOC a"));
+  var targets = links.map(function (a) {
+    return document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1)));
+  });
+  function update() {
+    var idx = 0;
+    for (var i = 0; i < targets.length; i++) {
+      if (targets[i] && targets[i].getBoundingClientRect().top < 120) idx = i;
+    }
+    links.forEach(function (a, i) { a.classList.toggle("active", i === idx); });
+    document.querySelectorAll("nav#TOC > ul > li").forEach(function (li) {
+      li.classList.toggle("open", li.contains(links[idx]));
+    });
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  update();
+
+  // 明暗の切り替え（選んだものはこのブラウザにだけ覚える）
+  var root = document.documentElement;
+  try { var saved = localStorage.getItem("runbook-theme"); if (saved) root.setAttribute("data-theme", saved); } catch (e) {}
+  document.querySelector(".theme-toggle").addEventListener("click", function () {
+    var dark = root.getAttribute("data-theme")
+      ? root.getAttribute("data-theme") === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var next = dark ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("runbook-theme", next); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>

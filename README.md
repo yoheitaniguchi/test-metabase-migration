@@ -1,3 +1,39 @@
 # test-metabase-migration
 
-Metabase（OSS 版）を、旧環境から新環境へ Metabase API で移すための手順書と移行スクリプトです。
+Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移すための手順書と移行スクリプトです。
+データベースの中身や Metabase のアプリケーション DB はコピーせず、新環境は新しい DB に接続します。
+
+## 中身
+
+| ファイル | 内容 |
+|---|---|
+| [docs/metabase-migration-runbook.md](docs/metabase-migration-runbook.md) | 移行手順書（正本の Markdown） |
+| [docs/metabase-migration-runbook.html](docs/metabase-migration-runbook.html) | 説明用の資料（上の Markdown から作った HTML。ブラウザで開くだけで読めます） |
+| [scripts/mb_migrate.py](scripts/mb_migrate.py) | 移行スクリプト（export → import → verify。Python 3 の標準ライブラリだけで動きます） |
+| [scripts/build_html.sh](scripts/build_html.sh) | Markdown から HTML を作るスクリプト（pandoc 3.x を使います） |
+| docs/assets/ | HTML の見た目（CSS）とひな形 |
+
+## 使い方の要点
+
+```bash
+source env.sh                                   # 接続先と API キー（手順書 6.2）
+python3 scripts/mb_migrate.py export --run-queries
+python3 scripts/mb_migrate.py import --db-map <旧DBのID>:<新DBのID>
+python3 scripts/mb_migrate.py verify
+```
+
+詳しくは手順書を見てください。
+
+## 手順書を直したとき
+
+Markdown を直したら、HTML を作り直してから一緒にコミットします。
+
+```bash
+bash scripts/build_html.sh
+```
+
+## 動作を確かめた環境
+
+- Metabase OSS v0.65.7.4（旧・新とも）、データの DB は PostgreSQL 16
+- 架空のデータで、質問（クエリビルダー・SQL・フィールドフィルター・スニペット）、モデル（列の表示名の編集を含む）、モデルを元にした質問、ダッシュボード（タブ・フィルター・テキストカード・ダッシュボード専用の質問）、テーブルと列のメタデータ、設定、グループ・ユーザー、コレクションとデータの権限が移ることを確かめています
+- 新環境ではテーブルと列の ID が旧環境と違う状態にして、ID の付け替えを確かめています

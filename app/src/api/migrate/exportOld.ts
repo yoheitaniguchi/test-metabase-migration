@@ -29,6 +29,21 @@ async function listOrEmpty(mb: Metabase, path: string): Promise<JsonObject[]> {
   }
 }
 
+// 旧環境で質問を 1 つ実行して、行数を数える（Python の run_card と同じ形で記録する）。
+// 質問そのものの失敗は記録して続けるが、ログイン切れ・権限がない・止めたときは、残りを送り続けないよう止める
+async function runCard(mb: Metabase, id: number, signal?: AbortSignal): Promise<JsonObject> {
+  let r: { status?: string; row_count?: number; error?: Json };
+  try {
+    r = await mb.post(`/api/card/${id}/query`, {});
+  } catch (e) {
+    if (signal?.aborted || (e instanceof MetabaseError && (e.status === 401 || e.status === 403))) throw e;
+    return { status: 'error', error: (e instanceof Error ? e.message : String(e)).slice(0, 300) };
+  }
+  if (r.status !== 'completed')
+    return { status: r.status || 'error', error: (r.error === undefined || r.error === null ? 'None' : String(r.error)).slice(0, 300) };
+  return { status: 'completed', row_count: r.row_count ?? null };
+}
+
 export interface ExportOptions {
   runQueries: boolean;
   onProgress: (text: string) => void;
@@ -115,9 +130,7 @@ export async function exportOld(mb: Metabase, o: ExportOptions): Promise<ExportB
     oldRowCounts = {};
     for (const [i, c] of cards.entries()) {
       step(`旧環境で質問を実行しています（${i + 1} / ${cards.length}）`);
-      const r = await mb.runCard(c['id'] as number);
-      oldRowCounts[String(c['id'])] =
-        r.status === 'completed' ? { status: 'completed', row_count: r.rowCount } : { status: r.status, error: (r.error ?? '').slice(0, 300) };
+      oldRowCounts[String(c['id'])] = await runCard(mb, c['id'] as number, o.signal);
     }
   }
 

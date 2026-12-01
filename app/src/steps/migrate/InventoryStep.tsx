@@ -1,6 +1,6 @@
 // 環境の移行 ステップ 2：棚卸しの一覧（Python の inventory と同じ 6 つの表）。CSV で保存できる
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportBundle } from '../../core/migrate/bundle';
 import { buildInventory, displayText, toCsv, type InventoryTable } from '../../core/migrate/inventory';
 import { Counts, Notice, Tabs, downloadText } from '../../ui';
@@ -18,16 +18,25 @@ export function InventoryStep({ bundle }: { bundle: ExportBundle }) {
   const rows = q ? t.rows.filter((r) => r.some((v) => displayText(v).toLowerCase().includes(q))) : t.rows;
 
   const [saving, setSaving] = useState(false);
+  // 保存の途中でほかの画面へ移ったら、残りは保存しない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const saveAll = async () => {
     setSaving(true);
     try {
       for (const x of tables) {
+        if (!alive.current) return;
         saveCsv(x);
         // 続けて保存すると、ブラウザによっては 2 つめ以降を止めるので、少し間をあける
         await new Promise((r) => setTimeout(r, 400));
       }
     } finally {
-      setSaving(false);
+      if (alive.current) setSaving(false);
     }
   };
 

@@ -23,6 +23,7 @@ export function ExportStep({
   const [runQueries, setRunQueries] = useState(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false); // ファイル・フォルダを読み込んでいる
   const stop = useRef<AbortController | null>(null);
 
   const run = async () => {
@@ -50,10 +51,13 @@ export function ExportStep({
     input.value = ''; // 同じファイルを直して選び直しても読み込めるように
     if (!file) return;
     setError('');
+    setLoading(true);
     try {
       onBundle(bundleFromJson(await file.text()), true);
     } catch (e) {
       setError(e instanceof BundleError ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -63,6 +67,7 @@ export function ExportStep({
     input.value = ''; // 同じフォルダを選び直しても読み込めるように
     if (list.length === 0) return;
     setError('');
+    setLoading(true);
     try {
       const files: Record<string, Json> = {};
       for (const f of list) {
@@ -78,6 +83,8 @@ export function ExportStep({
       onBundle(bundleFromFiles(files), true);
     } catch (e) {
       setError(e instanceof BundleError ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -87,7 +94,7 @@ export function ExportStep({
     onBundle(bundle, true);
   };
 
-  const running = !!progress;
+  const running = !!progress || loading;
 
   return (
     <section>
@@ -104,9 +111,9 @@ export function ExportStep({
         </div>
         <div className="actions">
           <button className="primary" onClick={run} disabled={!mb || running}>
-            {running ? '読み出しています…' : bundle ? '旧環境から読み出し直す' : '旧環境から読み出す'}
+            {progress ? '読み出しています…' : bundle ? '旧環境から読み出し直す' : '旧環境から読み出す'}
           </button>
-          {running && (
+          {!!progress && (
             <button onClick={() => stop.current?.abort()}>途中で止める</button>
           )}
           {!mb && <span className="muted small">旧環境につなぐと読み出せます（ステップ 0）</span>}

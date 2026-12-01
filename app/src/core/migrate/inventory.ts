@@ -243,7 +243,7 @@ export const cardDb = (c: Row): Json => {
 function channelSummary(o: Row): string {
   const out: string[] = [];
   for (const ch of (or(o['channels'], []) as Row[]) ?? []) {
-    if (!(ch['enabled'] ?? true)) continue;
+    if ('enabled' in ch && !truthy(ch['enabled'])) continue; // Python の not ch.get("enabled", True) と同じ
     let when = pyStr(or(ch['schedule_type'], ''));
     if (truthy(ch['schedule_day'])) when += ` ${pyStr(ch['schedule_day'])}`;
     if (ch['schedule_hour'] !== undefined && ch['schedule_hour'] !== null) when += ` ${pyStr(ch['schedule_hour'])} 時`;

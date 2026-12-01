@@ -67,14 +67,59 @@ describe('旧環境の読み出し：途中で止める', () => {
     const ctrl = new AbortController();
     let runs = 0;
     const mb = fakeMb();
-    (mb as unknown as { runCard: () => Promise<unknown> }).runCard = async () => {
+    (mb as unknown as { post: () => Promise<unknown> }).post = async () => {
       runs++;
       ctrl.abort();
-      return { status: 'error', rowCount: 0, error: '止めたので送っていません' };
+      throw new MetabaseError('止めたので送っていません', 0);
     };
     (mb as unknown as { get: (p: string) => Promise<unknown> }).get = ((orig) => async (p: string) =>
       p === '/api/card?f=all' ? [{ id: 1 }, { id: 2 }, { id: 3 }] : p.startsWith('/api/card/') ? { id: Number(p.slice(10)) } : orig(p))(mb.get);
-    await expect(exportOld(mb, { runQueries: true, onProgress: () => {}, signal: ctrl.signal })).rejects.toThrow('途中で止めました');
+    await expect(exportOld(mb, { runQueries: true, onProgress: () => {}, signal: ctrl.signal })).rejects.toThrow('止めた');
     expect(runs).toBe(1);
+  });
+});
+
+describe('旧環境の読み出し：本物の呼び出し口で（fetch を差し替え）', () => {
+  const run = async (queryStatus: number) => {
+    const seen: { url: string; credentials?: string }[] = [];
+    const routes: Record<string, unknown> = {
+      '/api/session/properties': { version: { tag: 'v0.48.5' } },
+      '/api/setting': [],
+      '/api/database': { data: [{ id: 2, name: '販売DB', engine: 'postgres', details: { host: 'h', password: 'p' } }] },
+      '/api/database/2/metadata?include_hidden=true': { id: 2, details: { password: 'p' }, tables: [] },
+      '/api/card?f=all': [{ id: 1, collection_id: null }, { id: 2, collection_id: null }],
+      '/api/card/1': { id: 1, name: 'Q1' },
+      '/api/card/2': { id: 2, name: 'Q2' },
+      '/api/collection/graph': { revision: 1, groups: {} },
+      '/api/permissions/graph': { revision: 1, groups: {} },
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const path = url.replace('http://old', '');
+      seen.push({ url: path, credentials: init.credentials });
+      if (path.endsWith('/query')) {
+        if (queryStatus !== 200) return new Response('Unauthenticated', { status: queryStatus });
+        return new Response(JSON.stringify(path.includes('/2/') ? { status: 'failed', error: '変数がない' } : { status: 'completed', row_count: 3 }));
+      }
+      return new Response(JSON.stringify(path in routes ? routes[path] : []));
+    }) as typeof fetch;
+    try {
+      const mb = new Metabase('http://old', { kind: 'session', id: 's' });
+      return { result: await exportOld(mb, { runQueries: true, onProgress: () => {} }), seen };
+    } finally {
+      globalThis.fetch = orig;
+    }
+  };
+
+  it('クッキーを使わず、接続設定の秘密を残さず、質問の行数を Python と同じ形で記録する', async () => {
+    const { result, seen } = await run(200);
+    expect(seen.every((s) => s.credentials === 'omit')).toBe(true);
+    expect(result.metadata['2']).not.toHaveProperty('details');
+    expect(result.databases[0]!['details']).toEqual({ host: 'h' });
+    expect(result.old_row_counts).toEqual({ '1': { status: 'completed', row_count: 3 }, '2': { status: 'failed', error: '変数がない' } });
+  });
+
+  it('質問の実行中にログインが切れたら、残りを送らずに止める', async () => {
+    await expect(run(401)).rejects.toThrow('401');
   });
 });

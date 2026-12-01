@@ -6,6 +6,7 @@ Metabase（OSS 版）のコンテンツを、REST API だけを使って旧環�
   export : 旧環境から設定・コレクション・質問・ダッシュボードなどを JSON に書き出す
   import : 書き出した JSON を新環境に登録する（ID の付け替えも行う）
   verify : 新環境に移った件数と、質問が実行できるかを確かめる
+  inventory : export の JSON から、旧環境の棚卸しの一覧（CSV）を作る（Metabase には接続しない）
 
 - 旧・新とも Metabase v0.48.5 で動作を確かめています（データソースは PostgreSQL 15）
 - Python 3.8 以上の標準ライブラリだけで動きます（pip install は不要です）
@@ -18,9 +19,11 @@ Metabase（OSS 版）のコンテンツを、REST API だけを使って旧環�
 """
 
 import argparse
+import csv
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -188,9 +191,10 @@ def cmd_export(args):
 
     # データベースとメタデータ（テーブル・フィールド）
     dbs = [d for d in as_list(mb.get("/api/database")) if not d.get("is_audit")]
-    save(os.path.join(out, "databases.json"), [{"id": d["id"], "name": d["name"], "engine": d["engine"]} for d in dbs])
+    save(os.path.join(out, "databases.json"), [database_summary(d) for d in dbs])
     for d in dbs:
         md = mb.get(f"/api/database/{d['id']}/metadata?include_hidden=true")
+        md.pop("details", None)  # 接続設定は databases.json に、秘密の値を除いて残す
         save(os.path.join(out, f"metadata_db{d['id']}.json"), md)
     log(f"  データベース: {len(dbs)} 件（{', '.join(str(d['id']) + ':' + d['name'] for d in dbs)}）")
 
@@ -270,6 +274,27 @@ def cmd_export(args):
     for d in dskipped:
         log(f"    対象外: ダッシュボード {d['id']}「{d['name']}」")
 
+    # 対象外にしたもの（棚卸しの一覧に載せるため）
+    personal = {c["id"]: c for c in all_cols if c["id"] not in col_ids}
+    excluded = [{"kind": kind, "id": x["id"], "name": x.get("name"), "collection_id": x.get("collection_id"),
+                 "collection_name": (personal.get(x.get("collection_id")) or {}).get("name"),
+                 "reason": "個人用コレクションなど、移行の対象外のコレクションにある"}
+                for kind, items in (("card", skipped), ("dashboard", dskipped)) for x in items]
+    excluded += [{"kind": "collection", "id": c["id"], "name": c.get("name"), "collection_id": None,
+                  "collection_name": None, "reason": "個人用コレクション、またはその下のコレクション"}
+                 for c in personal.values() if not c.get("archived")]
+    save(os.path.join(out, "excluded.json"), excluded)
+
+    # ダッシュボードの購読と質問のアラート（自動では移らない。棚卸しの一覧に載せるため）
+    for name, path in (("pulses", "/api/pulse"), ("alerts", "/api/alert")):
+        try:
+            items = [x for x in as_list(mb.get(path)) if not x.get("archived")]
+        except RuntimeError:
+            items = []
+        save(os.path.join(out, f"{name}.json"), items)
+    log(f"  購読: {len(load(os.path.join(out, 'pulses.json'), []))} 件 / "
+        f"アラート: {len(load(os.path.join(out, 'alerts.json'), []))} 件（手作業で作り直すもの）")
+
     # 権限
     save(os.path.join(out, "collection_graph.json"), mb.get("/api/collection/graph"))
     save(os.path.join(out, "permissions_graph.json"), mb.get("/api/permissions/graph"))
@@ -284,6 +309,28 @@ def cmd_export(args):
         log(f"  旧環境での実行結果の行数: {len(counts)} 件を記録しました")
 
     log(f"書き出しが終わりました → {out}")
+
+
+# データソースの接続設定のうち、書き出さない項目（パスワード・鍵・トークンなど）
+SECRET_KEY_PATTERN = re.compile(r"pass|secret|token|key|cert|private|credential", re.I)
+
+
+def redact_inline(v):
+    """接続文字列の中のパスワード（password=… など）を伏せる"""
+    if isinstance(v, str):
+        return re.sub(r"(?i)\b(password|passwd|pwd)=[^;&\s]*", r"\1=***", v)
+    return v
+
+
+def database_summary(d):
+    """DB の定義を、パスワードなどの秘密の値を除いて残す"""
+    details = {k: redact_inline(v) for k, v in (d.get("details") or {}).items() if not SECRET_KEY_PATTERN.search(k)}
+    keys = ["id", "name", "engine", "description", "timezone", "is_full_sync", "is_on_demand",
+            "auto_run_queries", "metadata_sync_schedule", "cache_field_values_schedule", "cache_ttl",
+            "refingerprint", "dbms_version", "is_sample", "created_at", "updated_at"]
+    out = {k: d.get(k) for k in keys if k in d}
+    out["details"] = details
+    return out
 
 
 def run_card(mb, card_id):
@@ -1107,6 +1154,456 @@ def cmd_verify(args):
         sys.exit(1)
 
 
+# ---------------------------------------------------------------------------
+# inventory（旧環境の棚卸し。export の JSON だけを読み、Metabase には接続しない）
+# ---------------------------------------------------------------------------
+# 質問の中で、列がどこに使われているかの呼び名
+CLAUSE_LABELS = {
+    "filter": "絞り込み", "breakout": "グループ化", "aggregation": "集計", "order-by": "並べ替え",
+    "fields": "表示する列", "expressions": "カスタム列", "joins": "結合", "condition": "結合の条件",
+}
+FILTER_OPS = {
+    "=": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≦", ">=": "≧",
+    "contains": "を含む", "does-not-contain": "を含まない", "starts-with": "で始まる", "ends-with": "で終わる",
+}
+
+
+class Catalog:
+    """export した DB・テーブル・列・カードの ID から、名前を引く"""
+
+    def __init__(self, src):
+        self.dbs = {d["id"]: d for d in load(os.path.join(src, "databases.json"), [])}
+        self.tables, self.fields = {}, {}
+        for db_id in self.dbs:
+            md = load(os.path.join(src, f"metadata_db{db_id}.json"), {"tables": []})
+            for t in md.get("tables", []):
+                t = dict(t, db_id=db_id)
+                self.tables[t["id"]] = t
+                for f in t.get("fields", []):
+                    self.fields[f["id"]] = dict(f, table_id=t["id"])
+        self.cards = {c["id"]: c for c in load(os.path.join(src, "cards.json"), [])}
+        self.collections = {c["id"]: c for c in load(os.path.join(src, "collections.json"), [])}
+        self.users = {u["id"]: u for u in load(os.path.join(src, "users.json"), [])}
+        self.segments = {x["id"]: x for x in load(os.path.join(src, "segments.json"), [])}
+        self.metrics = {x["id"]: x for x in load(os.path.join(src, "metrics.json"), [])}
+
+    def db_name(self, db_id):
+        d = self.dbs.get(db_id)
+        return d["name"] if d else (f"DB {db_id}" if db_id else "")
+
+    def table_name(self, table_id):
+        t = self.tables.get(table_id)
+        if not t:
+            return f"テーブル {table_id}"
+        return f"{t['schema']}.{t['name']}" if t.get("schema") else t["name"]
+
+    def field_name(self, field_id):
+        f = self.fields.get(field_id)
+        if not f:
+            return f"列 {field_id}"
+        return f"{self.table_name(f['table_id'])}.{f['name']}"
+
+    def card_name(self, card_id):
+        c = self.cards.get(card_id)
+        return f"{c['name']}（{card_id}）" if c else f"カード {card_id}"
+
+    def collection_path(self, collection_id):
+        if collection_id is None:
+            return "（ルート）"
+        c = self.collections.get(collection_id)
+        if not c:
+            return f"コレクション {collection_id}"
+        parents = [int(x) for x in (c.get("location") or "/").split("/") if x]
+        names = [self.collections[p]["name"] if p in self.collections else str(p) for p in parents]
+        return " / ".join(names + [c["name"]])
+
+    def user_name(self, obj):
+        u = obj.get("creator") or self.users.get(obj.get("creator_id")) or {}
+        return u.get("common_name") or " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) \
+            or u.get("email") or ""
+
+    def ref(self, x):
+        """MBQL の列の参照（["field", id, opts] など）を、人が読める名前にする"""
+        if isinstance(x, list) and x:
+            if x[0] == "field" and len(x) >= 2:
+                name = self.field_name(x[1]) if isinstance(x[1], int) else str(x[1])
+                opts = x[2] if len(x) > 2 and isinstance(x[2], dict) else {}
+                if opts.get("temporal-unit"):
+                    name += f"（{opts['temporal-unit']}）"
+                if opts.get("join-alias"):
+                    name += f"［結合: {opts['join-alias']}］"
+                return name
+            if x[0] == "expression" and len(x) >= 2:
+                return f"カスタム列「{x[1]}」"
+            if x[0] == "segment" and len(x) >= 2:
+                s = self.segments.get(x[1])
+                return f"セグメント「{s['name']}」" if s else f"セグメント {x[1]}"
+            if x[0] == "metric" and len(x) == 2:
+                m = self.metrics.get(x[1])
+                return f"メトリック「{m['name']}」" if m else f"メトリック {x[1]}"
+            if x[0] == "aggregation" and len(x) >= 2:
+                return f"集計 {x[1]} 番目"
+            if x[0] == "template-tag" and len(x) >= 2:
+                return f"SQL の変数「{x[1]}」"
+            if x[0] == "dimension" and len(x) >= 2:
+                return self.ref(x[1])
+        return json.dumps(x, ensure_ascii=False)
+
+    def render_filter(self, clause):
+        """MBQL の絞り込みの条件を、人が読める文にする（知らない形は JSON のまま）"""
+        if not isinstance(clause, list) or not clause:
+            return json.dumps(clause, ensure_ascii=False)
+        op, args = clause[0], clause[1:]
+        if op in ("and", "or"):
+            joiner = " かつ " if op == "and" else " または "
+            return "(" + joiner.join(self.render_filter(a) for a in args) + ")"
+        if op == "not" and args:
+            return f"NOT {self.render_filter(args[0])}"
+        if op == "segment":
+            return self.ref(clause)
+        if op in FILTER_OPS and args:
+            values = [a for a in args[1:] if not isinstance(a, dict)]
+            shown = " / ".join(json.dumps(v, ensure_ascii=False) for v in values)
+            word = FILTER_OPS[op]
+            if word in ("=", "≠", "<", ">", "≦", "≧"):
+                return f"{self.ref(args[0])} {word} {shown}"
+            return f"{self.ref(args[0])} が {shown} {word}"
+        if op == "between" and len(args) >= 3:
+            return f"{self.ref(args[0])} が {args[1]} から {args[2]} まで"
+        if op == "is-null" and args:
+            return f"{self.ref(args[0])} が空"
+        if op == "not-null" and args:
+            return f"{self.ref(args[0])} が空でない"
+        if op == "is-empty" and args:
+            return f"{self.ref(args[0])} が空（空文字を含む）"
+        if op == "not-empty" and args:
+            return f"{self.ref(args[0])} が空でない（空文字を除く）"
+        if op == "time-interval" and len(args) >= 3:
+            return f"{self.ref(args[0])} が {args[1]} {args[2]}（期間）"
+        return json.dumps(clause, ensure_ascii=False)
+
+
+def channel_summary(obj):
+    """購読・アラートの送り先と予定を短く書く"""
+    out = []
+    for ch in obj.get("channels") or []:
+        if not ch.get("enabled", True):
+            continue
+        when = ch.get("schedule_type") or ""
+        if ch.get("schedule_day"):
+            when += f" {ch['schedule_day']}"
+        if ch.get("schedule_hour") is not None:
+            when += f" {ch['schedule_hour']} 時"
+        to = len(ch.get("recipients") or [])
+        out.append(f"{ch.get('channel_type')}（{when.strip()}、宛先 {to} 件）")
+    return " / ".join(out)
+
+
+def card_kind(card):
+    if card.get("dataset") or card.get("type") == "model":
+        return "モデル"
+    if card.get("type") == "metric":
+        return "メトリック（質問）"
+    return "質問"
+
+
+def query_kind(card):
+    return "SQL" if (card.get("dataset_query") or {}).get("type") == "native" else "クエリビルダー"
+
+
+def mbql_usage(catalog, query):
+    """クエリビルダーの質問から、使うテーブル・列・元の質問などを集める。
+    戻り値は (使い方, テーブルID, 列ID, 補足) の並び"""
+    rows = []
+
+    def walk(o, label):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k == "source-table":
+                    if isinstance(v, int):
+                        rows.append(("元のテーブル" if label == "" else label, v, None, ""))
+                    elif isinstance(v, str) and v.startswith("card__"):
+                        rows.append(("元の質問・モデル", None, None, catalog.card_name(int(v[6:]))))
+                    continue
+                if k == "source-query":
+                    walk(v, label)
+                    continue
+                walk(v, CLAUSE_LABELS.get(k, label))
+        elif isinstance(o, list):
+            if len(o) >= 2 and o[0] == "field" and isinstance(o[1], int):
+                f = catalog.fields.get(o[1])
+                rows.append((label or "その他", f["table_id"] if f else None, o[1], ""))
+                opts = o[2] if len(o) > 2 and isinstance(o[2], dict) else {}
+                fk = opts.get("source-field")
+                if isinstance(fk, int):
+                    # 外部キーをたどって別のテーブルの列を使っている（暗黙の結合）
+                    k = catalog.fields.get(fk)
+                    rows.append(("外部キーで結合", k["table_id"] if k else None, fk, ""))
+                return
+            if len(o) == 2 and o[0] in ("segment", "metric") and isinstance(o[1], int):
+                rows.append((label or "その他", None, None, catalog.ref(o)))
+                return
+            for v in o:
+                walk(v, label)
+
+    walk(query, "")
+    return rows
+
+
+def sql_tables(catalog, db_id, sql):
+    """SQL の FROM・JOIN の後ろの名前を、その DB のテーブルと突き合わせる（推定）"""
+    names = re.findall(r'(?i)\b(?:from|join)\s+((?:"?[\w$]+"?\.)?"?[\w$]+"?)', sql or "")
+    found = []
+    for n in names:
+        parts = [p.strip('"').lower() for p in n.split(".")]
+        for t in catalog.tables.values():
+            if t["db_id"] != db_id or t["name"].lower() != parts[-1]:
+                continue
+            if len(parts) == 2 and (t.get("schema") or "").lower() != parts[0]:
+                continue
+            if t["id"] not in found:
+                found.append(t["id"])
+    return found
+
+
+def excel_safe(v):
+    """CSV を Excel で開いたときに、値が数式として動かないようにする"""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "はい" if v else "いいえ"
+    if isinstance(v, (dict, list)):
+        v = json.dumps(v, ensure_ascii=False)
+    v = str(v)
+    if v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
+def write_csv(path, header, rows):
+    # Excel で文字化けしないよう、BOM つきの UTF-8 で書く
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        for r in rows:
+            w.writerow([excel_safe(x) for x in r])
+
+
+def cmd_inventory(args):
+    src = args.src
+    if not os.path.exists(os.path.join(src, "meta.json")):
+        sys.exit(f"[エラー] {src}/meta.json がありません。先に export を実行してください")
+    out = args.out or os.path.join(src, "inventory")
+    os.makedirs(out, exist_ok=True)
+    try:
+        os.chmod(out, 0o700)  # 作成者の名前などを含むので、本人だけが読めるようにする
+    except OSError:
+        pass
+    cat = Catalog(src)
+    meta = load(os.path.join(src, "meta.json"), {})
+    dashes = load(os.path.join(src, "dashboards.json"), [])
+    snippets = load(os.path.join(src, "snippets.json"), [])
+    groups = load(os.path.join(src, "groups.json"), [])
+    pulses = load(os.path.join(src, "pulses.json"))
+    alerts = load(os.path.join(src, "alerts.json"))
+    excluded = load(os.path.join(src, "excluded.json"))
+    settings = load(os.path.join(src, "settings.json"), {})
+    sample_dbs = {i for i, d in cat.dbs.items() if d.get("is_sample")}
+
+    # 質問ごとに、載っているダッシュボード
+    on_dash = {}
+    for d in dashes:
+        for dc in d.get("dashcards") or d.get("ordered_cards") or []:
+            if isinstance(dc.get("card_id"), int):
+                on_dash.setdefault(dc["card_id"], []).append(d["name"])
+
+    # ---- 01 移行対象の一覧
+    items = []
+    for c in cat.collections.values():
+        parents = [int(x) for x in (c.get("location") or "/").split("/") if x]
+        items.append(["コレクション", c["id"], c["name"], cat.collection_path(parents[-1] if parents else None),
+                      "", "", "自動", ""])
+    for c in sorted(cat.cards.values(), key=lambda x: x["id"]):
+        auto = "対象外" if card_db(c) in sample_dbs else "自動"
+        note = "Sample Database を使うので移らない" if auto == "対象外" else ""
+        items.append([card_kind(c), c["id"], c["name"], cat.collection_path(c.get("collection_id")),
+                      cat.user_name(c), c.get("updated_at"), auto, note])
+    for d in dashes:
+        n = len(d.get("dashcards") or d.get("ordered_cards") or [])
+        items.append(["ダッシュボード", d["id"], d["name"], cat.collection_path(d.get("collection_id")),
+                      cat.user_name(d), d.get("updated_at"), "自動", f"カード {n} 枚"])
+    for kind, objs in (("セグメント", cat.segments), ("メトリック", cat.metrics)):
+        for x in objs.values():
+            items.append([kind, x["id"], x["name"], f"テーブル {cat.table_name(x.get('table_id'))}",
+                          cat.user_name(x), x.get("updated_at"), "自動", ""])
+    for s in snippets:
+        items.append(["SQL スニペット", s["id"], s["name"], "", cat.user_name(s), s.get("updated_at"), "自動", ""])
+    for g in groups:
+        items.append(["グループ", g["id"], g["name"], "", "", "", "自動" if g["id"] > 2 else "（最初からある）",
+                      f"{g.get('member_count', '')} 人" if g.get("member_count") is not None else ""])
+    for u in cat.users.values():
+        items.append(["ユーザー", u["id"], u.get("common_name") or u.get("email"), "", "", u.get("last_login"),
+                      "自動（パスワードは移らない）", u.get("email")])
+    for db in cat.dbs.values():
+        items.append(["データソース", db["id"], db["name"], "", "", db.get("updated_at"),
+                      "対象外" if db.get("is_sample") else "手作業（新 DB を登録）", db.get("engine")])
+    items.append(["設定", "", f"{len(settings)} 項目", "", "", "", "自動", ", ".join(settings)])
+    if pulses is None:
+        items.append(["購読", "", "（この export には入っていません）", "", "", "", "手作業", ""])
+    for p in pulses or []:
+        where = f"ダッシュボード {p['dashboard_id']}" if p.get("dashboard_id") else ""
+        items.append(["ダッシュボードの購読", p["id"], p.get("name"), where, cat.user_name(p), p.get("updated_at"),
+                      "手作業（7 章で作り直す）", channel_summary(p)])
+    for a in alerts or []:
+        card = a.get("card") or {}
+        items.append(["質問のアラート", a["id"], card.get("name") or a.get("name"),
+                      cat.card_name(card["id"]) if card.get("id") else "", cat.user_name(a),
+                      a.get("updated_at"), "手作業（7 章で作り直す）", channel_summary(a)])
+    for x in excluded or []:
+        label = {"card": "質問・モデル", "dashboard": "ダッシュボード", "collection": "コレクション"}.get(x["kind"], x["kind"])
+        items.append([label, x["id"], x.get("name"), x.get("collection_name") or "", "", "", "対象外", x.get("reason")])
+    write_csv(os.path.join(out, "01_移行対象の一覧.csv"),
+              ["種類", "ID", "名前", "場所", "作成者", "最終更新", "移行の扱い", "補足"], items)
+
+    # ---- 02 質問ごとのテーブルとクエリ / 03 質問が使う列
+    card_rows, field_rows = [], []
+    for c in sorted(cat.cards.values(), key=lambda x: x["id"]):
+        dq = c.get("dataset_query") or {}
+        db_id = card_db(c)
+        tables, columns, others = [], [], []
+        if dq.get("type") == "native":
+            native = dq.get("native") or {}
+            sql = native.get("query") or ""
+            for tid in sql_tables(cat, db_id, sql):
+                tables.append(cat.table_name(tid))
+                field_rows.append([c["id"], c["name"], cat.db_name(db_id), cat.table_name(tid), "", "",
+                                   "SQL の FROM・JOIN（推定）"])
+            for tag in (native.get("template-tags") or {}).values():
+                if tag.get("type") == "dimension" and isinstance(tag.get("dimension"), list):
+                    ref = tag["dimension"]
+                    fid = ref[1] if len(ref) >= 2 and isinstance(ref[1], int) else None
+                    f = cat.fields.get(fid) or {}
+                    columns.append(cat.ref(ref))
+                    field_rows.append([c["id"], c["name"], cat.db_name(db_id),
+                                       cat.table_name(f.get("table_id")) if f else "", f.get("name", ""),
+                                       f.get("display_name", ""), f"SQL の変数「{tag.get('name')}」"])
+                elif tag.get("type") == "snippet":
+                    others.append(f"スニペット「{tag.get('snippet-name')}」")
+                elif tag.get("type") == "card":
+                    others.append(f"元の質問 {cat.card_name(tag.get('card-id'))}")
+            definition = sql
+        else:
+            for label, tid, fid, note in mbql_usage(cat, dq.get("query") or {}):
+                if note:
+                    others.append(f"{label}: {note}")
+                    continue
+                if tid is not None and cat.table_name(tid) not in tables:
+                    tables.append(cat.table_name(tid))
+                f = cat.fields.get(fid) or {}
+                if fid is not None and cat.ref(["field", fid, None]) not in columns:
+                    columns.append(cat.ref(["field", fid, None]))
+                field_rows.append([c["id"], c["name"], cat.db_name(db_id),
+                                   cat.table_name(tid) if tid is not None else "", f.get("name", ""),
+                                   f.get("display_name", ""), label])
+            definition = json.dumps(dq.get("query") or {}, ensure_ascii=False)
+        card_rows.append([c["id"], c["name"], card_kind(c), cat.collection_path(c.get("collection_id")),
+                          cat.db_name(db_id), query_kind(c), "\n".join(tables), "\n".join(columns),
+                          "\n".join(others), "\n".join(on_dash.get(c["id"], [])), c.get("display"), definition])
+    write_csv(os.path.join(out, "02_質問のテーブルとクエリ.csv"),
+              ["ID", "名前", "種類", "コレクション", "データソース", "作り方", "使うテーブル", "使う列",
+               "元の質問・セグメントなど", "載っているダッシュボード", "表示の形", "クエリ（SQL の本文か、クエリビルダーの定義）"],
+              card_rows)
+    field_rows.sort(key=lambda r: (r[0], r[3], r[4]))
+    write_csv(os.path.join(out, "03_質問が使う列.csv"),
+              ["質問のID", "質問の名前", "データソース", "テーブル", "列", "列の表示名", "使い方"], field_rows)
+
+    # ---- 04 フィルターの定義
+    flt = []
+    cards_by_id = cat.cards
+    for d in dashes:
+        dcs = d.get("dashcards") or d.get("ordered_cards") or []
+        for p in d.get("parameters") or []:
+            maps = [(dc, m) for dc in dcs for m in (dc.get("parameter_mappings") or []) if m.get("parameter_id") == p["id"]]
+            base = ["ダッシュボードのフィルター", f"{d['name']}（{d['id']}）", p.get("name"), p.get("type"),
+                    p.get("default"), "必須" if p.get("required") else ""]
+            if not maps:
+                flt.append(base + ["", "（どの質問にもつながっていない）"])
+            for dc, m in maps:
+                cid = m.get("card_id") or dc.get("card_id")
+                flt.append(base + [cat.card_name(cid), cat.ref(m.get("target"))])
+    for c in sorted(cards_by_id.values(), key=lambda x: x["id"]):
+        dq = c.get("dataset_query") or {}
+        where = f"{c['name']}（{c['id']}）"
+        if dq.get("type") == "native":
+            for tag in ((dq.get("native") or {}).get("template-tags") or {}).values():
+                if tag.get("type") in ("snippet", "card"):
+                    continue
+                target = cat.ref(tag["dimension"]) if tag.get("type") == "dimension" else ""
+                kind = tag.get("widget-type") or tag.get("type")
+                flt.append(["SQL の変数", where, f"{tag.get('display-name')}（{tag.get('name')}）", kind,
+                            tag.get("default"), "必須" if tag.get("required") else "", target, ""])
+        else:
+            def walk_filters(q):
+                if not isinstance(q, dict):
+                    return
+                if q.get("source-query"):
+                    walk_filters(q["source-query"])
+                if q.get("filter"):
+                    flt.append(["質問の絞り込み", where, "", "", "", "", cat.render_filter(q["filter"]),
+                                json.dumps(q["filter"], ensure_ascii=False)])
+            walk_filters(dq.get("query"))
+    for s in cat.segments.values():
+        f = (s.get("definition") or {}).get("filter")
+        flt.append(["セグメント", f"テーブル {cat.table_name(s.get('table_id'))}", s["name"], "", "", "",
+                    cat.render_filter(f) if f else "", json.dumps(s.get("definition"), ensure_ascii=False)])
+    write_csv(os.path.join(out, "04_フィルターの定義.csv"),
+              ["種類", "場所", "名前", "フィルターの型", "既定値", "必須", "つながる質問／条件", "対象の列／元の定義"], flt)
+
+    # ---- 05 データソースの定義 / 06 データソースのテーブルと列
+    dbrows = []
+    for db in cat.dbs.values():
+        det = db.get("details") or {}
+        tabs = [t for t in cat.tables.values() if t["db_id"] == db["id"]]
+        nfields = sum(len(t.get("fields", [])) for t in tabs)
+        ver = (db.get("dbms_version") or {}).get("version")
+        dbrows.append([db["id"], db["name"], db.get("engine"), ver, det.get("host"), det.get("port"),
+                       det.get("dbname") or det.get("db"), det.get("user"), det.get("ssl"),
+                       det.get("schema-filters-type"), det.get("schema-filters-patterns"),
+                       det.get("tunnel-enabled"), det.get("additional-options"), db.get("timezone"),
+                       db.get("auto_run_queries"), db.get("is_full_sync"), db.get("is_on_demand"),
+                       db.get("metadata_sync_schedule"), db.get("cache_field_values_schedule"),
+                       len(tabs), nfields, "はい" if db.get("is_sample") else "",
+                       json.dumps(det, ensure_ascii=False)])
+    write_csv(os.path.join(out, "05_データソースの定義.csv"),
+              ["ID", "名前", "種類", "DB の版", "ホスト", "ポート", "DB 名", "接続ユーザー", "SSL",
+               "スキーマの絞り込み", "絞り込むスキーマ", "SSH トンネル", "追加の接続オプション", "タイムゾーン",
+               "質問を自動で実行", "全部を同期", "選んだときだけ値を読む", "同期の予定（cron）", "値の読み込みの予定（cron）",
+               "テーブル数", "列数", "Sample Database", "接続設定（パスワードなどを除く）"], dbrows)
+    colrows = []
+    for t in sorted(cat.tables.values(), key=lambda t: (t["db_id"], t.get("schema") or "", t["name"])):
+        for f in sorted(t.get("fields", []), key=lambda f: f.get("position", 0)):
+            fk = cat.field_name(f["fk_target_field_id"]) if f.get("fk_target_field_id") else ""
+            colrows.append([cat.db_name(t["db_id"]), t.get("schema"), t["name"], t.get("display_name"),
+                            t.get("visibility_type") or "", f["name"], f.get("display_name"), f.get("base_type"),
+                            f.get("semantic_type"), fk, f.get("visibility_type"), f.get("description")])
+    write_csv(os.path.join(out, "06_データソースのテーブルと列.csv"),
+              ["データソース", "スキーマ", "テーブル", "テーブルの表示名", "テーブルの表示", "列", "列の表示名",
+               "型", "意味の型", "外部キーの参照先", "列の表示", "列の説明"], colrows)
+
+    log(f"棚卸しの一覧を作りました（{meta.get('source_url', '')}、Metabase {meta.get('version', '')}、"
+        f"{(meta.get('exported_at') or '')[:19]} に書き出したもの）")
+    log(f"  01 移行対象の一覧            : {len(items)} 行")
+    log(f"  02 質問のテーブルとクエリ    : {len(card_rows)} 行")
+    log(f"  03 質問が使う列              : {len(field_rows)} 行")
+    log(f"  04 フィルターの定義          : {len(flt)} 行")
+    log(f"  05 データソースの定義        : {len(dbrows)} 行")
+    log(f"  06 データソースのテーブルと列: {len(colrows)} 行")
+    if pulses is None or excluded is None:
+        log("  注意：この export は古い版のスクリプトで作られたため、購読・アラートと対象外のものが一覧に入っていません。"
+            "export をやり直すと入ります")
+    log(f"保存先 → {out}")
+
+
 def main():
     p = argparse.ArgumentParser(description="Metabase（OSS 版）のコンテンツを API で移行するスクリプト")
     sub = p.add_subparsers(dest="command", required=True)
@@ -1127,6 +1624,11 @@ def main():
     v = sub.add_parser("verify", help="新環境での件数と質問の実行を確かめる")
     v.add_argument("--in", dest="src", default="export", help="export の書き出し先フォルダ（既定: export）")
     v.set_defaults(func=cmd_verify)
+
+    n = sub.add_parser("inventory", help="export の JSON から、旧環境の棚卸しの一覧（CSV）を作る")
+    n.add_argument("--in", dest="src", default="export", help="export の書き出し先フォルダ（既定: export）")
+    n.add_argument("--out", default=None, help="一覧の保存先（既定: <export のフォルダ>/inventory）")
+    n.set_defaults(func=cmd_inventory)
 
     args = p.parse_args()
     try:

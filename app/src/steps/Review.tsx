@@ -24,6 +24,7 @@ export function Review({
   metaWarnings,
   permissions,
   permissionWarnings,
+  locked,
 }: {
   cards: CardPlan[];
   excluded: Set<number>;
@@ -33,6 +34,7 @@ export function Review({
   metaWarnings: string[];
   permissions: PermissionChange[];
   permissionWarnings: string[];
+  locked: boolean; // 実行したあとは変えられない
 }) {
   const [tab, setTab] = useState<Tab>('cards');
   const [open, setOpen] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function Review({
     <section>
       <h2>移行内容の確認</h2>
       <p className="lead">次のステップで、ここに出ている内容を書き換えます。ここではまだ何も変えていません。</p>
+      {locked && <Notice tone="info">この内容で実行しました。対象を変えるときは、「ソースの指定」から旧データソースを読み直してください。</Notice>}
       <Counts
         items={[
           ['書き換える質問', included.length],
@@ -97,7 +100,7 @@ export function Review({
                     <input
                       type="checkbox"
                       aria-label={`${p.card.name} を書き換える`}
-                      disabled={p.status === 'blocked'}
+                      disabled={p.status === 'blocked' || locked}
                       checked={p.status !== 'blocked' && !excluded.has(p.card.id)}
                       onChange={() => onToggle(p.card.id)}
                     />

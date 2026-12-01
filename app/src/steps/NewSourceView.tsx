@@ -1,7 +1,7 @@
 // ステップ 3：新データソースのテーブルと列を取り、旧と名前で対応づけて見せる
 
 import { useState } from 'react';
-import { fieldLabel, tableLabel, type IdMapping, type Overrides } from '../core/mapping';
+import { fieldLabel, parseOverrides, tableLabel, type IdMapping, type Overrides } from '../core/mapping';
 import type { DatabaseMetadata } from '../core/types';
 import { Badge, Counts, Notice, Tabs, downloadJson, readFileText, stamp } from '../ui';
 
@@ -12,6 +12,8 @@ const statusBadge = (s: string, typeDiffers = false) =>
     typeDiffers ? <Badge tone="warn">型が違う</Badge> : <Badge tone="ok">対応した</Badge>
   ) : s === 'manual' ? (
     <Badge tone="info">手で決めた</Badge>
+  ) : s === 'conflict' ? (
+    <Badge tone="bad">割り当てが重なる</Badge>
   ) : (
     <Badge tone="bad">旧にだけある</Badge>
   );
@@ -23,6 +25,7 @@ export function NewSourceView({
   onOverrides,
   onResync,
   busy,
+  locked,
 }: {
   newMd: DatabaseMetadata;
   mapping: IdMapping;
@@ -30,6 +33,7 @@ export function NewSourceView({
   onOverrides: (o: Overrides) => void;
   onResync: () => void;
   busy: boolean;
+  locked: boolean; // 実行したあとは変えられない
 }) {
   const [filter, setFilter] = useState<Filter>('problems');
   const [from, setFrom] = useState(overrides.schemaRename?.from ?? '');
@@ -47,7 +51,11 @@ export function NewSourceView({
     const tables = { ...overrides.tables };
     if (v === '') delete tables[String(oldId)];
     else tables[String(oldId)] = v === 'none' ? null : Number(v);
-    onOverrides({ ...overrides, tables });
+    // テーブルを選び直したら、そのテーブルの列について手で決めた対応は消す（前のテーブルの列を指したままにしない）
+    const fields = { ...overrides.fields };
+    const oldTable = mapping.tableRows.find((r) => r.old.id === oldId)?.old;
+    for (const of of oldTable?.fields ?? []) delete fields[String(of.id)];
+    onOverrides({ ...overrides, tables, fields });
   };
   const setField = (oldId: number, v: string) => {
     const fields = { ...overrides.fields };
@@ -56,15 +64,18 @@ export function NewSourceView({
     onOverrides({ ...overrides, fields });
   };
 
-  const loadOverrides = async (file: File | undefined) => {
+  const loadOverrides = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = ''; // 同じファイルを直して読み直しても読み込めるように
     if (!file) return;
     setLoadError('');
     try {
-      const j = JSON.parse(await readFileText(file)) as Overrides;
-      if (typeof j !== 'object' || !j || typeof j.tables !== 'object' || typeof j.fields !== 'object') throw new Error();
-      onOverrides({ tables: j.tables, fields: j.fields, schemaRename: j.schemaRename ?? null });
-    } catch {
-      setLoadError('対応の JSON として読めませんでした');
+      const o = parseOverrides(await readFileText(file));
+      setFrom(o.schemaRename?.from ?? '');
+      setTo(o.schemaRename?.to ?? '');
+      onOverrides(o);
+    } catch (e) {
+      setLoadError(`対応の JSON として読めませんでした：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -91,12 +102,18 @@ export function NewSourceView({
           旧にだけあるテーブル・列を使う質問は、書き換えられません。新の名前が変わっているだけなら、下の表で対応する新のテーブル・列を選んでください。
         </Notice>
       )}
+      {locked && <Notice tone="info">この対応で実行しました。対応を変えるときは、「ソースの指定」から旧データソースを読み直してください。</Notice>}
+      {mapping.conflicts.map((c) => (
+        <Notice key={c} tone="bad">
+          {c}
+        </Notice>
+      ))}
       {mapping.newOnlyTables.length > 0 && (
         <Notice tone="info">新にだけあるテーブル：{mapping.newOnlyTables.map(tableLabel).join('、')}（何もしません）</Notice>
       )}
 
       <div className="actions">
-        <button onClick={onResync} disabled={busy}>
+        <button onClick={onResync} disabled={busy || locked}>
           {busy ? '取り直しています…' : '新データソースを同期して取り直す'}
         </button>
         <button onClick={() => downloadJson(`mapping-${mapping.oldDb}-to-${mapping.newDb}-${stamp()}.json`, overrides)}>
@@ -104,7 +121,7 @@ export function NewSourceView({
         </button>
         <label className="file">
           手で決めた対応を読み込む
-          <input type="file" accept="application/json" onChange={(e) => loadOverrides(e.target.files?.[0])} />
+          <input type="file" accept="application/json" disabled={locked} onChange={(e) => loadOverrides(e.target)} />
         </label>
       </div>
       {loadError && <Notice tone="bad">{loadError}</Notice>}
@@ -120,7 +137,9 @@ export function NewSourceView({
             新のスキーマ名
             <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="sales" />
           </label>
-          <button onClick={() => onOverrides({ ...overrides, schemaRename: from && to ? { from, to } : null })}>当てはめる</button>
+          <button disabled={locked} onClick={() => onOverrides({ ...overrides, schemaRename: from && to ? { from, to } : null })}>
+            当てはめる
+          </button>
         </div>
       </details>
 
@@ -132,6 +151,7 @@ export function NewSourceView({
         value={filter}
         onChange={setFilter}
       />
+      {filter === 'all' && <p className="muted small">「すべて」では、名前で対応したテーブル・列も選び直せます。</p>}
 
       <h3>テーブル</h3>
       {tableRows.length === 0 ? (
@@ -154,10 +174,11 @@ export function NewSourceView({
                 <td className="num">{r.old.id}</td>
                 <td>{statusBadge(r.status)}</td>
                 <td>
-                  {r.status === 'matched' ? (
+                  {r.status === 'matched' && filter !== 'all' ? (
                     tableLabel(r.new!)
                   ) : (
                     <select
+                      disabled={locked}
                       aria-label={`${tableLabel(r.old)} に対応する新のテーブル`}
                       value={overrides.tables[String(r.old.id)] === null ? 'none' : String(overrides.tables[String(r.old.id)] ?? '')}
                       onChange={(e) => setTable(r.old.id, e.target.value)}
@@ -205,10 +226,11 @@ export function NewSourceView({
                   <td className="num">{r.old.id}</td>
                   <td>{statusBadge(r.status, r.typeDiffers)}</td>
                   <td>
-                    {r.status === 'matched' ? (
+                    {r.status === 'matched' && filter !== 'all' ? (
                       r.new!.name
                     ) : nt ? (
                       <select
+                        disabled={locked}
                         aria-label={`${fieldLabel(r.oldTable, r.old)} に対応する新の列`}
                         value={ov === null ? 'none' : String(ov ?? '')}
                         onChange={(e) => setField(r.old.id, e.target.value)}

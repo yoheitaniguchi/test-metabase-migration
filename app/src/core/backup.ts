@@ -28,6 +28,8 @@ export interface Backup {
 export interface ExecutionLog {
   items: { kind: string; id: number | string; name: string; ok: boolean; error?: string }[];
   runs: CompareRow[];
+  total?: number; // 送る予定だった件数
+  stopped?: boolean; // 「途中で止める」で止めた
 }
 
 export function makeBackup(
@@ -58,11 +60,24 @@ export function parseBackup(text: string): Backup {
   } catch {
     throw new Error('JSON として読めません');
   }
-  const b = j as Partial<Backup>;
-  if (b?.kind !== 'metabase-source-switch-backup' || b.version !== 1 || !Array.isArray(b.cards)) {
+  const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+  const isDb = (x: unknown) => isObj(x) && typeof x['id'] === 'number' && typeof x['name'] === 'string';
+  const listOf = (x: unknown, ok: (e: Record<string, unknown>) => boolean) => Array.isArray(x) && x.every((e) => isObj(e) && ok(e));
+  if (!isObj(j) || j['kind'] !== 'metabase-source-switch-backup' || j['version'] !== 1) {
     throw new Error('この画面で保存した「書き換える前の記録」ではありません');
   }
-  return b as Backup;
+  const ok =
+    typeof j['metabaseUrl'] === 'string' &&
+    typeof j['createdAt'] === 'string' &&
+    isDb(j['oldDb']) &&
+    isDb(j['newDb']) &&
+    listOf(j['cards'], (e) => typeof e['id'] === 'number' && isObj(e['before']) && isObj(e['before']['dataset_query'])) &&
+    listOf(j['dashboards'], (e) => typeof e['id'] === 'number' && isObj(e['before']) && Array.isArray(e['before']['dashcards'])) &&
+    listOf(j['meta'], (e) => (e['kind'] === 'table' || e['kind'] === 'field') && typeof e['id'] === 'number' && isObj(e['before'])) &&
+    listOf(j['permissions'], (e) => typeof e['groupId'] === 'string' && (e['before'] === null || isObj(e['before']))) &&
+    (j['results'] === undefined || (isObj(j['results']) && Array.isArray(j['results']['items']) && Array.isArray(j['results']['runs'])));
+  if (!ok) throw new Error('記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください');
+  return j as unknown as Backup;
 }
 
 // ---------------------------------------------------------------------------

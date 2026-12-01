@@ -7,37 +7,63 @@ import { parseBackup, type Backup, type ExecutionLog } from '../core/backup';
 import { Counts, Notice, readFileText } from '../ui';
 import { ProgressBar, ResultTables } from './Execute';
 
-export function Rollback({ mb }: { mb: Metabase | null }) {
-  const [backup, setBackup] = useState<Backup | null>(null);
+export interface RollbackState {
+  backup: Backup | null;
+  log: ExecutionLog | null;
+}
+
+// 読み込んだ記録と結果は App が持つ（画面を移っても消えないように。戻している間は移れない）
+export function Rollback({
+  mb,
+  state,
+  onState,
+  onRunning,
+}: {
+  mb: Metabase | null; // 管理者でつないだときだけ渡る
+  state: RollbackState;
+  onState: (s: RollbackState) => void;
+  onRunning: (running: boolean) => void;
+}) {
+  const { backup, log } = state;
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState('');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [log, setLog] = useState<ExecutionLog | null>(null);
-  const stop = useRef(false);
+  const stop = useRef<AbortController | null>(null);
 
-  const load = async (file: File | undefined) => {
+  const load = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = ''; // 同じファイルを直して読み直しても読み込めるように
     if (!file) return;
     setError('');
-    setLog(null);
+    setConfirm('');
     try {
-      setBackup(parseBackup(await readFileText(file)));
+      onState({ backup: parseBackup(await readFileText(file)), log: null });
     } catch (e) {
-      setBackup(null);
+      onState({ backup: null, log: null });
       setError(e instanceof Error ? e.message : String(e));
     }
   };
 
   const run = async () => {
     if (!mb || !backup) return;
+    const ctrl = new AbortController();
+    stop.current = ctrl;
     setRunning(true);
-    stop.current = false;
+    onRunning(true);
+    setError('');
     try {
-      setLog(await rollback(mb, backup, { onProgress: setProgress, shouldStop: () => stop.current }));
+      const r = await rollback(mb.withSignal(ctrl.signal), backup, {
+        onProgress: setProgress,
+        shouldStop: () => ctrl.signal.aborted,
+      });
+      onState({ backup, log: r });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      stop.current = null;
       setRunning(false);
+      onRunning(false);
     }
   };
 
@@ -47,10 +73,10 @@ export function Rollback({ mb }: { mb: Metabase | null }) {
     <section>
       <h2>元に戻す</h2>
       <p className="lead">ステップ 5 で保存した JSON を読み込み、書き換えた質問・ダッシュボード・メタデータ・権限を、書き換える前の定義に戻します。</p>
-      {!mb && <Notice tone="warn">先にステップ 0 で Metabase につないでください。</Notice>}
+      {!mb && <Notice tone="warn">先にステップ 0 で、管理者の API キーで Metabase につないでください。</Notice>}
       <label className="file">
         保存した JSON を読み込む
-        <input type="file" accept="application/json" onChange={(e) => load(e.target.files?.[0])} />
+        <input type="file" accept="application/json" disabled={running} onChange={(e) => load(e.target)} />
       </label>
       {error && <Notice tone="bad">{error}</Notice>}
       {backup && !log && (
@@ -76,7 +102,7 @@ export function Rollback({ mb }: { mb: Metabase | null }) {
               {running ? '戻しています…' : '元に戻す'}
             </button>
             {running && (
-              <button className="secondary" onClick={() => (stop.current = true)}>
+              <button className="secondary" onClick={() => stop.current?.abort()}>
                 途中で止める
               </button>
             )}

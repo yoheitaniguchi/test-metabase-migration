@@ -63,7 +63,16 @@ export function nativeSql(q: Json): string[] {
   return out;
 }
 
+const isObj = (v: Json | undefined): v is JsonObject => v !== null && typeof v === 'object' && !Array.isArray(v);
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// SQL の文に、その名前が語として出てくるか（order が ORDER BY に当たるような部分一致はしない。日本語の名前も扱う）
+// ORDER BY などの決まった語は、order のような名前のテーブルと取り違えないように先に除く
+export const mentions = (sql: string, name: string) =>
+  new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRe(name.toLowerCase())}($|[^\\p{L}\\p{N}_])`, 'u').test(
+    sql.toLowerCase().replace(/\b(order|group|partition)\s+by\b/g, ' '),
+  );
 
 const describeMissing =(ms: Missing[], m: IdMapping): string[] => {
   const labels = new Set<string>();
@@ -99,12 +108,14 @@ export function planCard(card: Card, m: IdMapping, enginesDiffer: boolean): Card
     }
   }
 
-  if (status === 'ready' && card.query_type === 'native') {
-    const sql = nativeSql(before.dataset_query).join('\n').toLowerCase();
+  // SQL の上に質問を重ねたものや SQL のモデルも拾うため、query_type ではなく SQL の文があるかで決める
+  const sqlTexts = nativeSql(before.dataset_query);
+  if (status === 'ready' && sqlTexts.length > 0) {
+    const sql = sqlTexts.join('\n').toLowerCase();
     const renamed = m.tableRows.filter((r) => !r.new || r.new.name !== r.old.name || r.new.schema !== r.old.schema);
-    const hits = renamed.filter((r) => sql.includes(r.old.name.toLowerCase()));
+    const hits = renamed.filter((r) => mentions(sql, r.old.name));
     const renamedFields = m.fieldRows.filter((r) => !r.new || r.new.name !== r.old.name);
-    const fieldHits = renamedFields.filter((r) => new RegExp(`\\b${escapeRe(r.old.name.toLowerCase())}\\b`).test(sql));
+    const fieldHits = renamedFields.filter((r) => mentions(sql, r.old.name));
     if (enginesDiffer) reasons.push('データソースの種類が違います。SQL の書き方が新でも通るか確かめてください');
     if (hits.length > 0)
       reasons.push(`SQL の文に、名前が変わるテーブルが出てきます：${hits.map((r) => tableLabel(r.old)).join('、')}（SQL の文は書き換えません）`);
@@ -116,14 +127,17 @@ export function planCard(card: Card, m: IdMapping, enginesDiffer: boolean): Card
   return { card, status, reasons, changed: ctx.changed, before, after };
 }
 
-// この質問が元にしている別の質問（モデルや保存済みの質問）の ID
+// この質問が元にしている別の質問（モデル・メトリック・保存済みの質問）の ID
 export function cardDependencies(card: Card): Set<number> {
   const deps = new Set<number>();
   const walk = (x: Json) => {
-    if (Array.isArray(x)) x.forEach(walk);
-    else if (x !== null && typeof x === 'object') {
+    if (Array.isArray(x)) {
+      // メトリックの参照：["metric", {…}, 12]（新しい形）と ["metric", 12]（古い形）
+      if (x[0] === 'metric') for (const i of [1, 2]) if (typeof x[i] === 'number' && Number.isInteger(x[i])) deps.add(x[i] as number);
+      x.forEach(walk);
+    } else if (x !== null && typeof x === 'object') {
       for (const [k, v] of Object.entries(x)) {
-        if ((k === 'source-card' || k === 'card-id') && typeof v === 'number') deps.add(v);
+        if ((k === 'source-card' || k === 'card-id' || k === 'card_id') && typeof v === 'number') deps.add(v);
         else if (k === 'source-table' && typeof v === 'string' && v.startsWith('card__')) deps.add(Number(v.slice(6)));
         else walk(v);
       }
@@ -218,36 +232,77 @@ export const dashboardBody = (d: Dashboard): DashboardBody => ({
   dashcards: (d.dashcards ?? []).map(dashcardBody),
 });
 
-// cardIds = 新データソースへ向け直す（または向け直した）質問。その質問に付いたフィルターだけを書き換える
-export function planDashboard(d: Dashboard, m: IdMapping, cardIds: Set<number>): DashboardPlan {
+// cardIds = 新データソースへ向け直す（または向け直した）質問。oldCardIds = 旧データソースの質問の全部。
+// フィルターの割り当て（parameter_mappings）は、割り当て先の質問（card_id）が向け直すものだけを書き換える
+export function planDashboard(
+  d: Dashboard,
+  m: IdMapping,
+  cardIds: Set<number>,
+  oldCardIds: Set<number> = new Set(),
+): DashboardPlan {
   const before = dashboardBody(d);
   const warnings: string[] = [];
   let changed = 0;
+  // フィルターごとに、書き換える質問と書き換えない旧データソースの質問のどちらに付いているか
+  const paramOnNew = new Set<string>();
+  const paramOnOld = new Set<string>();
 
   const dashcards = before.dashcards.map((dc) => {
-    const cardId = dc['card_id'];
-    if (typeof cardId !== 'number' || !cardIds.has(cardId)) return dc;
+    const mainId = typeof dc['card_id'] === 'number' ? dc['card_id'] : null;
+    const seriesIds = (Array.isArray(dc['series']) ? dc['series'] : []).flatMap((x) =>
+      isObj(x) && typeof x['id'] === 'number' ? [x['id']] : [],
+    );
+    const mainOn = mainId !== null && cardIds.has(mainId);
+    const pms = Array.isArray(dc['parameter_mappings']) ? dc['parameter_mappings'] : [];
+
+    for (const pm of pms) {
+      if (!isObj(pm) || typeof pm['card_id'] !== 'number') continue;
+      const pid = String(pm['parameter_id'] ?? '');
+      if (cardIds.has(pm['card_id'])) paramOnNew.add(pid);
+      else if (oldCardIds.has(pm['card_id'])) paramOnOld.add(pid);
+    }
+    if (!mainOn && !seriesIds.some((id) => cardIds.has(id))) return dc;
+
+    if (mainOn) {
+      const off = seriesIds.filter((id) => oldCardIds.has(id) && !cardIds.has(id));
+      if (off.length > 0)
+        warnings.push(`質問 ${mainId} のカードに重ねている質問 ${off.join('、')} は書き換えないので、データソースが混ざります`);
+    }
+
     const ctx = newContext(m);
-    const pm = remap(dc['parameter_mappings'] ?? [], ctx);
-    const vs = remap(dc['visualization_settings'] ?? {}, ctx);
+    const newPms = pms.map((pm) => (isObj(pm) && typeof pm['card_id'] === 'number' && cardIds.has(pm['card_id']) ? remap(pm, ctx) : pm));
+    // 表示の設定は主の質問の列を指すので、主の質問を書き換えるときだけ書き換える
+    const vs = mainOn ? remap(dc['visualization_settings'] ?? {}, ctx) : (dc['visualization_settings'] ?? {});
     if (ctx.missing.length > 0) {
-      warnings.push(`質問 ${cardId} のフィルターの割り当てに、新データソースにない列があります。この質問のカードは書き換えません`);
+      warnings.push(`質問 ${mainId} のカードのフィルターの割り当てに、新データソースにない列があります。このカードは書き換えません`);
       return dc;
     }
     changed += ctx.changed;
-    return { ...dc, parameter_mappings: pm, visualization_settings: vs };
+    const out: JsonObject = { ...dc, parameter_mappings: newPms };
+    if (dc['visualization_settings'] !== undefined || mainOn) out['visualization_settings'] = vs;
+    return out;
   });
 
-  const parameters = before.parameters.map((p) => {
-    const ctx = newContext(m);
-    const np = remap(p, ctx) as JsonObject;
-    if (ctx.missing.length > 0) {
-      warnings.push(`フィルター「${String(p['name'] ?? p['id'])}」の設定に、新データソースにない列があります。このフィルターは書き換えません`);
-      return p;
-    }
-    changed += ctx.changed;
-    return np;
+  // ダッシュボードのフィルターの設定（選択肢の出どころなど）は、書き換える質問が載っているときだけ書き換える
+  const touches = before.dashcards.some((dc) => {
+    const ids = [dc['card_id'], ...(Array.isArray(dc['series']) ? dc['series'].map((x) => (isObj(x) ? x['id'] : null)) : [])];
+    return ids.some((id) => typeof id === 'number' && cardIds.has(id));
   });
+  const parameters = !touches
+    ? before.parameters
+    : before.parameters.map((p) => {
+        const pid = String(p['id'] ?? '');
+        if (paramOnNew.has(pid) && paramOnOld.has(pid))
+          warnings.push(`フィルター「${String(p['name'] ?? pid)}」は、書き換える質問と書き換えない旧データソースの質問の両方に付いています。付け替えたあとに動きを確かめてください`);
+        const ctx = newContext(m);
+        const np = remap(p, ctx) as JsonObject;
+        if (ctx.missing.length > 0) {
+          warnings.push(`フィルター「${String(p['name'] ?? p['id'])}」の設定に、新データソースにない列があります。このフィルターは書き換えません`);
+          return p;
+        }
+        changed += ctx.changed;
+        return np;
+      });
 
   return { dashboard: d, changed, warnings, before, after: { ...before, dashcards, parameters } };
 }
@@ -344,18 +399,105 @@ const NO_ACCESS: JsonObject = {
   transforms: 'no',
 };
 
-function remapPerm(v: Json, m: IdMapping, warnings: string[]): Json {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
-  const out: JsonObject = {};
-  for (const [k, x] of Object.entries(v)) {
-    if (/^\d+$/.test(k) && m.oldTableIds.has(Number(k))) {
-      const n = m.tables.get(Number(k));
-      if (n === undefined) {
-        warnings.push(`テーブル ${k} は新データソースにないので、その権限は移しません`);
+// スキーマ単位の権限で、書いていないテーブルを埋める値（「なし」）。view-data は埋めない
+const TABLE_NONE: Record<string, string> = { 'create-queries': 'no', download: 'none', 'data-model': 'none' };
+
+// { スキーマ名: 値 または { テーブル ID: 値 } } の形の権限を、新のテーブルの実際のスキーマで組み直す。
+// スキーマ名の置き換えや、別のスキーマのテーブルへの手での対応があっても、新のスキーマ名で並ぶようにする
+function remapSchemaPerm(
+  obj: JsonObject,
+  key: string,
+  m: IdMapping,
+  newMd: DatabaseMetadata,
+  schemaRename: { from: string; to: string } | null,
+  warnings: string[],
+): JsonObject {
+  const newById = new Map(newMd.tables.map((t) => [t.id, t]));
+  const newSchemas = new Set(newMd.tables.map((t) => t.schema ?? ''));
+  const schemaOf = (oldTableId: number) => {
+    const nid = m.tables.get(oldTableId);
+    const nt = nid === undefined ? undefined : newById.get(nid);
+    return nt ? { id: nt.id, schema: nt.schema ?? '' } : null;
+  };
+  const oldBySchema = new Map<string, number[]>();
+  for (const r of m.tableRows) {
+    const sname = r.old.schema ?? '';
+    oldBySchema.set(sname, [...(oldBySchema.get(sname) ?? []), r.old.id]);
+  }
+
+  // 新のスキーマごとに、テーブルへの値と「スキーマ丸ごと」の値を集める
+  const perSchema = new Map<string, { tables: Map<number, Json>; whole: Set<string>; explicit: boolean }>();
+  const slot = (sname: string) => {
+    let x = perSchema.get(sname);
+    if (!x) perSchema.set(sname, (x = { tables: new Map(), whole: new Set(), explicit: false }));
+    return x;
+  };
+
+  for (const [os, v] of Object.entries(obj)) {
+    const oldIds = oldBySchema.get(os) ?? [];
+    if (!isObj(v)) {
+      const mapped = oldIds.map(schemaOf).filter((x): x is { id: number; schema: string } => x !== null);
+      const targets = new Set(mapped.map((x) => x.schema));
+      if (targets.size === 0) {
+        // 対応したテーブルがないスキーマは、名前の置き換えだけをして残す（新にそのスキーマがあるときだけ）
+        const renamed = schemaRename && os === schemaRename.from ? schemaRename.to : os;
+        if (newSchemas.has(renamed)) slot(renamed).whole.add(JSON.stringify(v));
         continue;
       }
-      out[String(n)] = remapPerm(x, m, warnings);
-    } else out[k] = remapPerm(x, m, warnings);
+      for (const x of mapped) {
+        const sl = slot(x.schema);
+        sl.tables.set(x.id, v);
+        if (targets.size === 1) sl.whole.add(JSON.stringify(v));
+        else sl.explicit = true; // 新では複数のスキーマに分かれるので、テーブルごとに書く
+      }
+      continue;
+    }
+    for (const [tid, tv] of Object.entries(v)) {
+      if (!/^\d+$/.test(tid) || !m.oldTableIds.has(Number(tid))) continue;
+      const x = schemaOf(Number(tid));
+      if (!x) {
+        warnings.push(`テーブル ${tid} は新データソースにないので、その権限は移しません`);
+        continue;
+      }
+      const sl = slot(x.schema);
+      sl.tables.set(x.id, tv);
+      sl.explicit = true;
+    }
+  }
+
+  const out: JsonObject = {};
+  const none = TABLE_NONE[key];
+  for (const [sname, sl] of perSchema) {
+    if (!sl.explicit && sl.whole.size === 1) {
+      out[sname] = JSON.parse([...sl.whole][0]!) as Json;
+      continue;
+    }
+    if (sl.whole.size > 0 && sl.tables.size === 0) {
+      warnings.push(`スキーマ ${sname} の権限の値が複数あるので、移しません。管理 > 権限 で確かめてください`);
+      continue;
+    }
+    const tables: JsonObject = {};
+    if (none !== undefined) for (const t of newMd.tables) if ((t.schema ?? '') === sname) tables[String(t.id)] = none;
+    for (const [id, tv] of sl.tables) tables[String(id)] = tv;
+    out[sname] = tables;
+  }
+  return out;
+}
+
+function remapPerm(
+  perm: JsonObject,
+  m: IdMapping,
+  newMd: DatabaseMetadata,
+  schemaRename: { from: string; to: string } | null,
+  warnings: string[],
+): JsonObject {
+  const out: JsonObject = {};
+  for (const [k, v] of Object.entries(perm)) {
+    if ((k === 'view-data' || k === 'create-queries') && isObj(v)) {
+      out[k] = remapSchemaPerm(v, k, m, newMd, schemaRename, warnings);
+    } else if ((k === 'download' || k === 'data-model') && isObj(v) && isObj(v['schemas'])) {
+      out[k] = { ...v, schemas: remapSchemaPerm(v['schemas'], k, m, newMd, schemaRename, warnings) };
+    } else out[k] = v;
   }
   return out;
 }
@@ -365,6 +507,7 @@ export function planPermissions(
   m: IdMapping,
   groups: { id: number; name: string; magic_group_type?: string | null }[],
   newMd: DatabaseMetadata,
+  schemaRename: { from: string; to: string } | null = null,
 ) {
   const changes: PermissionChange[] = [];
   const warnings: string[] = [];
@@ -379,21 +522,7 @@ export function planPermissions(
       warnings.push('データの権限が古い版の形式です。管理 > 権限 で手で設定してください');
       continue;
     }
-    const after = remapPerm(oldPerm, m, warnings) as JsonObject;
-    // テーブルごとの「クエリの作成」では、書いていないテーブルが「なし」にならないので、全テーブルを並べる
-    const cq = after['create-queries'];
-    if (cq && typeof cq === 'object' && !Array.isArray(cq)) {
-      const filled: JsonObject = {};
-      for (const [schema, sv] of Object.entries(cq)) {
-        if (sv && typeof sv === 'object' && !Array.isArray(sv)) {
-          const tables: JsonObject = {};
-          for (const t of newMd.tables.filter((t) => (t.schema ?? '') === schema)) tables[String(t.id)] = 'no';
-          Object.assign(tables, sv);
-          filled[schema] = tables;
-        } else filled[schema] = sv;
-      }
-      after['create-queries'] = filled;
-    }
+    const after = remapPerm(oldPerm, m, newMd, schemaRename, warnings);
     const before = dbs[String(m.newDb)] ?? null;
     const restore: JsonObject = { ...(before ?? {}) };
     for (const k of Object.keys(after)) {

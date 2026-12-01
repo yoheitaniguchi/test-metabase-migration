@@ -452,7 +452,7 @@ psql -h "$NEW_APPDB_HOST" -p "$NEW_APPDB_PORT" -U "$NEW_APPDB_USER" -d "$NEW_APP
   -c "select count(*) as questions from report_card" -c "select count(*) as users from core_user"
 ```
 
-**確認**：エラーが出ずに終わり、最後の 2 つの数（質問の数、ユーザーの数）が 0 でないこと。旧の内部 DB の数と比べるときは 11.13 の SQL を使います。
+**確認**：エラーが出ずに終わり、最後の 2 つの数（質問の数、ユーザーの数）が 0 でないこと。旧の内部 DB の数と比べるときは 11.15 の SQL を使います。
 
 ### 6.4.2 MySQL / MariaDB の場合
 

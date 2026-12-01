@@ -1271,7 +1271,7 @@ Docker イメージなら <code>/metabase.db/metabase.db.mv.db</code>）</td>
 <span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-c</span> <span class="st">&quot;select count(*) as questions from report_card&quot;</span> <span class="at">-c</span> <span class="st">&quot;select count(*) as users from core_user&quot;</span></span></code></pre></div>
 <p><strong>確認</strong>：エラーが出ずに終わり、最後の 2
 つの数（質問の数、ユーザーの数）が 0 でないこと。旧の内部 DB
-の数と比べるときは 11.13 の SQL を使います。</p>
+の数と比べるときは 11.15 の SQL を使います。</p>
 <h3 id="mysql-mariadb-の場合-1">6.4.2 MySQL / MariaDB の場合</h3>
 <p>新の内部 DB（空のデータベース）は、文字コードを
 <strong>utf8mb4</strong> にして作ってあることが必要です。DB

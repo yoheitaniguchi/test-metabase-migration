@@ -2,6 +2,7 @@
 
 import type { Backup, ExecutionLog, MigrationPlan } from '../core/backup';
 import { compareRuns } from '../core/backup';
+import { cardDependencies } from '../core/plan';
 import type { JsonObject, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 
@@ -54,13 +55,25 @@ export async function execute(
     }
   }
 
+  // 書き換えられなかった質問。これを元にしている質問と、これを載せたダッシュボードは送らない
+  const failedCards = new Set<number>();
   for (const p of plan.cards) {
     if (o.shouldStop()) break;
     step('質問');
+    const badDeps = [...cardDependencies(p.card)].filter((d) => failedCards.has(d));
+    if (badDeps.length > 0) {
+      failedCards.add(p.card.id);
+      items.push({
+        kind: '質問', id: p.card.id, name: p.card.name, ok: false,
+        error: `元にしている質問 ${badDeps.join('、')} を書き換えられなかったので、送りませんでした`,
+      });
+      continue;
+    }
     try {
       await mb.putCard(p.card.id, p.after);
       items.push({ kind: '質問', id: p.card.id, name: p.card.name, ok: true });
     } catch (e) {
+      failedCards.add(p.card.id);
       items.push({ kind: '質問', id: p.card.id, name: p.card.name, ok: false, error: errText(e) });
     }
   }
@@ -68,6 +81,18 @@ export async function execute(
   for (const p of plan.dashboards) {
     if (o.shouldStop()) break;
     step('ダッシュボード');
+    const onIt = p.before.dashcards.flatMap((dc) => [
+      dc['card_id'],
+      ...(Array.isArray(dc['series']) ? dc['series'].map((x) => (x && typeof x === 'object' && !Array.isArray(x) ? x['id'] : null)) : []),
+    ]);
+    const bad = [...new Set(onIt.filter((id): id is number => typeof id === 'number' && failedCards.has(id)))];
+    if (bad.length > 0) {
+      items.push({
+        kind: 'ダッシュボード', id: p.dashboard.id, name: p.dashboard.name, ok: false,
+        error: `載せている質問 ${bad.join('、')} を書き換えられなかったので、送りませんでした（フィルターが食い違わないように）`,
+      });
+      continue;
+    }
     try {
       await mb.putDashboard(p.dashboard.id, p.after);
       items.push({ kind: 'ダッシュボード', id: p.dashboard.id, name: p.dashboard.name, ok: true });
@@ -88,11 +113,11 @@ export async function execute(
       items.push({ kind: '権限', id: '-', name: `${plan.permissions.length} グループ`, ok: false, error: errText(e) });
     }
   }
-  o.onProgress({ phase: '書き換え', done: total, total });
+  o.onProgress({ phase: '書き換え', done: items.length, total });
 
   const cards = plan.cards.map((p) => ({ id: p.card.id, name: p.card.name }));
-  const after = await runCards(mb, cards.map((c) => c.id), '書き換えたあとの実行', o);
-  return { items, runs: compareRuns(cards, before, after) };
+  const after = o.shouldStop() ? new Map<number, RunResult>() : await runCards(mb, cards.map((c) => c.id), '書き換えたあとの実行', o);
+  return { items, runs: o.shouldStop() ? [] : compareRuns(cards, before, after), total, stopped: o.shouldStop() };
 }
 
 export async function rollback(mb: Metabase, b: Backup, o: RunOptions): Promise<ExecutionLog> {
@@ -145,10 +170,11 @@ export async function rollback(mb: Metabase, b: Backup, o: RunOptions): Promise<
       items.push({ kind: '権限', id: '-', name: `${perms.length} グループ`, ok: false, error: errText(e) });
     }
   }
-  o.onProgress({ phase: '元に戻す', done: total, total });
+  o.onProgress({ phase: '元に戻す', done: items.length, total });
 
   const cards = b.cards.map((c) => ({ id: c.id, name: c.name }));
+  if (o.shouldStop()) return { items, runs: [], total, stopped: true };
   const after = await runCards(mb, cards.map((c) => c.id), '元に戻したあとの実行', o);
   const beforeRuns = new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : [])));
-  return { items, runs: compareRuns(cards, beforeRuns, after) };
+  return { items, runs: o.shouldStop() ? [] : compareRuns(cards, beforeRuns, after), total, stopped: o.shouldStop() };
 }

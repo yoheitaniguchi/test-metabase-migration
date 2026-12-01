@@ -1,17 +1,17 @@
 // 画面の全体：左にステップの一覧、右にそのステップの中身
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { extractOld, type OldSource } from './api/extract';
 import type { MigrationPlan } from './core/backup';
 import { buildMapping, emptyOverrides, type Overrides } from './core/mapping';
 import { chooseCards, planCard, planDashboard, planMetadata, planPermissions } from './core/plan';
 import type { Database, DatabaseMetadata } from './core/types';
 import { Connect, type Connection } from './steps/Connect';
-import { Execute } from './steps/Execute';
+import { Execute, type ExecResult } from './steps/Execute';
 import { NewSourceView } from './steps/NewSourceView';
 import { OldSourceView } from './steps/OldSourceView';
 import { Review } from './steps/Review';
-import { Rollback } from './steps/Rollback';
+import { Rollback, type RollbackState } from './steps/Rollback';
 import { SelectSources } from './steps/SelectSources';
 import { Notice } from './ui';
 
@@ -28,7 +28,9 @@ export default function App() {
   const [newMd, setNewMd] = useState<DatabaseMetadata | null>(null);
   const [overrides, setOverrides] = useState<Overrides>(emptyOverrides());
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
-  const [executed, setExecuted] = useState(false);
+  const [execResult, setExecResult] = useState<ExecResult | null>(null);
+  const [rollbackState, setRollbackState] = useState<RollbackState>({ backup: null, log: null });
+  const [running, setRunning] = useState(false); // 実行中・元に戻している最中（ほかの画面へ移れない）
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -48,9 +50,12 @@ export default function App() {
       excluded,
     );
     const ids = new Set(chosen.map((p) => p.card.id));
-    const dashboards = oldSrc.dashboards.map((d) => planDashboard(d, mapping, ids)).filter((d) => d.changed > 0 || d.warnings.length > 0);
+    const oldIds = new Set(oldSrc.cards.map((c) => c.id));
+    const dashboards = oldSrc.dashboards
+      .map((d) => planDashboard(d, mapping, ids, oldIds))
+      .filter((d) => d.changed > 0 || d.warnings.length > 0);
     const meta = planMetadata(oldSrc.md, newMd, mapping);
-    const perms = planPermissions(oldSrc.graph, mapping, oldSrc.groups, newMd);
+    const perms = planPermissions(oldSrc.graph, mapping, oldSrc.groups, newMd, overrides.schemaRename ?? null);
     const plan: MigrationPlan = {
       cards: chosen,
       dashboards: dashboards.filter((d) => d.changed > 0),
@@ -58,7 +63,16 @@ export default function App() {
       permissions: perms.changes,
     };
     return { cards, dashboards, meta, perms, plan };
-  }, [oldSrc, newMd, mapping, excluded]);
+  }, [oldSrc, newMd, mapping, excluded, overrides.schemaRename]);
+
+  // 実行中や、実行の結果をまだ保存していないときは、ページを閉じる前に確かめる
+  const unsaved = running || (!!execResult && !execResult.saved);
+  useEffect(() => {
+    if (!unsaved) return;
+    const h = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [unsaved]);
 
   // 前のステップを変えたら、後ろのステップの結果を消す
   const resetFrom = (step: number) => {
@@ -68,7 +82,7 @@ export default function App() {
       setOverrides(emptyOverrides());
     }
     if (step <= 4) setExcluded(new Set());
-    setExecuted(false);
+    setExecResult(null);
   };
 
   const guard = async (label: string, f: () => Promise<void>) => {
@@ -83,6 +97,7 @@ export default function App() {
     }
   };
 
+  const executed = !!execResult;
   const doneUpTo = [!!conn?.user.is_superuser, !!(oldDb && newDb), !!oldSrc, !!newMd, !!derived, executed];
   const canOpen = (i: number) => i === 0 || doneUpTo.slice(0, i).every(Boolean);
 
@@ -115,7 +130,8 @@ export default function App() {
       setNewMd(await conn.mb.metadata(newId));
     });
 
-  const nextDisabled = !!busy || typeof view !== 'number' || view >= 5 || !doneUpTo[view];
+  const navLocked = !!busy || running;
+  const nextDisabled = navLocked || typeof view !== 'number' || view >= 5 || !doneUpTo[view];
 
   return (
     <div className="layout">
@@ -126,7 +142,7 @@ export default function App() {
             <li key={s}>
               <button
                 className={view === i ? 'nav-on' : undefined}
-                disabled={!canOpen(i) || !!busy}
+                disabled={!canOpen(i) || navLocked}
                 onClick={() => setView(i)}
                 aria-current={view === i ? 'step' : undefined}
               >
@@ -137,7 +153,7 @@ export default function App() {
           ))}
         </ol>
         <hr />
-        <button className={view === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} onClick={() => setView('rollback')} disabled={!!busy}>
+        <button className={view === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} onClick={() => setView('rollback')} disabled={navLocked}>
           元に戻す
         </button>
         {oldDb && newDb && (
@@ -161,6 +177,9 @@ export default function App() {
             }}
           />
         )}
+        {view === 1 && execResult && !execResult.saved && (
+          <Notice tone="warn">実行の記録と結果をまだ保存していません。ソースを選び直すと、ステップ 5 の結果が消えます。</Notice>
+        )}
         {view === 1 && (
           <SelectSources
             dbs={dbs}
@@ -180,19 +199,22 @@ export default function App() {
             mapping={mapping}
             overrides={overrides}
             onOverrides={(o) => {
+              if (executed) return; // 実行したあとは変えない（古い抽出のまま実行し直さないように）
               setOverrides(o);
               setExcluded(new Set());
-              setExecuted(false);
             }}
             onResync={resync}
             busy={!!busy}
+            locked={executed}
           />
         )}
         {view === 4 && derived && (
           <Review
             cards={derived.cards}
             excluded={excluded}
+            locked={executed}
             onToggle={(id) => {
+              if (executed) return;
               const s = new Set(excluded);
               if (s.has(id)) s.delete(id);
               else s.add(id);
@@ -211,10 +233,19 @@ export default function App() {
             plan={derived.plan}
             oldDb={{ id: oldDb.id, name: oldDb.name }}
             newDb={{ id: newDb.id, name: newDb.name }}
-            onDone={() => setExecuted(true)}
+            result={execResult}
+            onResult={setExecResult}
+            onRunning={setRunning}
           />
         )}
-        {view === 'rollback' && <Rollback mb={conn?.mb ?? null} />}
+        {view === 'rollback' && (
+          <Rollback
+            mb={conn?.user.is_superuser ? conn.mb : null}
+            state={rollbackState}
+            onState={setRollbackState}
+            onRunning={setRunning}
+          />
+        )}
 
         {busy && <Notice tone="info">{busy}…</Notice>}
         {error && <Notice tone="bad">{error}</Notice>}

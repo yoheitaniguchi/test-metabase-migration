@@ -24,26 +24,56 @@ export class Metabase {
   readonly url: string;
   private readonly apiKey: string;
 
-  constructor(url: string, apiKey: string) {
+  constructor(
+    url: string,
+    apiKey: string,
+    private readonly signal: AbortSignal | null = null,
+    private readonly timeoutMs = 10 * 60 * 1000,
+  ) {
     this.url = url.replace(/\/+$/, '');
     this.apiKey = apiKey;
   }
 
+  // 「途中で止める」で、待っている呼び出しも止められるようにしたもの
+  withSignal = (signal: AbortSignal) => new Metabase(this.url, this.apiKey, signal, this.timeoutMs);
+
   async call<T>(method: string, path: string, body?: Json | object): Promise<T> {
+    if (this.signal?.aborted) throw new MetabaseError(`${method} ${path} は止めたので送っていません`, 0);
+    // 止めたとき、または時間がかかりすぎたときに中断する
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, this.timeoutMs);
+    const onAbort = () => ctrl.abort();
+    this.signal?.addEventListener('abort', onAbort);
     let res: Response;
+    let text: string;
     try {
       res = await fetch(this.url + path, {
         method,
         headers: { 'x-api-key': this.apiKey, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
       });
+      text = await res.text();
     } catch {
+      if (ctrl.signal.aborted)
+        throw new MetabaseError(
+          timedOut
+            ? `${method} ${path} は ${Math.round(this.timeoutMs / 60000)} 分たっても応答がないので中断しました（Metabase 側で反映されたかは分かりません）`
+            : `${method} ${path} は途中で止めました（Metabase 側で反映されたかは分かりません）`,
+          0,
+        );
       throw new MetabaseError(
         `${this.url} に接続できません。URL が正しいか、Metabase が動いているか、この画面を localhost で開いているかを確かめてください`,
         0,
       );
+    } finally {
+      clearTimeout(timer);
+      this.signal?.removeEventListener('abort', onAbort);
     }
-    const text = await res.text();
     if (!res.ok) {
       let msg = text.slice(0, 300);
       try {

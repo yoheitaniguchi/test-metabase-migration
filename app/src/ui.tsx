@@ -50,7 +50,8 @@ export function downloadJson(name: string, data: unknown) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  // すぐに解放すると、保存が始まる前に消えてしまうブラウザがある
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function readFileText(file: File): Promise<string> {

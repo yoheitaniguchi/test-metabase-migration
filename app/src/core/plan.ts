@@ -2,15 +2,28 @@
 
 import type { IdMapping } from './mapping';
 import { fieldLabel, tableLabel } from './mapping';
-import { findOldIds, newContext, remap, remapResultMetadata, type Missing } from './remap';
-import type {
-  Card,
-  Dashboard,
-  DashboardCard,
-  DatabaseMetadata,
-  Json,
-  JsonObject,
-  PermissionGraph,
+import {
+  findOldIds,
+  legacyKey,
+  newContext,
+  noLegacy,
+  remap,
+  remapResultMetadata,
+  type LegacyIndex,
+  type Missing,
+} from './remap';
+import {
+  isModel,
+  type Card,
+  type Dashboard,
+  type DashboardCard,
+  type DatabaseMetadata,
+  type Json,
+  type JsonObject,
+  type LegacyItem,
+  type LegacyItems,
+  type LegacyKind,
+  type PermissionGraph,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -32,6 +45,8 @@ export interface CardPlan {
   changed: number;
   before: CardBody;
   after: CardBody;
+  deps: number[]; // 元にしている質問の ID
+  legacy: string[]; // 使っている旧のセグメント・メトリック（legacyKey）。実行のときに新に作ったものへ変える
 }
 
 export const cardBody = (c: Card): CardBody => {
@@ -39,7 +54,7 @@ export const cardBody = (c: Card): CardBody => {
     dataset_query: c.dataset_query,
     visualization_settings: c.visualization_settings ?? {},
   };
-  if (c.type === 'model' && c.result_metadata) b.result_metadata = c.result_metadata;
+  if (isModel(c) && c.result_metadata) b.result_metadata = c.result_metadata;
   return b;
 };
 
@@ -88,9 +103,9 @@ const describeMissing =(ms: Missing[], m: IdMapping): string[] => {
   return [...labels];
 };
 
-export function planCard(card: Card, m: IdMapping, enginesDiffer: boolean): CardPlan {
+export function planCard(card: Card, m: IdMapping, enginesDiffer: boolean, legacy: LegacyIndex = noLegacy): CardPlan {
   const before = cardBody(card);
-  const ctx = newContext(m);
+  const ctx = newContext(m, legacy);
   const after: CardBody = {
     dataset_query: remap(before.dataset_query, ctx) as JsonObject,
     visualization_settings: remap(before.visualization_settings, ctx) as JsonObject,
@@ -124,16 +139,19 @@ export function planCard(card: Card, m: IdMapping, enginesDiffer: boolean): Card
     if (reasons.length > 0) status = 'sql-review';
   }
 
-  return { card, status, reasons, changed: ctx.changed, before, after };
+  const deps = [...cardDependencies(card, legacy.supported)];
+  return { card, status, reasons, changed: ctx.changed, before, after, deps, legacy: [...ctx.legacyUses] };
 }
 
-// この質問が元にしている別の質問（モデル・メトリック・保存済みの質問）の ID
-export function cardDependencies(card: Card): Set<number> {
+// この質問が元にしている別の質問（モデル・メトリック・保存済みの質問）の ID。
+// legacyMetrics = テーブルに付くメトリックのある版（v0.48 など）。そこでは ["metric", 12] は質問ではなくメトリック 12 を指す
+export function cardDependencies(card: Card, legacyMetrics = false): Set<number> {
   const deps = new Set<number>();
   const walk = (x: Json) => {
     if (Array.isArray(x)) {
       // メトリックの参照：["metric", {…}, 12]（新しい形）と ["metric", 12]（古い形）
-      if (x[0] === 'metric') for (const i of [1, 2]) if (typeof x[i] === 'number' && Number.isInteger(x[i])) deps.add(x[i] as number);
+      if (x[0] === 'metric' && !(legacyMetrics && x.length === 2))
+        for (const i of [1, 2]) if (typeof x[i] === 'number' && Number.isInteger(x[i])) deps.add(x[i] as number);
       x.forEach(walk);
     } else if (x !== null && typeof x === 'object') {
       for (const [k, v] of Object.entries(x)) {
@@ -150,7 +168,7 @@ export function cardDependencies(card: Card): Set<number> {
 
 // 元にしている質問を先に書き換える順に並べる。
 // Metabase は質問を保存するときに、元の質問のデータソースを見るので、逆の順だと旧のままになる（実機で確認）
-export function orderByDependencies<T extends { card: Card }>(plans: T[]): T[] {
+export function orderByDependencies<T extends { card: Card; deps?: number[] }>(plans: T[]): T[] {
   const byId = new Map(plans.map((p) => [p.card.id, p]));
   const out: T[] = [];
   const state = new Map<number, 'visiting' | 'done'>();
@@ -158,7 +176,7 @@ export function orderByDependencies<T extends { card: Card }>(plans: T[]): T[] {
     const s = state.get(p.card.id);
     if (s === 'done' || s === 'visiting') return; // 循環は来た順のまま
     state.set(p.card.id, 'visiting');
-    for (const d of cardDependencies(p.card)) {
+    for (const d of p.deps ?? cardDependencies(p.card)) {
       const dep = byId.get(d);
       if (dep) visit(dep);
     }
@@ -181,7 +199,7 @@ export function chooseCards(plans: CardPlan[], excluded: Set<number>): { cards: 
     const on = new Set(cards.filter(isOn).map((p) => p.card.id));
     for (const p of cards) {
       if (!isOn(p)) continue;
-      const off = [...cardDependencies(p.card)].filter((d) => oldIds.has(d) && !on.has(d));
+      const off = (p.deps ?? [...cardDependencies(p.card)]).filter((d) => oldIds.has(d) && !on.has(d));
       if (off.length > 0) {
         p.status = 'blocked';
         p.reasons.push(`元にしている質問 ${off.join('、')} を書き換えないので、この質問も書き換えません`);
@@ -378,6 +396,80 @@ export function planMetadata(oldMd: DatabaseMetadata, newMd: DatabaseMetadata, m
 }
 
 // ---------------------------------------------------------------------------
+// テーブルに付くセグメントとメトリック（v0.48 など）
+// ---------------------------------------------------------------------------
+
+export interface LegacyPlan {
+  kind: LegacyKind;
+  old: LegacyItem;
+  body: JsonObject | null; // 新のテーブルに作るときに送る値。作れないときは null
+  existingId: number | null; // 同じ名前・同じ定義のものが新のテーブルにもうあれば、その ID（作らずに使う）
+  reasons: string[];
+}
+
+export const legacyLabel = (k: LegacyKind) => (k === 'segment' ? 'セグメント' : 'メトリック');
+
+export const legacyIndex = (items: LegacyItems | undefined, m: IdMapping): LegacyIndex =>
+  !items?.supported
+    ? noLegacy
+    : {
+        supported: true,
+        segments: new Set(items.segments.filter((x) => m.oldTableIds.has(x.table_id)).map((x) => x.id)),
+        metrics: new Set(items.metrics.filter((x) => m.oldTableIds.has(x.table_id)).map((x) => x.id)),
+      };
+
+const LEGACY_KEYS = ['description', 'caveats', 'points_of_interest', 'how_is_this_calculated', 'show_in_getting_started'];
+
+// 旧データソースのテーブルに付いたセグメント・メトリックを、対応する新のテーブルに作る計画。
+// 新のテーブルに同じ名前・同じ定義のものがもうあれば、作らずにそれを使う（やり直したときに二重に作らないように）
+export function planLegacy(items: LegacyItems | undefined, m: IdMapping): LegacyPlan[] {
+  if (!items?.supported) return [];
+  const out: LegacyPlan[] = [];
+  for (const kind of ['segment', 'metric'] as const) {
+    const all = kind === 'segment' ? items.segments : items.metrics;
+    for (const x of all) {
+      if (!m.oldTableIds.has(x.table_id)) continue;
+      const newTable = m.tables.get(x.table_id);
+      if (newTable === undefined) {
+        out.push({ kind, old: x, body: null, existingId: null, reasons: ['付いているテーブルが、新データソースにありません'] });
+        continue;
+      }
+      const ctx = newContext(m);
+      const definition = remap(x.definition, ctx) as JsonObject;
+      const reasons = describeMissing(ctx.missing, m);
+      if (reasons.length > 0) {
+        out.push({ kind, old: x, body: null, existingId: null, reasons });
+        continue;
+      }
+      const body: JsonObject = { name: x.name, table_id: newTable, definition };
+      for (const k of LEGACY_KEYS) {
+        const v = (x as unknown as JsonObject)[k];
+        if (v !== undefined && v !== null) body[k] = v;
+      }
+      const existing = all.find(
+        (y) => y.table_id === newTable && y.name === x.name && JSON.stringify(y.definition) === JSON.stringify(definition),
+      );
+      out.push({ kind, old: x, body, existingId: existing?.id ?? null, reasons: [] });
+    }
+  }
+  return out;
+}
+
+// 作れないセグメント・メトリックを使う質問は、書き換えない
+export function blockOnLegacy(cards: CardPlan[], legacy: LegacyPlan[]): CardPlan[] {
+  const bad = new Map(legacy.filter((p) => !p.body).map((p) => [legacyKey(p.kind, p.old.id), p]));
+  return cards.map((c) => {
+    const hits = c.legacy.flatMap((k) => (bad.has(k) ? [bad.get(k)!] : []));
+    if (hits.length === 0 || c.status === 'blocked') return c;
+    return {
+      ...c,
+      status: 'blocked',
+      reasons: [...c.reasons, ...hits.map((h) => `${legacyLabel(h.kind)}「${h.old.name}」を新のテーブルに作れないので、書き換えません`)],
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // データの権限
 // ---------------------------------------------------------------------------
 
@@ -399,8 +491,35 @@ const NO_ACCESS: JsonObject = {
   transforms: 'no',
 };
 
-// スキーマ単位の権限で、書いていないテーブルを埋める値（「なし」）。view-data は埋めない
-const TABLE_NONE: Record<string, string> = { 'create-queries': 'no', download: 'none', 'data-model': 'none' };
+// スキーマ単位の権限で、書いていないテーブルを埋める値（「なし」）。view-data は埋めない。
+// data は古い形式（v0.48 など）の data.schemas
+const TABLE_NONE: Record<string, string> = { 'create-queries': 'no', download: 'none', 'data-model': 'none', data: 'none' };
+
+// 古い形式（v0.48 など）で「データを見られない」
+const OLD_NO_DATA: JsonObject = { data: { native: 'none', schemas: 'none' } };
+
+// 古い形式の権限か。古い形式では、データを見られないグループには data がないこともある
+const isOldFormat = (perm: JsonObject) => 'data' in perm || !('view-data' in perm || 'create-queries' in perm);
+
+// 古い形式の権限を組み直す。OSS 版で変えられるのはデータの権限（data）だけなので、data だけを送る
+// （ダウンロードなどの権限を送ると、有償版だけの機能なので断られる。実機で確認）
+function remapOldPerm(
+  perm: JsonObject,
+  m: IdMapping,
+  newMd: DatabaseMetadata,
+  schemaRename: { from: string; to: string } | null,
+  warnings: string[],
+): JsonObject {
+  const data = perm['data'];
+  if (!isObj(data)) return OLD_NO_DATA;
+  const schemas = data['schemas'];
+  const out: JsonObject = { native: data['native'] ?? 'none' };
+  if (isObj(schemas)) {
+    const remapped = remapSchemaPerm(schemas, 'data', m, newMd, schemaRename, warnings);
+    out['schemas'] = Object.keys(remapped).length > 0 ? remapped : 'none';
+  } else out['schemas'] = schemas ?? 'none';
+  return { data: out };
+}
 
 // { スキーマ名: 値 または { テーブル ID: 値 } } の形の権限を、新のテーブルの実際のスキーマで組み直す。
 // スキーマ名の置き換えや、別のスキーマのテーブルへの手での対応があっても、新のスキーマ名で並ぶようにする
@@ -511,19 +630,26 @@ export function planPermissions(
 ) {
   const changes: PermissionChange[] = [];
   const warnings: string[] = [];
-  const admin = new Set(groups.filter((g) => g.magic_group_type === 'admin').map((g) => String(g.id)));
+  // 管理者グループ。v0.48 などは magic_group_type を返さないので、そのときは決まった ID（2）で見分ける
+  const hasMagic = groups.some((g) => !!g.magic_group_type);
+  const admin = new Set(
+    groups.filter((g) => (hasMagic ? g.magic_group_type === 'admin' : g.id === 2)).map((g) => String(g.id)),
+  );
   const names = new Map(groups.map((g) => [String(g.id), g.name]));
 
   for (const [gid, dbs] of Object.entries(graph.groups)) {
     if (admin.has(gid)) continue; // 管理者は常に全部の権限
     const oldPerm = dbs[String(m.oldDb)];
     if (!oldPerm) continue;
-    if ('data' in oldPerm) {
-      warnings.push('データの権限が古い版の形式です。管理 > 権限 で手で設定してください');
+    const before = dbs[String(m.newDb)] ?? null;
+    if (isOldFormat(oldPerm)) {
+      const after = remapOldPerm(oldPerm, m, newMd, schemaRename, warnings);
+      const restore: JsonObject = before && isObj(before['data']) ? { data: before['data'] } : OLD_NO_DATA;
+      const cur: Json = before && isObj(before['data']) ? before['data'] : OLD_NO_DATA['data']!;
+      if (!same(cur, after['data'])) changes.push({ groupId: gid, groupName: names.get(gid) ?? gid, before, after, restore });
       continue;
     }
     const after = remapPerm(oldPerm, m, newMd, schemaRename, warnings);
-    const before = dbs[String(m.newDb)] ?? null;
     const restore: JsonObject = { ...(before ?? {}) };
     for (const k of Object.keys(after)) {
       const none = NO_ACCESS[k];

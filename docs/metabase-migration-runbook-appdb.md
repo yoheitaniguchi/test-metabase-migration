@@ -50,7 +50,7 @@ Metabase は、作った質問・ダッシュボード・ユーザー・設定�
 - `このような枠` の中は、そのまま入力する文字やコマンドです
 - `<旧環境のURL>` のように `< >` で囲んだ部分は、**自分の環境の値に置き換えて**入力します
 - 「**確認**」と書いた所では、表示が手順書と同じかを必ず確かめてから次へ進みます
-- 「**管理**」は Metabase の管理画面のことです。画面右上の四角が並んだアイコンを押し、メニューの「管理」で開きます
+- 「**管理**」は Metabase の管理画面のことです。画面右上の歯車のアイコンを押し、メニューの「管理者設定」で開きます
 - 用語が分からないときは、[付録 A 用語集](#付録-a-用語集) を見てください
 
 # 2. 移行の全体像
@@ -77,12 +77,13 @@ Metabase は、作った質問・ダッシュボード・ユーザー・設定�
 
 ## 2.2 実機で確かめたこと
 
-この手順は、Metabase OSS v0.65.7.4（内部 DB は PostgreSQL 16）で、架空のデータを使って確かめています。
+この手順は、Metabase OSS **v0.48.5**（内部 DB は **PostgreSQL 15**）で、架空のデータを使って確かめています（はじめは v0.65.7.4・PostgreSQL 16 で確かめ、v0.48.5 で確かめ直しました）。
 
 - 接続先を新 DB に付け替えて同期したあとも、**テーブルと列の ID は旧と同じ**でした。Metabase の同期は、スキーマ名・テーブル名・列名で既存の情報に対応づけるためです
 - 質問（クエリビルダー、SQL、モデル、モデルを元にした質問）とダッシュボードのフィルターが、そのまま動きました。新 DB だけに入れた行が結果に出ることで、新 DB を見ていることも確かめています
-- ユーザーは**旧のパスワードのまま**ログインできました。グループ、権限、API キーもそのまま残りました
-- 内部 DB が H2 の場合も、`load-from-h2` で PostgreSQL に移してから起動できました
+- ユーザーは**旧のパスワードのまま**ログインできました。グループと権限もそのまま残りました
+- 内部 DB が H2 の場合も、`load-from-h2` で PostgreSQL に移してから起動できました。暗号化のキー（`MB_ENCRYPTION_SECRET_KEY`）を使っている H2 でも、同じキーを渡せば移せて、DB の接続情報も読めました
+- `pg_dump` と `pg_restore` は、PostgreSQL 16 のクライアントで、PostgreSQL 15 の内部 DB に対して使えました
 - API で接続先の一部（ホストなど）だけを送っても、追加の接続オプションやスキーマの絞り込みの設定は残りました。ただし版によって動きが違う可能性があるため、この手順書では今の設定を取り出して必要な所だけ変える方法をとります（6.7）
 
 ## 2.3 作業の流れと目安の時間
@@ -112,7 +113,7 @@ Metabase は、作った質問・ダッシュボード・ユーザー・設定�
 | P-3 | 旧の内部 DB の**バックアップを取る権限**がある（PostgreSQL なら `pg_dump`、MySQL なら `mysqldump` が使えるユーザー。H2 ならファイルをコピーできる） | DB の管理者に確認する |
 | P-4 | 新環境用の**内部 DB**（空のデータベース）が用意されていて、復元する権限がある。種類は PostgreSQL を勧める | DB の管理者に確認する |
 | P-5 | 新環境の Metabase を、**旧と同じバージョン**で起動できる（新しい版にする場合も、まず同じ版で移してから上げることを勧める） | 5.2 で旧のバージョンを調べる |
-| P-6 | 旧で `MB_ENCRYPTION_SECRET_KEY` を設定している場合、**その値が分かっている** | 5.2 で調べる。値がないと新環境が起動しない（10 章） |
+| P-6 | 旧で `MB_ENCRYPTION_SECRET_KEY` を設定している場合、**その値が分かっている** | 5.2 で調べる。値がないと新環境が正しく動かない（10 章） |
 | P-7 | 新 DB に、旧 DB と**同じスキーマ名・テーブル名・列名**でデータが入っている | 新 DB の管理者に確認する（違う場合は 7 章） |
 | P-8 | 新環境の Metabase サーバーから新 DB へ接続できる | 6.7 の接続の確認で分かる |
 | P-9 | 新 DB の接続情報（ホスト、ポート、DB 名、ユーザー名、パスワード）が分かっている。付け替える DB が複数ある場合は、その全部 | 新 DB の管理者から受け取る |
@@ -189,7 +190,8 @@ metabase-appdb-migration/        … 作業フォルダ（自分だけが読め�
 |---|---|---|
 | 旧環境の URL | `https://metabase-old.example.com` | |
 | 新環境の URL | `https://metabase-new.example.com` | |
-| 旧環境の Metabase のバージョン | `v0.65.7.4`（5.2 で調べる） | |
+| 旧環境の Metabase のバージョン | `v0.48.5`（5.2 で調べる） | |
+| 作業に使う Metabase の管理者のメールアドレス | `admin@example.com`（パスワードは書かない） | |
 | 旧の内部 DB の種類・ホスト・ポート・DB 名・ユーザー名 | PostgreSQL / `appdb-old.example.com` / `5432` / `metabase` / `metabase` | |
 | 新の内部 DB の種類・ホスト・ポート・DB 名・ユーザー名 | PostgreSQL / `appdb-new.example.com` / `5432` / `metabase` / `metabase` | |
 | `MB_ENCRYPTION_SECRET_KEY` | 旧と同じ値（5.2 で調べる） | （書かずに安全な場所に保管） |
@@ -223,7 +225,7 @@ cd ~/metabase-appdb-migration
 cat > env.sh <<'EOF'
 export OLD_MB_URL="<旧環境のURL>"
 export NEW_MB_URL="<新環境のURL>"
-export MB_API_KEY="<旧環境のAPIキー>"     # 内部 DB をコピーするので、新環境でも同じキーが使える
+export MB_USER="<Metabaseの管理者のメールアドレス>"   # 内部 DB をコピーするので、新環境でも同じアカウントで入れる
 export OLD_APPDB_HOST="<旧の内部DBのホスト>"
 export OLD_APPDB_PORT="5432"              # MySQL なら 3306
 export OLD_APPDB_NAME="<旧の内部DBのDB名>"
@@ -233,14 +235,29 @@ export NEW_APPDB_PORT="5432"              # MySQL なら 3306
 export NEW_APPDB_NAME="<新の内部DBのDB名>"
 export NEW_APPDB_USER="<新の内部DBのユーザー名>"
 EOF
+cat >> env.sh <<'EOF'
+
+# Metabase にログインして、セッション ID を MB_SESSION に入れる（パスワードはその場で入力する）
+# 使い方: mb_login <MetabaseのURL>
+mb_login() {
+  local pw
+  read -rsp "Metabase の管理者のパスワード: " pw; echo
+  MB_SESSION=$(jq -n --arg u "$MB_USER" --arg p "$pw" '{username: $u, password: $p}' \
+    | curl -s -X POST "$1/api/session" -H "Content-Type: application/json" -d @- | jq -r '.id // empty')
+  export MB_SESSION
+  if [ -n "$MB_SESSION" ]; then echo "ログインしました"; else echo "ログインできませんでした。URL・メールアドレス・パスワードを確かめてください"; fi
+}
+EOF
 chmod 600 env.sh
 source ~/metabase-appdb-migration/env.sh
 ```
 
-API キーは、旧環境の 管理 → 設定 → 認証 → **API キー** →「API キーを作成」で、グループを **Administrators** にして作ります（キーはその場でコピーします。閉じると二度と表示されません）。
-DB のパスワードは `env.sh` に書かず、コマンドの実行時に聞かれたら入力します。
+v0.48 には API キーの機能がないので、Metabase の API は**管理者のメールアドレスとパスワードでログイン**して使います。`mb_login` を実行するとパスワードを聞かれ、ログインできると、API を呼ぶための**セッション ID**（`MB_SESSION`）が入ります。パスワードはファイルにもシェルの履歴にも残りません。
+DB のパスワードも `env.sh` に書かず、コマンドの実行時に聞かれたら入力します。
 
-> **ターミナルを開き直したときは**、毎回 `source ~/metabase-appdb-migration/env.sh` を実行します。
+> **ログインに使うアカウント**：Metabase の「管理者」グループのアカウントで、**メールアドレスとパスワードでログインできる**ものを使います（Google サインインや LDAP だけでログインしているアカウントは使えません）。
+
+> **ターミナルを開き直したときは**、毎回 `source ~/metabase-appdb-migration/env.sh` を実行し、`mb_login` でログインし直します。セッション ID は 14 日（Metabase の既定）で切れます。API が `Unauthenticated` や `401` を返したら、ログインし直します。
 
 **(3) 新 Metabase の起動の設定（`new-metabase.env`）**
 
@@ -270,11 +287,14 @@ chmod 600 ~/metabase-appdb-migration/new-metabase.env
 
 **(1) バージョン**
 
+旧環境にログインしてから、版を調べます。
+
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$OLD_MB_URL/api/session/properties" | jq -r '.version.tag'
+mb_login "$OLD_MB_URL"
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$OLD_MB_URL/api/session/properties" | jq -r '.version.tag'
 ```
 
-表示された版（例：`v0.65.7.4`）を、4.4 の表に書きます。新環境はこの版で起動します。何も表示されないときは、URL と API キーを確かめます。
+表示された版（例：`v0.48.5`）を、4.4 の表に書きます。新環境はこの版で起動します。何も表示されないときは、URL を確かめ、`mb_login` でログインし直します。
 
 **(2) 内部 DB の種類と、暗号化のキー**
 
@@ -302,7 +322,7 @@ docker inspect <旧Metabaseのコンテナ名> --format '{{range .Config.Env}}{{
 ## 5.3 付け替える DB の ID を調べる
 
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$OLD_MB_URL/api/database" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$OLD_MB_URL/api/database" \
   | jq '.data[] | {id, name, engine, host: .details.host, dbname: .details.dbname}'
 ```
 
@@ -325,12 +345,12 @@ cat > run_all_cards.sh <<'EOF'
 # 使い方: bash run_all_cards.sh <MetabaseのURL> > 結果のファイル.tsv
 set -uo pipefail
 url="$1"
-list=$(curl -sf --max-time 60 -H "x-api-key: $MB_API_KEY" "$url/api/card?f=all") \
-  || { echo "質問の一覧を取れませんでした。URL と API キーを確かめてください" >&2; exit 1; }
+list=$(curl -sf --max-time 60 -H "X-Metabase-Session: $MB_SESSION" "$url/api/card?f=all") \
+  || { echo "質問の一覧を取れませんでした。URL を確かめ、mb_login でログインし直してください" >&2; exit 1; }
 echo "$list" \
   | jq -r '.[] | select(.archived | not) | "\(.id)\t\(.name | gsub("[\t\r\n]+"; " "))"' \
   | while IFS=$'\t' read -r id name; do
-      r=$(curl -s --max-time 120 -X POST -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" \
+      r=$(curl -s --max-time 120 -X POST -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" \
             -d '{}' "$url/api/card/$id/query" \
           | jq -r '"\(.status // "error")\t\(.row_count // 0)"' 2>/dev/null)
       [ -n "$r" ] || r=$'error\t0'
@@ -346,7 +366,7 @@ cd ~/metabase-appdb-migration
 bash run_all_cards.sh "$OLD_MB_URL" > old_results.tsv && wc -l < old_results.tsv
 ```
 
-**確認**：エラーが出ずに、質問の数（0 より大きい数）が表示されること。`質問の一覧を取れませんでした` と出た場合は、URL と API キーを確かめてやり直します。
+**確認**：エラーが出ずに、質問の数（0 より大きい数）が表示されること。`質問の一覧を取れませんでした` と出た場合は、URL を確かめ、`mb_login "$OLD_MB_URL"` でログインし直してからやり直します。
 
 `old_results.tsv` には「質問の ID、結果（`completed` なら成功）、行数、名前」が 1 行ずつ入ります。
 
@@ -542,12 +562,13 @@ until curl -s "$NEW_MB_URL/api/health" | grep -q '"ok"'; do echo "起動を待�
 
 ## 6.6 新環境につながるか確かめ、付け替え前の ID を記録する
 
-内部 DB をコピーしたので、**旧環境の管理者のメールアドレスとパスワード、API キーがそのまま使えます**。
+内部 DB をコピーしたので、**旧環境の管理者のメールアドレスとパスワードがそのまま使えます**。新環境にログインし直してから確かめます。
 
 ```bash
 cd ~/metabase-appdb-migration
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/user/current" | jq '{email, is_superuser}'
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/session/properties" | jq -r '.version.tag'
+mb_login "$NEW_MB_URL"
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/user/current" | jq '{email, is_superuser}'
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/session/properties" | jq -r '.version.tag'
 ```
 
 **確認**：`is_superuser` が `true` で、版が旧と同じであること。
@@ -557,13 +578,13 @@ curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/session/properties" | jq -
 ```bash
 cd ~/metabase-appdb-migration
 DB_ID=<DBのID>
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
   | jq -r '.tables[] | .schema as $s | .name as $t | .id as $tid | .fields[] | "\($s).\($t)\t\($tid)\t\(.name)\t\(.id)"' \
   | LC_ALL=C sort > before_tables_$DB_ID.tsv
 wc -l < before_tables_$DB_ID.tsv
 ```
 
-**確認**：表示された数（列の数）が 0 でないこと。0 の場合は、DB の ID・URL・API キーを確かめてやり直します（空のまま進むと、6.8 で差が見つからず、正しく比べられません）。
+**確認**：表示された数（列の数）が 0 でないこと。0 の場合は、DB の ID・URL を確かめ、`mb_login "$NEW_MB_URL"` でログインし直してからやり直します（空のまま進むと、6.8 で差が見つからず、正しく比べられません）。
 
 ## 6.7 DB の接続先を新 DB に付け替える
 
@@ -573,11 +594,12 @@ wc -l < before_tables_$DB_ID.tsv
 
 ### 画面で行う場合
 
-1. 新環境で 管理 → **データベース** を開き、付け替える DB の名前を押します
-2. 「**接続の詳細を編集**」を押します
-3. ホスト、ポート、データベース名、ユーザー名、パスワードを**新 DB の値**に書き換えます。そのほかの項目（SSL、追加の接続オプション、スキーマの絞り込みなど）は、新 DB でも同じでよいか確かめ、必要なら直します
-4. 「保存」を押します（新 DB につながらない場合は、ここでエラーが出て保存されません）
-5. 同じ画面の「**データベーススキーマを同期**」を押し、続けて「**フィールド値を再スキャン**」を押します
+1. 新環境で 管理 → **データベース** を開き、付け替える DB の名前を押します。接続の設定の画面が開きます
+2. 「ホスト」「ポート」「データベース名」「ユーザー名」「パスワード」を**新 DB の値**に書き換えます。そのほかの項目（Schemas〔スキーマの絞り込み〕、安全な接続〔SSL〕、SSH トンネル、「高度なオプションを表示する」の中の追加の接続オプションなど）は、新 DB でも同じでよいか確かめ、必要なら直します
+3. 「**変更を保存**」を押します（新 DB につながらない場合は、ここでエラーが出て保存されません）
+4. 同じ画面の右側の「**今すぐデータベーススキーマと同期する**」を押し、続けて「**今すぐフィールド値を再スキャンする**」を押します
+
+> 同じ画面の下の「危険な項目」にある「このデータベースを削除する」は**押さない**でください（下の注意）。
 
 ### API で行う場合
 
@@ -588,7 +610,7 @@ wc -l < before_tables_$DB_ID.tsv
 ```bash
 cd ~/metabase-appdb-migration
 DB_ID=<DBのID>
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID" \
   | jq '{engine, details}' > db_${DB_ID}_before.json
 jq . db_${DB_ID}_before.json
 ```
@@ -618,7 +640,7 @@ jq '.details | del(.password)' db_${DB_ID}_new.json
 cd ~/metabase-appdb-migration
 jq '{details: {engine, details}}' db_${DB_ID}_new.json \
   | curl -s -X POST "$NEW_MB_URL/api/database/validate" \
-      -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d @- \
+      -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d @- \
   | jq '{valid, message}'
 ```
 
@@ -630,10 +652,10 @@ jq '{details: {engine, details}}' db_${DB_ID}_new.json \
 cd ~/metabase-appdb-migration
 jq '{details}' db_${DB_ID}_new.json \
   | curl -sf -X PUT "$NEW_MB_URL/api/database/$DB_ID" \
-      -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d @- \
+      -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d @- \
   | jq '{id, name, host: .details.host, dbname: .details.dbname}'
-curl -sf -X POST -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/sync_schema"; echo
-curl -sf -X POST -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/rescan_values"; echo
+curl -sf -X POST -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/sync_schema"; echo
+curl -sf -X POST -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/rescan_values"; echo
 rm -f db_${DB_ID}_new.json; unset NEW_DB_PASS
 ```
 
@@ -646,7 +668,7 @@ rm -f db_${DB_ID}_new.json; unset NEW_DB_PASS
 ```bash
 cd ~/metabase-appdb-migration
 DB_ID=<DBのID>
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
   | jq -r '.tables[] | .schema as $s | .name as $t | .id as $tid | .fields[] | "\($s).\($t)\t\($tid)\t\(.name)\t\(.id)"' \
   | LC_ALL=C sort > after_tables_$DB_ID.tsv
 wc -l < before_tables_$DB_ID.tsv; wc -l < after_tables_$DB_ID.tsv
@@ -671,7 +693,7 @@ LC_ALL=C comm -23 before_tables_$DB_ID.tsv after_tables_$DB_ID.tsv
 
 ```bash
 curl -s -X PUT "$NEW_MB_URL/api/setting/site-url" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" \
   -d "{\"value\": \"$NEW_MB_URL\"}" -w "%{http_code}\n"
 ```
 
@@ -706,19 +728,19 @@ curl -s -X PUT "$NEW_MB_URL/api/setting/site-url" \
 
 ```bash
 # 1. 質問の定義を取り出す
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/card/<質問のID>" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/card/<質問のID>" \
   | jq '{dataset_query, visualization_settings}' > card_<質問のID>.json
 
 # 2. card_<質問のID>.json の中の、古い ID と名前を書き換える（下の表を参照）
 
 # 3. 書き換えた定義を送る
 curl -sf -X PUT "$NEW_MB_URL/api/card/<質問のID>" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" \
   -d @card_<質問のID>.json | jq '{id, name}'
 
 # 4. 実行して確かめる
 curl -s -X POST "$NEW_MB_URL/api/card/<質問のID>/query" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d '{}' \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d '{}' \
   | jq '{status, row_count, error}'
 ```
 
@@ -803,7 +825,12 @@ fi
 
 ## 9.2 後片付け
 
-1. **API キー**：新環境の 管理 → 設定 → 認証 → API キー で、5.1 で作ったキーを削除します。同じキーは旧の内部 DB にも残っています。旧環境を片付けるまでの間、旧環境を起動することがあれば、そのときに旧環境でも削除します
+1. **ログアウト**：作業に使ったセッションを終わらせます。`204` が返れば終わりです
+
+```bash
+curl -s -X DELETE "$NEW_MB_URL/api/session" -H "X-Metabase-Session: $MB_SESSION" -w "%{http_code}\n"; unset MB_SESSION
+```
+
 2. **バックアップファイル**：すぐには消さず、決めた期間（例：1 か月）保管します。保管の場所は、関係者だけが読める場所にします
 3. **作業ファイル**：パスワードやキーを含むファイルを削除します
 
@@ -821,8 +848,7 @@ rm -f ~/metabase-appdb-migration/env.sh ~/metabase-appdb-migration/new-metabase.
 2. 9.1 で **DNS やロードバランサーの向き先を変えた場合は、旧環境に戻します**
 3. 旧環境を起動します（例：`docker start <旧Metabaseのコンテナ名>`）
 4. `curl -s "$OLD_MB_URL/api/health"` が `{"status":"ok"}` になることを確かめます
-5. 旧環境の 管理 → 設定 → 認証 → API キー で、5.1 で作ったキーを削除します（移行をやり直すときは、また作ります）
-6. 利用者に、旧環境に戻したことを案内します
+5. 利用者に、旧環境に戻したことを案内します
 
 > 新環境を動かしていた間に新環境で作ったものは、旧環境には戻りません。
 
@@ -830,8 +856,8 @@ rm -f ~/metabase-appdb-migration/env.sh ~/metabase-appdb-migration/new-metabase.
 
 | 表示・症状 | 原因 | 対応 |
 |---|---|---|
-| 新環境が起動せず、ログに `Database is encrypted but the MB_ENCRYPTION_SECRET_KEY environment variable was NOT set` | 旧で暗号化のキーを使っているのに、新で設定していない | 5.2 で控えた値を `new-metabase.env` の `MB_ENCRYPTION_SECRET_KEY` に設定して起動し直す（実機で確かめています） |
-| 新環境が起動せず、暗号化を解けないという内容のエラー | キーの値が旧と違う | 旧と同じ値にする |
+| 新環境の画面や API が `HTTP ERROR 500`（`Error parsing Setting` など）になり、ログに `Could not decrypt encrypted field! Have you forgot to set MB_ENCRYPTION_SECRET_KEY?` が出る | 旧で暗号化のキーを使っているのに、新で設定していない（v0.48.5 では、起動はしても設定を読めずに動かないことを確かめています。新しい版では `Database is encrypted but the MB_ENCRYPTION_SECRET_KEY environment variable was NOT set` と出て起動しません） | 5.2 で控えた値を `new-metabase.env` の `MB_ENCRYPTION_SECRET_KEY` に設定して起動し直す（実機で確かめています） |
+| 上と同じ表示で、キーは設定している | キーの値が旧と違う | 旧と同じ値にする |
 | 新環境が起動せず、内部 DB の版が新しすぎるという内容のエラー | 新環境の Metabase が旧より古い版 | 旧と同じか新しい版で起動する |
 | 起動がずっと終わらず、ログに `migration lock` などの、内部 DB の更新の鍵の待ちが出る | 前回の起動が途中で止まり、そのときの Metabase がまだ動いている。または鍵が残っている | まず、ほかに新 Metabase が動いていないか確かめて止める。内部 DB が **PostgreSQL** の場合は、動いている Metabase を全部止めれば鍵は自動で外れる（`migrate release-locks` は PostgreSQL では使えないことを確かめています）。**MySQL / H2** の場合は、Metabase を止めてから、下の「鍵を外すコマンド」を実行して起動し直す |
 | `pg_restore` でエラー（`already exists` など） | 新の内部 DB が空でない | 新の内部 DB を作り直して、空の状態から復元する |
@@ -857,27 +883,37 @@ docker run --rm --env-file new-metabase.env --entrypoint java \
 
 # 11. API サンプル集（コピペ用）
 
-この手順書で使う API をまとめました。`$NEW_MB_URL` と `$MB_API_KEY` は 5.1 の `env.sh` で設定したものです。旧環境に対して実行する場合は、`$NEW_MB_URL` を `$OLD_MB_URL` に変えます。
+この手順書で使う API をまとめました。`$NEW_MB_URL` は 5.1 の `env.sh` で設定したもの、`$MB_SESSION` は `mb_login "$NEW_MB_URL"` で入るセッション ID です。旧環境に対して実行する場合は、`$NEW_MB_URL` を `$OLD_MB_URL` に変え、`mb_login "$OLD_MB_URL"` でログインし直します。
 
-`curl` の `-f` は、エラーのとき（API キーが違う、など）に結果を出さずに失敗させるためのものです。何も表示されないときは、URL と API キーを確かめます。
+`curl` の `-f` は、エラーのとき（ログインが切れた、など）に結果を出さずに失敗させるためのものです。何も表示されないときは、URL を確かめ、ログインし直します。
+
+## 11.0 ログインする／ログアウトする
+
+```bash
+# ログイン（5.1 の env.sh の mb_login。パスワードを聞かれる）
+mb_login "$NEW_MB_URL"
+
+# ログアウト（使い終わったら。204 が返る）
+curl -s -X DELETE "$NEW_MB_URL/api/session" -H "X-Metabase-Session: $MB_SESSION" -w "%{http_code}\n"
+```
 
 ## 11.1 動いているか・版を確かめる
 
 ```bash
 curl -s "$NEW_MB_URL/api/health"
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/session/properties" | jq '.version'
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/session/properties" | jq '.version'
 ```
 
 ## 11.2 自分が管理者か確かめる
 
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/user/current" | jq '{email, is_superuser}'
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/user/current" | jq '{email, is_superuser}'
 ```
 
 ## 11.3 DB の一覧と接続先
 
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database" \
   | jq '.data[] | {id, name, engine, host: .details.host, dbname: .details.dbname}'
 ```
 
@@ -885,7 +921,7 @@ curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database" \
 
 ```bash
 DB_ID=<DBのID>
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID" \
   | jq '{engine, details}' > db_${DB_ID}_before.json
 jq . db_${DB_ID}_before.json
 ```
@@ -908,7 +944,7 @@ chmod 600 db_${DB_ID}_new.json
 ```bash
 jq '{details: {engine, details}}' db_${DB_ID}_new.json \
   | curl -s -X POST "$NEW_MB_URL/api/database/validate" \
-      -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d @- \
+      -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d @- \
   | jq '{valid, message}'
 ```
 
@@ -917,7 +953,7 @@ jq '{details: {engine, details}}' db_${DB_ID}_new.json \
 ```bash
 jq '{details}' db_${DB_ID}_new.json \
   | curl -sf -X PUT "$NEW_MB_URL/api/database/$DB_ID" \
-      -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d @- \
+      -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d @- \
   | jq '{id, name, host: .details.host, dbname: .details.dbname}'
 rm -f db_${DB_ID}_new.json; unset NEW_DB_PASS
 ```
@@ -925,8 +961,8 @@ rm -f db_${DB_ID}_new.json; unset NEW_DB_PASS
 ## 11.8 同期と、フィルターの候補値の読み込み直し
 
 ```bash
-curl -sf -X POST -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/sync_schema"; echo
-curl -sf -X POST -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/rescan_values"; echo
+curl -sf -X POST -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/sync_schema"; echo
+curl -sf -X POST -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/rescan_values"; echo
 ```
 
 どちらも裏で動くので、`{"status":"ok"}` が返ってきても、終わるまでには数分かかります。
@@ -934,7 +970,7 @@ curl -sf -X POST -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/re
 ## 11.9 テーブルと列の ID の一覧
 
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/database/$DB_ID/metadata?include_hidden=true" \
   | jq -r '.tables[] | .schema as $s | .name as $t | .id as $tid | .fields[] | "\($s).\($t)\t\($tid)\t\(.name)\t\(.id)"' \
   | LC_ALL=C sort
 ```
@@ -945,7 +981,7 @@ curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/database/$DB_ID/metadata?i
 
 ```bash
 curl -s -X POST "$NEW_MB_URL/api/card/<質問のID>/query" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" -d '{}' \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" -d '{}' \
   | jq '{status, row_count, error, rows: .data.rows[:5]}'
 ```
 
@@ -962,12 +998,12 @@ bash run_all_cards.sh "$NEW_MB_URL"
 
 ```bash
 # 見る
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/card/<質問のID>" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/card/<質問のID>" \
   | jq '{id, name, database_id, table_id, dataset_query}'
 
 # 直す（ファイルに書いた定義を送る）
 curl -sf -X PUT "$NEW_MB_URL/api/card/<質問のID>" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" \
   -d @card_<質問のID>.json | jq '{id, name}'
 ```
 
@@ -975,20 +1011,20 @@ curl -sf -X PUT "$NEW_MB_URL/api/card/<質問のID>" \
 
 ```bash
 # 主な設定を見る
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/setting" \
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/setting" \
   | jq 'map(select(.key | IN("site-name","site-url","site-locale","report-timezone"))) | map({key, value})'
 
 # サイト URL を変える（MB_SITE_URL を環境変数で決めている場合は、204 が返っても変わらない）
 curl -s -X PUT "$NEW_MB_URL/api/setting/site-url" \
-  -H "x-api-key: $MB_API_KEY" -H "Content-Type: application/json" \
+  -H "X-Metabase-Session: $MB_SESSION" -H "Content-Type: application/json" \
   -d '{"value": "<新環境のURL>"}' -w "%{http_code}\n"
 ```
 
 ## 11.14 ユーザーとグループの一覧（移ったかの確認）
 
 ```bash
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/user" | jq '.data[] | {id, email, group_ids}'
-curl -sf -H "x-api-key: $MB_API_KEY" "$NEW_MB_URL/api/permissions/group" | jq 'map({id, name})'
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/user" | jq '.data[] | {id, email, group_ids}'
+curl -sf -H "X-Metabase-Session: $MB_SESSION" "$NEW_MB_URL/api/permissions/group" | jq 'map({id, name})'
 ```
 
 ## 11.15 内部 DB の件数を直接見る（PostgreSQL）
@@ -1019,7 +1055,8 @@ psql -h "$NEW_APPDB_HOST" -p "$NEW_APPDB_PORT" -U "$NEW_APPDB_USER" -d "$NEW_APP
 | `load-from-h2` | Metabase に付いている、H2 の内部 DB を PostgreSQL などに移す機能 |
 | `MB_ENCRYPTION_SECRET_KEY` | 内部 DB に保存する接続情報などを暗号化するためのキー |
 | `MB_SITE_URL` | Metabase のサイトの URL を環境変数で決めるもの。決めると画面や API では変えられない |
-| API ／ API キー | プログラムから Metabase を操作する窓口と、その合鍵 |
+| API | プログラムから Metabase を操作する窓口 |
+| セッション ID | 管理者のメールアドレスとパスワードでログインすると発行される通行証。API を呼ぶときに `X-Metabase-Session` ヘッダーで送る（v0.48 には API キーがないため） |
 | 同期 | Metabase が DB のテーブルと列の一覧を読み込むこと |
 | ID | Metabase がテーブルや列、質問に付ける番号 |
 | 切り戻し | 問題があったときに、旧環境に戻すこと |
@@ -1050,6 +1087,6 @@ psql -h "$NEW_APPDB_HOST" -p "$NEW_APPDB_PORT" -U "$NEW_APPDB_USER" -d "$NEW_APP
 [ ] 8.1  C-1〜C-10 を確認した
 [ ] 8.2  全質問の結果を比べた（差　　件 → 理由：　　　　　）
 [ ] 8.3  利用者の確認（部署：　　　　　　　　）
-[ ] 9章  切り替え・API キー削除・作業ファイルの削除・バックアップの保管
+[ ] 9章  切り替え・ログアウト・作業ファイルの削除・バックアップの保管
 ■ 気づいたこと・残った課題：
 ```

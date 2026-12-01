@@ -43,7 +43,8 @@ export interface DatabaseMetadata {
 export interface Card {
   id: number;
   name: string;
-  type?: string; // question / model / metric
+  type?: string | null; // question / model / metric（v0.48 にはなく、モデルは dataset: true で表す）
+  dataset?: boolean;
   query_type?: string; // query / native
   database_id: number | null;
   table_id?: number | null;
@@ -82,6 +83,31 @@ export interface Dashboard {
   dashcards?: DashboardCard[] | null;
   tabs?: DashboardTab[] | null;
 }
+
+// テーブルに付くセグメントとメトリック（v0.48 などの古い版。GET /api/segment・/api/metric）
+export type LegacyKind = 'segment' | 'metric';
+
+export interface LegacyItem {
+  id: number;
+  name: string;
+  description?: string | null;
+  table_id: number;
+  definition: JsonObject;
+  archived?: boolean;
+  caveats?: string | null;
+  points_of_interest?: string | null;
+  how_is_this_calculated?: string | null; // メトリックだけ
+  show_in_getting_started?: boolean;
+}
+
+// 旧データソースのテーブルに付いたもの。supported は、この版にその API があるか
+export interface LegacyItems {
+  supported: boolean;
+  segments: LegacyItem[];
+  metrics: LegacyItem[];
+}
+
+export const isModel = (c: { type?: string | null; dataset?: boolean }) => c.type === 'model' || c.dataset === true;
 
 // データの権限の表（GET /api/permissions/graph）
 export interface PermissionGraph {

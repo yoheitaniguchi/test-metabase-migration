@@ -45,4 +45,5 @@ bash scripts/build_html.sh docs/metabase-migration-runbook-appdb.md # 1 つだ�
 - API 方式（手順書と `scripts/mb_migrate.py`）：Metabase OSS v0.48.5（旧・新とも）、データの DB は PostgreSQL 15
 - 架空のデータで、質問（クエリビルダー・SQL・フィールドフィルター・スニペット）、モデル（列の表示名の編集を含む）、モデルを元にした質問、セグメントとメトリック、ダッシュボード（タブ・フィルター・テキストカード・ダッシュボード専用の質問）、テーブルと列のメタデータ、設定、グループ・ユーザー、コレクションとデータの権限が移ることを確かめています
 - 新環境ではテーブルと列の ID が旧環境と違う状態にして、ID の付け替えを確かめています
-- 内部 DB の複製方式（appdb の手順書）とデータソース付け替えアプリは、Metabase OSS v0.65.7.4・PostgreSQL 16 で確かめたままです
+- 内部 DB コピー方式の手順書（appdb）：Metabase OSS v0.48.5、内部 DB は PostgreSQL 15（H2 からの移し替えと暗号化のキーを含む）。はじめは v0.65.7.4・PostgreSQL 16 で確かめています
+- データソース付け替えアプリ：Metabase OSS v0.48.5（ログインでつなぐ）と v0.65.7.4（API キーでつなぐ）

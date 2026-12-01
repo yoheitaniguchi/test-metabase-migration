@@ -2,7 +2,18 @@
 // 旧データソースの ID だけを書き換え、ほかのデータソースの ID や質問の ID には触らない。
 
 import type { IdMapping } from './mapping';
-import type { Json, JsonObject } from './types';
+import type { Json, JsonObject, LegacyKind } from './types';
+
+// テーブルに付くセグメントとメトリック（v0.48 など）の、旧データソースのテーブルに付いたものの ID
+export interface LegacyIndex {
+  supported: boolean; // この版に /api/segment・/api/metric がある（["metric", 12] はメトリック 12 を指す）
+  segments: Set<number>;
+  metrics: Set<number>;
+}
+
+export const noLegacy: LegacyIndex = { supported: false, segments: new Set(), metrics: new Set() };
+
+export const legacyKey = (kind: LegacyKind, id: number) => `${kind}:${id}`;
 
 export interface Missing {
   kind: 'table' | 'field';
@@ -11,12 +22,21 @@ export interface Missing {
 
 export interface RemapContext {
   m: IdMapping;
+  legacy: LegacyIndex;
   missing: Missing[];
   warnings: string[];
   changed: number; // 書き換えた ID の数
+  legacyUses: Set<string>; // 使っている旧のセグメント・メトリック（legacyKey）。実行のときに新に作ったものの ID に変える
 }
 
-export const newContext = (m: IdMapping): RemapContext => ({ m, missing: [], warnings: [], changed: 0 });
+export const newContext = (m: IdMapping, legacy: LegacyIndex = noLegacy): RemapContext => ({
+  m,
+  legacy,
+  missing: [],
+  warnings: [],
+  changed: 0,
+  legacyUses: new Set(),
+});
 
 const isInt = (v: Json | undefined): v is number => typeof v === 'number' && Number.isInteger(v);
 
@@ -57,6 +77,13 @@ export function remap(v: Json, ctx: RemapContext): Json {
     // 列の参照：古い形 ["field", 12, {…}] と新しい形 ["field", {…}, 12] の両方がある
     if (v.length >= 2 && v[0] === 'field') {
       return v.map((x, i) => ((i === 1 || i === 2) && isInt(x) ? mapField(x, ctx) : remap(x, ctx)));
+    }
+    // テーブルに付くセグメント・メトリック（v0.48 など）：["segment", 3]、["metric", 4]。
+    // 新のテーブルに作り直したものの ID に、実行のときに変える（applyLegacyIds）
+    if (v.length === 2 && (v[0] === 'segment' || v[0] === 'metric') && isInt(v[1]) && ctx.legacy.supported) {
+      const kind: LegacyKind = v[0];
+      if ((kind === 'segment' ? ctx.legacy.segments : ctx.legacy.metrics).has(v[1])) ctx.legacyUses.add(legacyKey(kind, v[1]));
+      return v;
     }
     if (v.length >= 2 && (v[0] === 'segment' || v[0] === 'measure')) {
       ctx.warnings.push('セグメント／メジャーを使っています。これらは旧データソースのテーブルに付いているので、手で作り直してください');
@@ -127,4 +154,21 @@ export function findOldIds(v: Json, m: IdMapping, path = '$'): string[] {
   };
   walk(v, path);
   return found;
+}
+
+// 実行のときに、旧のセグメント・メトリックの ID を、新のテーブルに作ったものの ID に変える
+export function applyLegacyIds(v: Json, ids: Map<string, number>): Json {
+  if (Array.isArray(v)) {
+    if (v.length === 2 && (v[0] === 'segment' || v[0] === 'metric') && isInt(v[1])) {
+      const n = ids.get(legacyKey(v[0], v[1]));
+      return n === undefined ? v : [v[0], n];
+    }
+    return v.map((x) => applyLegacyIds(x, ids));
+  }
+  if (v !== null && typeof v === 'object') {
+    const out: JsonObject = {};
+    for (const [k, x] of Object.entries(v)) out[k] = applyLegacyIds(x, ids);
+    return out;
+  }
+  return v;
 }

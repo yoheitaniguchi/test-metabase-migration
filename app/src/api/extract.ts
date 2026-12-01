@@ -1,6 +1,6 @@
 // ステップ 2・3：Metabase から読むだけの処理
 
-import type { Card, Dashboard, DatabaseMetadata, PermissionGraph, PermissionGroup } from '../core/types';
+import type { Card, Dashboard, DatabaseMetadata, LegacyItems, PermissionGraph, PermissionGroup } from '../core/types';
 import type { Metabase } from './metabase';
 
 export interface OldSource {
@@ -9,6 +9,8 @@ export interface OldSource {
   dashboards: Dashboard[]; // 旧データソースの質問を載せているもの
   graph: PermissionGraph;
   groups: PermissionGroup[];
+  // テーブルに付くセグメントとメトリック（v0.48 など）。全部のテーブルのもの（新のテーブルに同じものがあるかを見るため）
+  legacy?: LegacyItems;
 }
 
 export async function extractOld(
@@ -39,5 +41,8 @@ export async function extractOld(
   }
   onProgress('権限を読んでいます');
   const [graph, groups] = await Promise.all([mb.permissionGraph(), mb.permissionGroups()]);
-  return { md, cards, dashboards, graph, groups };
+  onProgress('セグメントとメトリックを読んでいます');
+  const [seg, met] = await Promise.all([mb.legacyItems('segment'), mb.legacyItems('metric')]);
+  const legacy: LegacyItems = { supported: seg.supported && met.supported, segments: seg.items, metrics: met.items };
+  return { md, cards, dashboards, graph, groups, legacy };
 }

@@ -1,14 +1,15 @@
 // 書き換える前の定義の記録と、実行の前後の比べ方。
 // 記録は利用者が JSON で保存し、「元に戻す」で読み込む。
 
-import type { CardBody, CardPlan, DashboardBody, DashboardPlan, MetaChange, PermissionChange } from './plan';
-import type { JsonObject, RunResult } from './types';
+import type { CardBody, CardPlan, DashboardBody, DashboardPlan, LegacyPlan, MetaChange, PermissionChange } from './plan';
+import type { JsonObject, LegacyKind, RunResult } from './types';
 
 export interface MigrationPlan {
   cards: CardPlan[]; // 書き換える質問（画面で外したものは入れない）
   dashboards: DashboardPlan[];
   meta: MetaChange[];
   permissions: PermissionChange[];
+  legacy?: LegacyPlan[]; // 新のテーブルに作るセグメント・メトリック（v0.48 など）
 }
 
 export interface Backup {
@@ -30,6 +31,7 @@ export interface ExecutionLog {
   runs: CompareRow[];
   total?: number; // 送る予定だった件数
   stopped?: boolean; // 「途中で止める」で止めた
+  created?: { kind: LegacyKind; id: number; name: string }[]; // 新のテーブルに作ったセグメント・メトリック（元に戻すときに外す）
 }
 
 export function makeBackup(
@@ -75,7 +77,12 @@ export function parseBackup(text: string): Backup {
     listOf(j['dashboards'], (e) => typeof e['id'] === 'number' && isObj(e['before']) && Array.isArray(e['before']['dashcards'])) &&
     listOf(j['meta'], (e) => (e['kind'] === 'table' || e['kind'] === 'field') && typeof e['id'] === 'number' && isObj(e['before'])) &&
     listOf(j['permissions'], (e) => typeof e['groupId'] === 'string' && (e['before'] === null || isObj(e['before']))) &&
-    (j['results'] === undefined || (isObj(j['results']) && Array.isArray(j['results']['items']) && Array.isArray(j['results']['runs'])));
+    (j['results'] === undefined ||
+      (isObj(j['results']) &&
+        Array.isArray(j['results']['items']) &&
+        Array.isArray(j['results']['runs']) &&
+        (j['results']['created'] === undefined ||
+          listOf(j['results']['created'], (e) => (e['kind'] === 'segment' || e['kind'] === 'metric') && typeof e['id'] === 'number'))));
   if (!ok) throw new Error('記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください');
   return j as unknown as Backup;
 }

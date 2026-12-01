@@ -1,7 +1,9 @@
 # test-metabase-migration
 
-Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移すための手順書と移行スクリプトです。
-データベースの中身や Metabase のアプリケーション DB はコピーせず、新環境は新しい DB に接続します。
+Metabase（OSS 版）を、旧環境から新環境へ移すための手順書と移行スクリプトです。手順書は 2 つあり、どちらか一方だけを使います。
+
+- **API 方式**（基本）：Metabase API で中身を移します。データベースの中身や Metabase のアプリケーション DB はコピーせず、新環境は新しい DB に接続します
+- **内部 DB コピー方式**（API 方式がとれない場合）：Metabase のアプリケーション DB を丸ごと新環境へ移し、データの接続先を新しい DB に付け替えます
 
 ## 中身
 
@@ -15,7 +17,7 @@ Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移�
 | [scripts/build_html.sh](scripts/build_html.sh) | Markdown から HTML を作るスクリプト（pandoc 3.x を使います） |
 | docs/assets/ | HTML の見た目（CSS）とひな形 |
 
-## 使い方の要点
+## 使い方の要点（API 方式）
 
 ```bash
 source env.sh                                   # 接続先と API キー（手順書 6.2）

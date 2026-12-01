@@ -1,0 +1,1189 @@
+[
+  {
+    "id": 46,
+    "name": "あとで作るリンク先",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 9,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 9
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "database_type": "serial",
+        "semantic_type": "type/PK",
+        "table_id": 9,
+        "lib/deduplicated-name": "id",
+        "lib/original-name": "id",
+        "name": "id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "id",
+        "lib/original-display-name": "ID",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          72,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 72,
+        "lib/desired-column-alias": "id",
+        "position": 0,
+        "visibility_type": "normal",
+        "display_name": "ID",
+        "fingerprint": null,
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/Name",
+        "table_id": 9,
+        "lib/deduplicated-name": "name",
+        "lib/original-name": "name",
+        "name": "name",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "name",
+        "lib/original-display-name": "Name",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          73,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 73,
+        "lib/desired-column-alias": "name",
+        "position": 1,
+        "visibility_type": "normal",
+        "display_name": "Name",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 5.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/State",
+        "table_id": 9,
+        "lib/deduplicated-name": "prefecture",
+        "lib/original-name": "prefecture",
+        "name": "prefecture",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "prefecture",
+        "lib/original-display-name": "都道府県名",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          74,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 74,
+        "lib/desired-column-alias": "prefecture",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "都道府県名",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 3.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "name": "カテゴリ別注文数",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 10,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "aggregation": [
+            [
+              "count",
+              {
+                "lib/uuid": "00291a19-6620-43ae-a81a-d46fca0e0417"
+              }
+            ]
+          ],
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 10,
+          "breakout": [
+            [
+              "field",
+              {
+                "base-type": "type/Text",
+                "source-field": 77,
+                "lib/uuid": "d1c637cc-afef-4c6d-8e35-db4b8c8d5310",
+                "effective-type": "type/Text"
+              },
+              82
+            ]
+          ]
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "database_type": "text",
+        "semantic_type": "type/Category",
+        "table_id": 11,
+        "lib/deduplicated-name": "category",
+        "lib/original-name": "category",
+        "lib/breakout?": true,
+        "name": "category",
+        "lib/source": "source/implicitly-joinable",
+        "lib/source-column-alias": "category",
+        "lib/original-display-name": "Category",
+        "source": "breakout",
+        "fk_field_id": 77,
+        "field_ref": [
+          "field",
+          82,
+          {
+            "source-field": 77
+          }
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 82,
+        "lib/desired-column-alias": "products__via__product_id__category",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "Product → Category",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 2,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 2.0,
+              "mode-fraction": 0.6666666666666666,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "int8",
+        "semantic_type": "type/Quantity",
+        "lib/deduplicated-name": "count",
+        "lib/original-name": "count",
+        "name": "count",
+        "lib/source": "source/aggregations",
+        "lib/source-column-alias": "count",
+        "source": "aggregation",
+        "field_ref": [
+          "aggregation",
+          0
+        ],
+        "effective_type": "type/BigInteger",
+        "lib/desired-column-alias": "count",
+        "display_name": "カウント",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 2,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Number": {
+              "skewness": null,
+              "min": 2.0,
+              "q1": 2.0,
+              "q3": 3.0,
+              "excess-kurtosis": null,
+              "zero-fraction": 0.0,
+              "mode-fraction": 0.5,
+              "top-3-fraction": 1.0,
+              "max": 3.0,
+              "sd": 0.7071067811865476,
+              "avg": 2.5
+            }
+          }
+        },
+        "base_type": "type/BigInteger"
+      }
+    ]
+  },
+  {
+    "id": 47,
+    "name": "ダッシュボード専用の質問",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 9,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 9
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {
+      "column_settings": {
+        "[\"ref\",[\"field\",73,null]]": {
+          "column_title": "顧客名"
+        }
+      }
+    },
+    "result_metadata": [
+      {
+        "database_type": "serial",
+        "semantic_type": "type/PK",
+        "table_id": 9,
+        "lib/deduplicated-name": "id",
+        "lib/original-name": "id",
+        "name": "id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "id",
+        "lib/original-display-name": "ID",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          72,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 72,
+        "lib/desired-column-alias": "id",
+        "position": 0,
+        "visibility_type": "normal",
+        "display_name": "ID",
+        "fingerprint": null,
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/Name",
+        "table_id": 9,
+        "lib/deduplicated-name": "name",
+        "lib/original-name": "name",
+        "name": "name",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "name",
+        "lib/original-display-name": "Name",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          73,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 73,
+        "lib/desired-column-alias": "name",
+        "position": 1,
+        "visibility_type": "normal",
+        "display_name": "Name",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 5.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/State",
+        "table_id": 9,
+        "lib/deduplicated-name": "prefecture",
+        "lib/original-name": "prefecture",
+        "name": "prefecture",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "prefecture",
+        "lib/original-display-name": "都道府県名",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          74,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 74,
+        "lib/desired-column-alias": "prefecture",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "都道府県名",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 3.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      }
+    ]
+  },
+  {
+    "id": 44,
+    "name": "モデルからの合計数量",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 10,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "aggregation": [
+            [
+              "sum",
+              {
+                "lib/uuid": "8d9a631e-a6d9-49e9-a4f3-4dfe457475ca"
+              },
+              [
+                "field",
+                {
+                  "base-type": "type/Integer",
+                  "lib/uuid": "26b8e0fe-5621-4839-8231-3bde32916b94"
+                },
+                "quantity"
+              ]
+            ]
+          ],
+          "lib/type": "mbql.stage/mbql",
+          "source-card": 43
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "semantic_type": "type/Quantity",
+        "lib/deduplicated-name": "sum",
+        "lib/original-name": "sum",
+        "name": "sum",
+        "lib/source": "source/aggregations",
+        "lib/source-column-alias": "sum",
+        "source": "aggregation",
+        "field_ref": [
+          "aggregation",
+          0
+        ],
+        "effective_type": "type/Integer",
+        "lib/desired-column-alias": "sum",
+        "display_name": "数量（編集済み）の合計",
+        "base_type": "type/Integer"
+      }
+    ]
+  },
+  {
+    "id": 45,
+    "name": "リンク元の質問",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 11,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 11
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {
+      "click_behavior": {
+        "type": "link",
+        "linkType": "question",
+        "targetId": 46,
+        "parameterMapping": {}
+      }
+    },
+    "result_metadata": [
+      {
+        "database_type": "serial",
+        "semantic_type": "type/PK",
+        "table_id": 11,
+        "lib/deduplicated-name": "id",
+        "lib/original-name": "id",
+        "name": "id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "id",
+        "lib/original-display-name": "ID",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          80,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 80,
+        "lib/desired-column-alias": "id",
+        "position": 0,
+        "visibility_type": "normal",
+        "display_name": "ID",
+        "fingerprint": null,
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/Name",
+        "table_id": 11,
+        "lib/deduplicated-name": "name",
+        "lib/original-name": "name",
+        "name": "name",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "name",
+        "lib/original-display-name": "Name",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          81,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 81,
+        "lib/desired-column-alias": "name",
+        "position": 1,
+        "visibility_type": "normal",
+        "display_name": "Name",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 3.3333333333333335,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/Category",
+        "table_id": 11,
+        "lib/deduplicated-name": "category",
+        "lib/original-name": "category",
+        "name": "category",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "category",
+        "lib/original-display-name": "Category",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          82,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 82,
+        "lib/desired-column-alias": "category",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "Category",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 2,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 2.0,
+              "mode-fraction": 0.6666666666666666,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "int4",
+        "semantic_type": null,
+        "table_id": 11,
+        "lib/deduplicated-name": "price",
+        "lib/original-name": "price",
+        "name": "price",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "price",
+        "lib/original-display-name": "Price",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          83,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 83,
+        "lib/desired-column-alias": "price",
+        "position": 3,
+        "visibility_type": "normal",
+        "display_name": "Price",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Number": {
+              "skewness": 1.5970969928697365,
+              "min": 150.0,
+              "q1": 150.0,
+              "q3": 1200.0,
+              "excess-kurtosis": null,
+              "zero-fraction": 0.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0,
+              "max": 1200.0,
+              "sd": 567.8908345800273,
+              "avg": 550.0
+            }
+          }
+        },
+        "base_type": "type/Integer"
+      }
+    ]
+  },
+  {
+    "id": 48,
+    "name": "個人メモの質問",
+    "type": "question",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 9,
+    "collection_id": 8,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 9
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "database_type": "serial",
+        "semantic_type": "type/PK",
+        "table_id": 9,
+        "lib/deduplicated-name": "id",
+        "lib/original-name": "id",
+        "name": "id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "id",
+        "lib/original-display-name": "ID",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          72,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 72,
+        "lib/desired-column-alias": "id",
+        "position": 0,
+        "visibility_type": "normal",
+        "display_name": "ID",
+        "fingerprint": null,
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/Name",
+        "table_id": 9,
+        "lib/deduplicated-name": "name",
+        "lib/original-name": "name",
+        "name": "name",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "name",
+        "lib/original-display-name": "Name",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          73,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 73,
+        "lib/desired-column-alias": "name",
+        "position": 1,
+        "visibility_type": "normal",
+        "display_name": "Name",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 5.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": "type/State",
+        "table_id": 9,
+        "lib/deduplicated-name": "prefecture",
+        "lib/original-name": "prefecture",
+        "name": "prefecture",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "prefecture",
+        "lib/original-display-name": "都道府県名",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          74,
+          null
+        ],
+        "effective_type": "type/Text",
+        "active": true,
+        "id": 74,
+        "lib/desired-column-alias": "prefecture",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "都道府県名",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 3.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      }
+    ]
+  },
+  {
+    "id": 42,
+    "name": "必須変数つきSQL",
+    "type": "question",
+    "query_type": "native",
+    "database_id": 2,
+    "table_id": null,
+    "collection_id": 6,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "template-tags": [
+            {
+              "type": "number",
+              "id": "cccc-3333",
+              "name": "min_q",
+              "display-name": "最小数量",
+              "required": true
+            }
+          ],
+          "lib/type": "mbql.stage/native",
+          "native": "SELECT * FROM orders WHERE quantity > {{min_q}}"
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": null
+  },
+  {
+    "id": 43,
+    "name": "注文モデル",
+    "type": "model",
+    "query_type": "query",
+    "database_id": 2,
+    "table_id": 10,
+    "collection_id": 5,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 10
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "database_type": "serial",
+        "semantic_type": "type/PK",
+        "table_id": 10,
+        "lib/from-model?": true,
+        "lib/deduplicated-name": "id",
+        "lib/original-name": "id",
+        "name": "id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "id",
+        "lib/original-display-name": "ID",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          75,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 75,
+        "lib/desired-column-alias": "id",
+        "position": 0,
+        "visibility_type": "normal",
+        "display_name": "ID",
+        "fingerprint": null,
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "int4",
+        "semantic_type": "type/FK",
+        "table_id": 10,
+        "lib/from-model?": true,
+        "lib/deduplicated-name": "customer_id",
+        "lib/original-name": "customer_id",
+        "name": "customer_id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "customer_id",
+        "lib/original-display-name": "Customer ID",
+        "source": "fields",
+        "fk_target_field_id": 72,
+        "field_ref": [
+          "field",
+          76,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 76,
+        "lib/desired-column-alias": "customer_id",
+        "position": 1,
+        "visibility_type": "normal",
+        "display_name": "Customer ID",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          }
+        },
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "int4",
+        "semantic_type": "type/FK",
+        "table_id": 10,
+        "lib/from-model?": true,
+        "lib/deduplicated-name": "product_id",
+        "lib/original-name": "product_id",
+        "name": "product_id",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "product_id",
+        "lib/original-display-name": "Product ID",
+        "source": "fields",
+        "fk_target_field_id": 80,
+        "field_ref": [
+          "field",
+          77,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 77,
+        "lib/desired-column-alias": "product_id",
+        "position": 2,
+        "visibility_type": "normal",
+        "display_name": "Product ID",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          }
+        },
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "int4",
+        "semantic_type": "type/Quantity",
+        "table_id": 10,
+        "lib/from-model?": true,
+        "lib/deduplicated-name": "quantity",
+        "lib/original-name": "quantity",
+        "name": "quantity",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "quantity",
+        "lib/original-display-name": "Quantity",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          78,
+          null
+        ],
+        "effective_type": "type/Integer",
+        "active": true,
+        "id": 78,
+        "lib/desired-column-alias": "quantity",
+        "position": 3,
+        "visibility_type": "normal",
+        "display_name": "数量（編集済み）",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 4,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Number": {
+              "skewness": 1.090737534795561,
+              "min": 1.0,
+              "q1": 1.0,
+              "q3": 5.0,
+              "excess-kurtosis": 0.2973760932944636,
+              "zero-fraction": 0.0,
+              "mode-fraction": 0.25,
+              "top-3-fraction": 0.75,
+              "max": 10.0,
+              "sd": 4.041451884327381,
+              "avg": 4.5
+            }
+          }
+        },
+        "base_type": "type/Integer"
+      },
+      {
+        "database_type": "date",
+        "semantic_type": null,
+        "table_id": 10,
+        "lib/from-model?": true,
+        "lib/deduplicated-name": "ordered_at",
+        "lib/original-name": "ordered_at",
+        "name": "ordered_at",
+        "lib/source": "source/table-defaults",
+        "lib/source-column-alias": "ordered_at",
+        "lib/original-display-name": "Ordered At",
+        "source": "fields",
+        "field_ref": [
+          "field",
+          79,
+          null
+        ],
+        "effective_type": "type/Date",
+        "active": true,
+        "id": 79,
+        "lib/desired-column-alias": "ordered_at",
+        "position": 4,
+        "visibility_type": "normal",
+        "display_name": "Ordered At",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 4,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/DateTime": {
+              "earliest": "2026-10-01",
+              "latest": "2026-11-01",
+              "mode-fraction": 0.25,
+              "top-3-fraction": 0.75
+            }
+          }
+        },
+        "base_type": "type/Date"
+      }
+    ]
+  },
+  {
+    "id": 41,
+    "name": "都道府県別の顧客（SQL）",
+    "type": "question",
+    "query_type": "native",
+    "database_id": 2,
+    "table_id": null,
+    "collection_id": 6,
+    "archived": false,
+    "dataset_query": {
+      "stages": [
+        {
+          "template-tags": [
+            {
+              "dimension": [
+                "field",
+                {
+                  "base-type": "type/Text",
+                  "lib/uuid": "6199377c-ab14-4f57-b8bc-472475e16190",
+                  "effective-type": "type/Text"
+                },
+                74
+              ],
+              "id": "aaaa-1111",
+              "name": "pref",
+              "display-name": "都道府県",
+              "type": "dimension",
+              "widget-type": "string/="
+            },
+            {
+              "snippet-name": "有効な注文",
+              "id": "bbbb-2222",
+              "name": "snippet: 有効な注文",
+              "display-name": "Snippet",
+              "type": "snippet",
+              "snippet-id": 1
+            }
+          ],
+          "lib/type": "mbql.stage/native",
+          "native": "SELECT customers.name, customers.prefecture, sum(o.quantity) AS qty FROM customers JOIN orders o ON o.customer_id=customers.id WHERE {{pref}} AND {{snippet: 有効な注文}} GROUP BY 1,2"
+        }
+      ],
+      "lib/type": "mbql/query",
+      "database": 2
+    },
+    "visualization_settings": {},
+    "result_metadata": [
+      {
+        "database_type": "text",
+        "semantic_type": "type/Name",
+        "lib/deduplicated-name": "name",
+        "lib/original-name": "name",
+        "name": "name",
+        "lib/source": "source/native",
+        "lib/source-column-alias": "name",
+        "source": "native",
+        "field_ref": [
+          "field",
+          "name",
+          {
+            "base-type": "type/Text"
+          }
+        ],
+        "effective_type": "type/Text",
+        "lib/desired-column-alias": "name",
+        "display_name": "name",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 5.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "text",
+        "semantic_type": null,
+        "lib/deduplicated-name": "prefecture",
+        "lib/original-name": "prefecture",
+        "name": "prefecture",
+        "lib/source": "source/native",
+        "lib/source-column-alias": "prefecture",
+        "source": "native",
+        "field_ref": [
+          "field",
+          "prefecture",
+          {
+            "base-type": "type/Text"
+          }
+        ],
+        "effective_type": "type/Text",
+        "lib/desired-column-alias": "prefecture",
+        "display_name": "prefecture",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Text": {
+              "percent-json": 0.0,
+              "percent-url": 0.0,
+              "percent-email": 0.0,
+              "percent-state": 0.0,
+              "percent-blank": 0.0,
+              "average-length": 3.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0
+            }
+          }
+        },
+        "base_type": "type/Text"
+      },
+      {
+        "database_type": "int8",
+        "semantic_type": null,
+        "lib/deduplicated-name": "qty",
+        "lib/original-name": "qty",
+        "name": "qty",
+        "lib/source": "source/native",
+        "lib/source-column-alias": "qty",
+        "source": "native",
+        "field_ref": [
+          "field",
+          "qty",
+          {
+            "base-type": "type/BigInteger"
+          }
+        ],
+        "effective_type": "type/BigInteger",
+        "lib/desired-column-alias": "qty",
+        "display_name": "qty",
+        "fingerprint": {
+          "global": {
+            "distinct-count": 3,
+            "nil%": 0.0
+          },
+          "type": {
+            "type/Number": {
+              "skewness": -1.6680336834432488,
+              "min": 2.0,
+              "q1": 2.0,
+              "q3": 12.0,
+              "excess-kurtosis": null,
+              "zero-fraction": 0.0,
+              "mode-fraction": 0.3333333333333333,
+              "top-3-fraction": 1.0,
+              "max": 12.0,
+              "sd": 5.507570547286102,
+              "avg": 8.333333333333334
+            }
+          }
+        },
+        "base_type": "type/BigInteger"
+      }
+    ]
+  }
+]

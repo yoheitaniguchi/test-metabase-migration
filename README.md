@@ -1,7 +1,9 @@
 # test-metabase-migration
 
-Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移すための手順書と移行スクリプトです。
-データベースの中身や Metabase のアプリケーション DB はコピーせず、新環境は新しい DB に接続します。
+Metabase（OSS 版）を、旧環境から新環境へ移すための手順書と移行スクリプトです。手順書は 2 つあり、どちらか一方だけを使います。
+
+- **API 方式**（基本）：Metabase API で中身を移します。データベースの中身や Metabase のアプリケーション DB はコピーせず、新環境は新しい DB に接続します
+- **内部 DB コピー方式**（API 方式がとれない場合）：Metabase のアプリケーション DB を丸ごと新環境へ移し、データの接続先を新しい DB に付け替えます
 
 ## 中身
 
@@ -9,11 +11,14 @@ Metabase（OSS 版）を、旧環境から新環境へ **Metabase API** で移�
 |---|---|
 | [docs/metabase-migration-runbook.md](docs/metabase-migration-runbook.md) | 移行手順書（正本の Markdown） |
 | [docs/metabase-migration-runbook.html](docs/metabase-migration-runbook.html) | 説明用の資料（上の Markdown から作った HTML。ブラウザで開くだけで読めます） |
+| [docs/metabase-migration-runbook-appdb.md](docs/metabase-migration-runbook-appdb.md) | 別の方法の手順書：内部 DB コピー方式（API 方式がとれない場合に使う。内部 DB を丸ごと移し、接続先を新 DB に付け替える） |
+| [docs/metabase-migration-runbook-appdb.html](docs/metabase-migration-runbook-appdb.html) | 上の手順書の HTML |
+| [app/](app/README.md) | データソース付け替えアプリ（同じ Metabase の中で、旧データソースを使う質問などを新データソースへ向け直す画面。React + TypeScript） |
 | [scripts/mb_migrate.py](scripts/mb_migrate.py) | 移行スクリプト（export → import → verify。Python 3 の標準ライブラリだけで動きます） |
 | [scripts/build_html.sh](scripts/build_html.sh) | Markdown から HTML を作るスクリプト（pandoc 3.x を使います） |
 | docs/assets/ | HTML の見た目（CSS）とひな形 |
 
-## 使い方の要点
+## 使い方の要点（API 方式）
 
 ```bash
 source env.sh                                   # 接続先と API キー（手順書 6.2）
@@ -29,7 +34,8 @@ python3 scripts/mb_migrate.py verify
 Markdown を直したら、HTML を作り直してから一緒にコミットします。
 
 ```bash
-bash scripts/build_html.sh
+bash scripts/build_html.sh                                          # 全部の手順書
+bash scripts/build_html.sh docs/metabase-migration-runbook-appdb.md # 1 つだけ
 ```
 
 ## 動作を確かめた環境

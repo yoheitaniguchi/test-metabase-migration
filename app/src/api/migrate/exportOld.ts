@@ -18,12 +18,13 @@ const asList = (r: unknown): JsonObject[] => {
   return Array.isArray(r) ? (r as JsonObject[]) : [];
 };
 
-// その版にない API（404 など）は空として扱う
+// その版にない API（404・405）だけを空として扱う。
+// ログインが切れた（401）・権限がない（403）・混んでいる（429）などは止める（黙って 0 件にしないため）
 async function listOrEmpty(mb: Metabase, path: string): Promise<JsonObject[]> {
   try {
     return asList(await mb.get<unknown>(path));
   } catch (e) {
-    if (e instanceof MetabaseError && e.status >= 400 && e.status < 500) return [];
+    if (e instanceof MetabaseError && (e.status === 404 || e.status === 405)) return [];
     throw e;
   }
 }
@@ -31,11 +32,15 @@ async function listOrEmpty(mb: Metabase, path: string): Promise<JsonObject[]> {
 export interface ExportOptions {
   runQueries: boolean;
   onProgress: (text: string) => void;
+  signal?: AbortSignal; // 「途中で止める」。質問の実行は失敗しても続ける作りなので、ここで見て止める
   now?: () => Date;
 }
 
 export async function exportOld(mb: Metabase, o: ExportOptions): Promise<ExportBundle> {
-  const step = o.onProgress;
+  const step = (text: string) => {
+    if (o.signal?.aborted) throw new MetabaseError('読み出しを途中で止めました', 0);
+    o.onProgress(text);
+  };
   step('版を確かめています');
   const version = await mb.version();
 
@@ -74,7 +79,7 @@ export async function exportOld(mb: Metabase, o: ExportOptions): Promise<ExportB
   step('質問の一覧を読んでいます');
   const cards: JsonObject[] = [];
   const skippedCards: JsonObject[] = [];
-  const cardList = (await mb.get<JsonObject[]>('/api/card?f=all')).filter((c) => !c['archived']);
+  const cardList = asList(await mb.get<unknown>('/api/card?f=all')).filter((c) => !c['archived']);
   for (const [i, c] of cardList.entries()) {
     if (!inScope(c['collection_id'])) {
       skippedCards.push(c);

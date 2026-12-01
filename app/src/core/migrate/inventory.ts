@@ -42,19 +42,28 @@ export function pyStr(v: Json | undefined): string {
   return pyDumps(v);
 }
 
-// Excel で開いたときに値が数式として動かないようにする（Python の excel_safe）
-export function excelSafe(v: Json | undefined): string {
+// 画面に出す文字（CSV と同じ形。ただし先頭に ' は付けない）
+export function displayText(v: Json | undefined): string {
   if (v === undefined || v === null) return '';
   if (typeof v === 'boolean') return v ? 'はい' : 'いいえ';
-  const s = typeof v === 'object' ? pyDumps(v) : String(v);
+  return typeof v === 'object' ? pyDumps(v) : String(v);
+}
+
+// Excel で開いたときに値が数式として動かないようにする（Python の excel_safe）。CSV にだけ使う
+export function excelSafe(v: Json | undefined): string {
+  const s = displayText(v);
+  if (v === undefined || v === null || typeof v === 'boolean') return s;
   return ['=', '+', '-', '@', '\t', '\r'].includes(s.slice(0, 1)) ? `'${s}` : s;
 }
+
+// Excel が UTF-8 と分かるように先頭に付ける印（見えない文字なので、ソースには番号で書く）
+const BOM = String.fromCharCode(0xfeff);
 
 // Python の csv.writer と同じ書き方（必要なときだけ " で囲む、行の終わりは \r\n）。先頭に BOM を付ける
 export function toCsv(t: InventoryTable): string {
   const cell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const line = (r: string[]) => r.map(cell).join(',') + '\r\n';
-  return '﻿' + line(t.header) + t.rows.map((r) => line(r.map(excelSafe))).join('');
+  return BOM + line(t.header) + t.rows.map((r) => line(r.map(excelSafe))).join('');
 }
 
 const pyCmp = (a: Json, b: Json): number => {

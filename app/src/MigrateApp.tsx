@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { ExportBundle } from './core/migrate/bundle';
 import { NEW_PROXY, OLD_PROXY } from './proxy';
+import { sameMetabase } from './core/migrate/same';
 import { Connect, type Connection } from './steps/Connect';
 import { ExportStep } from './steps/migrate/ExportStep';
 import { InventoryStep } from './steps/migrate/InventoryStep';
@@ -29,11 +30,12 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
     return () => window.removeEventListener('beforeunload', h);
   }, [unsaved]);
 
-  const oldOk = !!oldConn?.user.is_superuser;
-  const sameUrl = !!oldConn && !!newConn && oldConn.mb.url === newConn.mb.url;
+  // 旧と新が同じ Metabase なら、旧につながっていても使わない（取り違えを防ぐ）
+  const sameUrl = !!oldConn && !!newConn && sameMetabase(oldConn, newConn);
+  const oldOk = !!oldConn?.user.is_superuser && !sameUrl;
   // 旧につながっているか、前に読み出したものを読み込めば先へ進める
-  const doneUpTo = [oldOk || !!bundle, !!bundle, !!bundle];
-  const canOpen = (i: number) => i === 0 || i === 1 || doneUpTo.slice(0, i).every(Boolean);
+  const doneUpTo = [!sameUrl && (oldOk || !!bundle), !!bundle, !!bundle];
+  const canOpen = (i: number) => i === 0 || (!sameUrl && (i === 1 || doneUpTo.slice(0, i).every(Boolean)));
 
   return (
     <div className="layout">
@@ -95,7 +97,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
             <p className="lead">
               どちらも管理者のアカウントでつなぎます。パスワードはこの画面の中だけで使い、どこにも保存しません。今の段階で使うのは旧環境だけです（新環境は、次の段階で作る登録と確認で使います）。
             </p>
-            {sameUrl && <Notice tone="bad">旧と新が同じ Metabase です。取り違えを防ぐため、別の Metabase につないでください。</Notice>}
+            {sameUrl && <Notice tone="bad">旧と新が同じ Metabase です（URL か、Metabase に固有の ID が同じ）。取り違えを防ぐため、別の Metabase につなぎ直すまで先へ進めません。</Notice>}
             <div className="two-col">
               <div className="box">
                 <Connect

@@ -1,11 +1,13 @@
 // 環境の移行 ステップ 1：旧環境から読み出す。または、前に保存した JSON・Python で書き出したフォルダを読み込む
 
-import { useState } from 'react';
-import type { Metabase } from '../../api/metabase';
+import { useRef, useState } from 'react';
+import { MetabaseError, type Metabase } from '../../api/metabase';
 import { exportOld } from '../../api/migrate/exportOld';
 import { BundleError, bundleCounts, bundleFromFiles, bundleFromJson, bundleToJson, type ExportBundle } from '../../core/migrate/bundle';
 import type { Json } from '../../core/types';
 import { Counts, Notice, downloadJson, stamp } from '../../ui';
+
+const KIND_LABEL: Record<string, string> = { card: '質問・モデル', dashboard: 'ダッシュボード', collection: 'コレクション' };
 
 export function ExportStep({
   mb,
@@ -21,23 +23,31 @@ export function ExportStep({
   const [runQueries, setRunQueries] = useState(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
+  const stop = useRef<AbortController | null>(null);
 
   const run = async () => {
     if (!mb) return;
+    const ctrl = new AbortController();
+    stop.current = ctrl;
     setError('');
     onBusy(true);
     try {
-      onBundle(await exportOld(mb, { runQueries, onProgress: setProgress }), false);
+      onBundle(await exportOld(mb.withSignal(ctrl.signal), { runQueries, onProgress: setProgress, signal: ctrl.signal }), false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // 止めたときは、読み出しかけたものは使わない（前に読み出したものはそのまま）
+      if (ctrl.signal.aborted) setError('読み出しを途中で止めました。読み出しかけたものは使いません。');
+      else setError(e instanceof MetabaseError || e instanceof Error ? e.message : String(e));
     } finally {
+      stop.current = null;
       setProgress('');
       onBusy(false);
     }
   };
 
   // この画面で保存した JSON
-  const loadJson = async (file: File | undefined) => {
+  const loadJson = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = ''; // 同じファイルを直して選び直しても読み込めるように
     if (!file) return;
     setError('');
     try {
@@ -48,12 +58,14 @@ export function ExportStep({
   };
 
   // Python（mb_migrate.py export）で書き出したフォルダ。中の JSON を全部読む
-  const loadFolder = async (list: FileList | null) => {
-    if (!list || list.length === 0) return;
+  const loadFolder = async (input: HTMLInputElement) => {
+    const list = input.files ? Array.from(input.files) : [];
+    input.value = ''; // 同じフォルダを選び直しても読み込めるように
+    if (list.length === 0) return;
     setError('');
     try {
       const files: Record<string, Json> = {};
-      for (const f of Array.from(list)) {
+      for (const f of list) {
         // inventory/ など、下のフォルダのものは読まない
         const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath ?? f.name;
         if (!f.name.endsWith('.json') || rel.split('/').length > 2) continue;
@@ -94,6 +106,9 @@ export function ExportStep({
           <button className="primary" onClick={run} disabled={!mb || running}>
             {running ? '読み出しています…' : bundle ? '旧環境から読み出し直す' : '旧環境から読み出す'}
           </button>
+          {running && (
+            <button onClick={() => stop.current?.abort()}>途中で止める</button>
+          )}
           {!mb && <span className="muted small">旧環境につなぐと読み出せます（ステップ 0）</span>}
         </div>
         {progress && <Notice tone="info">{progress}…</Notice>}
@@ -104,7 +119,7 @@ export function ExportStep({
         <div className="actions">
           <label className="file">
             この画面で保存した JSON
-            <input type="file" accept=".json,application/json" onChange={(e) => void loadJson(e.target.files?.[0])} disabled={running} />
+            <input type="file" accept=".json,application/json" onChange={(e) => void loadJson(e.currentTarget)} disabled={running} />
           </label>
         </div>
         <div className="actions">
@@ -115,7 +130,7 @@ export function ExportStep({
               multiple
               // フォルダを選べるようにする（React の型にないので、属性として渡す）
               {...({ webkitdirectory: '' } as Record<string, string>)}
-              onChange={(e) => void loadFolder(e.target.files)}
+              onChange={(e) => void loadFolder(e.currentTarget)}
               disabled={running}
             />
           </label>
@@ -165,7 +180,7 @@ export function ExportStep({
                 <tbody>
                   {bundle.excluded!.map((x) => (
                     <tr key={`${String(x['kind'])}-${String(x['id'])}`}>
-                      <td>{x['kind'] === 'card' ? '質問・モデル' : x['kind'] === 'dashboard' ? 'ダッシュボード' : 'コレクション'}</td>
+                      <td>{KIND_LABEL[String(x['kind'])] ?? String(x['kind'])}</td>
                       <td className="num">{String(x['id'])}</td>
                       <td>{String(x['name'] ?? '')}</td>
                       <td>{String(x['reason'] ?? '')}</td>

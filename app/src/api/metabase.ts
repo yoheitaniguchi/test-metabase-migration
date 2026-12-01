@@ -1,4 +1,7 @@
-// Metabase API の呼び出し口。API キーは x-api-key で送り、どこにも保存しない。
+// Metabase API の呼び出し口。
+// つなぎ方は 2 つ：管理者のメールアドレスとパスワードでログインしてセッション ID を使う（v0.48 など API キーのない版）か、
+// API キーを x-api-key で送る（v0.49 以降）。パスワード・セッション ID・API キーは、どこにも保存しない。
+// base は実際に呼び出す先。開発サーバーの中継（PROXY_PATH）を通すときは、url と別になる。
 
 import type {
   Card,
@@ -6,6 +9,8 @@ import type {
   Database,
   DatabaseMetadata,
   Json,
+  LegacyItem,
+  LegacyKind,
   PermissionGraph,
   PermissionGroup,
   RunResult,
@@ -20,22 +25,53 @@ export class MetabaseError extends Error {
   }
 }
 
+export type Auth = { kind: 'api-key'; key: string } | { kind: 'session'; id: string };
+
+const authHeader = (a: Auth): Record<string, string> =>
+  a.kind === 'api-key' ? { 'x-api-key': a.key } : { 'X-Metabase-Session': a.id };
+
 export class Metabase {
-  readonly url: string;
-  private readonly apiKey: string;
+  readonly url: string; // 画面に出す Metabase の URL（記録にも残す）
+  readonly base: string; // 実際に呼び出す先
 
   constructor(
     url: string,
-    apiKey: string,
+    readonly auth: Auth,
+    base: string | null = null,
     private readonly signal: AbortSignal | null = null,
     private readonly timeoutMs = 10 * 60 * 1000,
   ) {
     this.url = url.replace(/\/+$/, '');
-    this.apiKey = apiKey;
+    this.base = (base ?? this.url).replace(/\/+$/, '');
   }
 
+  // 管理者のメールアドレスとパスワードでログインして、セッション ID でつなぐ
+  static async login(url: string, base: string | null, email: string, password: string) {
+    const anon = new Metabase(url, { kind: 'session', id: '' }, base);
+    let r: { id?: string };
+    try {
+      r = await anon.post<{ id?: string }>('/api/session', { username: email, password });
+    } catch (e) {
+      if (e instanceof MetabaseError && (e.status === 400 || e.status === 401))
+        throw new MetabaseError('ログインできませんでした。メールアドレスとパスワードを確かめてください（何度も間違えると、しばらくログインできなくなります）', e.status);
+      throw e;
+    }
+    if (!r.id) throw new MetabaseError('ログインの応答にセッション ID がありません', 0);
+    return new Metabase(url, { kind: 'session', id: r.id }, base);
+  }
+
+  // セッションを終わらせる（API キーでつないだときは何もしない）。失敗しても期限が来れば消える
+  logout = async () => {
+    if (this.auth.kind !== 'session' || !this.auth.id) return;
+    try {
+      await this.call<unknown>('DELETE', '/api/session');
+    } catch {
+      /* 何もしない */
+    }
+  };
+
   // 「途中で止める」で、待っている呼び出しも止められるようにしたもの
-  withSignal = (signal: AbortSignal) => new Metabase(this.url, this.apiKey, signal, this.timeoutMs);
+  withSignal = (signal: AbortSignal) => new Metabase(this.url, this.auth, this.base, signal, this.timeoutMs);
 
   async call<T>(method: string, path: string, body?: Json | object): Promise<T> {
     if (this.signal?.aborted) throw new MetabaseError(`${method} ${path} は止めたので送っていません`, 0);
@@ -51,9 +87,12 @@ export class Metabase {
     let res: Response;
     let text: string;
     try {
-      res = await fetch(this.url + path, {
+      res = await fetch(this.base + path, {
         method,
-        headers: { 'x-api-key': this.apiKey, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        headers: {
+          ...(this.auth.kind === 'session' && !this.auth.id ? {} : authHeader(this.auth)),
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: ctrl.signal,
       });
@@ -67,7 +106,9 @@ export class Metabase {
           0,
         );
       throw new MetabaseError(
-        `${this.url} に接続できません。URL が正しいか、Metabase が動いているか、この画面を localhost で開いているかを確かめてください`,
+        this.base !== this.url
+          ? `${this.url} に接続できません。開発サーバーを起動したときの METABASE_URL が正しいか、Metabase が動いているかを確かめてください`
+          : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 など、localhost からの呼び出しを許していない版では、METABASE_URL を付けて開発サーバーを起動します（README）`,
         0,
       );
     } finally {
@@ -84,7 +125,8 @@ export class Metabase {
       } catch {
         /* JSON でない応答はそのまま出す */
       }
-      if (res.status === 401) msg = 'API キーが正しくありません';
+      if (res.status === 401)
+        msg = this.auth.kind === 'api-key' ? 'API キーが正しくありません' : 'ログインが切れました。ステップ 0 でログインし直してください';
       throw new MetabaseError(`${method} ${path} が失敗しました（${res.status}）：${msg}`, res.status);
     }
     return (text ? JSON.parse(text) : null) as T;
@@ -134,6 +176,25 @@ export class Metabase {
   permissionGraph = () => this.get<PermissionGraph>('/api/permissions/graph');
   putPermissionGraph = (body: object) => this.put<PermissionGraph>('/api/permissions/graph', body);
   permissionGroups = () => this.get<PermissionGroup[]>('/api/permissions/group');
+
+  // テーブルに付くセグメントとメトリック（v0.48 など）。API がない版では supported: false
+  legacyItems = async (kind: LegacyKind): Promise<{ supported: boolean; items: LegacyItem[] }> => {
+    try {
+      const items = await this.get<LegacyItem[]>(`/api/${kind}`);
+      return { supported: true, items: (items ?? []).filter((x) => !x.archived) };
+    } catch (e) {
+      if (e instanceof MetabaseError && e.status === 404) return { supported: false, items: [] };
+      throw e;
+    }
+  };
+
+  createLegacy = (kind: LegacyKind, body: object) => this.post<LegacyItem>(`/api/${kind}`, body);
+  // 作ったあとに付加項目を付ける。理由の文（revision_message）が要る
+  updateLegacy = (kind: LegacyKind, id: number, body: object) =>
+    this.put<LegacyItem>(`/api/${kind}/${id}`, { ...body, revision_message: '移行で付加項目を設定' });
+  // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
+  archiveLegacy = (kind: LegacyKind, id: number) =>
+    this.call<unknown>('DELETE', `/api/${kind}/${id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`);
 
   runCard = async (id: number): Promise<RunResult> => {
     try {

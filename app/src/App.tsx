@@ -4,7 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { extractOld, type OldSource } from './api/extract';
 import type { MigrationPlan } from './core/backup';
 import { buildMapping, emptyOverrides, type Overrides } from './core/mapping';
-import { chooseCards, planCard, planDashboard, planMetadata, planPermissions } from './core/plan';
+import {
+  blockOnLegacy,
+  chooseCards,
+  legacyIndex,
+  planCard,
+  planDashboard,
+  planLegacy,
+  planMetadata,
+  planPermissions,
+} from './core/plan';
 import type { Database, DatabaseMetadata } from './core/types';
 import { Connect, type Connection } from './steps/Connect';
 import { Execute, type ExecResult } from './steps/Execute';
@@ -45,8 +54,13 @@ export default function App() {
   const derived = useMemo(() => {
     if (!oldSrc || !newMd || !mapping) return null;
     const enginesDiffer = oldSrc.md.engine !== newMd.engine;
+    const lidx = legacyIndex(oldSrc.legacy, mapping);
+    const legacy = planLegacy(oldSrc.legacy, mapping);
     const { cards, chosen } = chooseCards(
-      oldSrc.cards.map((c) => planCard(c, mapping, enginesDiffer)),
+      blockOnLegacy(
+        oldSrc.cards.map((c) => planCard(c, mapping, enginesDiffer, lidx)),
+        legacy,
+      ),
       excluded,
     );
     const ids = new Set(chosen.map((p) => p.card.id));
@@ -61,8 +75,9 @@ export default function App() {
       dashboards: dashboards.filter((d) => d.changed > 0),
       meta: meta.changes,
       permissions: perms.changes,
+      legacy: legacy.filter((p) => p.body),
     };
-    return { cards, dashboards, meta, perms, plan };
+    return { cards, dashboards, meta, perms, legacy, plan };
   }, [oldSrc, newMd, mapping, excluded, overrides.schemaRename]);
 
   // 実行中や、実行の結果をまだ保存していないときは、ページを閉じる前に確かめる
@@ -175,6 +190,13 @@ export default function App() {
               setNewId(null);
               resetFrom(2);
             }}
+            onDisconnect={() => {
+              setConn(null);
+              setDbs([]);
+              setOldId(null);
+              setNewId(null);
+              resetFrom(2);
+            }}
           />
         )}
         {view === 1 && execResult && !execResult.saved && (
@@ -225,6 +247,7 @@ export default function App() {
             metaWarnings={derived.meta.warnings}
             permissions={derived.perms.changes}
             permissionWarnings={derived.perms.warnings}
+            legacy={derived.legacy}
           />
         )}
         {view === 5 && derived && conn && oldDb && newDb && (

@@ -1,10 +1,10 @@
 // ステップ 4：何をどう書き換えるかを見せる（まだ何も変えない）
 
 import { useState } from 'react';
-import type { CardPlan, DashboardPlan, MetaChange, PermissionChange } from '../core/plan';
+import { legacyLabel, type CardPlan, type DashboardPlan, type LegacyPlan, type MetaChange, type PermissionChange } from '../core/plan';
 import { Badge, Counts, JsonDiff, Notice, Tabs } from '../ui';
 
-type Tab = 'cards' | 'dashboards' | 'meta' | 'permissions';
+type Tab = 'cards' | 'dashboards' | 'meta' | 'permissions' | 'legacy';
 
 const statusBadge = (p: CardPlan) =>
   p.status === 'ready' ? (
@@ -24,6 +24,7 @@ export function Review({
   metaWarnings,
   permissions,
   permissionWarnings,
+  legacy,
   locked,
 }: {
   cards: CardPlan[];
@@ -34,6 +35,7 @@ export function Review({
   metaWarnings: string[];
   permissions: PermissionChange[];
   permissionWarnings: string[];
+  legacy: LegacyPlan[]; // テーブルに付くセグメント・メトリック（v0.48 など）
   locked: boolean; // 実行したあとは変えられない
 }) {
   const [tab, setTab] = useState<Tab>('cards');
@@ -56,6 +58,7 @@ export function Review({
           ['ダッシュボード', dashboards.length],
           ['メタデータ', meta.length],
           ['権限のグループ', permissions.length],
+          ...(legacy.length > 0 ? ([['セグメント・メトリック', legacy.length]] as [string, number][]) : []),
         ]}
       />
       {blocked.length > 0 && (
@@ -73,6 +76,7 @@ export function Review({
           ['dashboards', `ダッシュボード（${dashboards.length}）`],
           ['meta', `メタデータ（${meta.length}）`],
           ['permissions', `権限（${permissions.length}）`],
+          ...(legacy.length > 0 ? ([['legacy', `セグメント・メトリック（${legacy.length}）`]] as [Tab, string][]) : []),
         ]}
         value={tab}
         onChange={setTab}
@@ -242,6 +246,45 @@ export function Review({
                   <td>
                     <code className="small">{JSON.stringify(c.after)}</code>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {tab === 'legacy' && (
+        <>
+          <p className="muted">
+            旧データソースのテーブルに付いたセグメント・メトリックを、対応する新のテーブルに作ります。旧のものは消しません。書き換える質問は、新に作ったものを使うように変えます。
+          </p>
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>種類</th>
+                <th>旧 ID</th>
+                <th>名前</th>
+                <th>すること</th>
+                <th>新のテーブル ID</th>
+                <th>理由</th>
+              </tr>
+            </thead>
+            <tbody>
+              {legacy.map((p) => (
+                <tr key={`${p.kind}${p.old.id}`}>
+                  <td>{legacyLabel(p.kind)}</td>
+                  <td className="num">{p.old.id}</td>
+                  <td>{p.old.name}</td>
+                  <td>
+                    {!p.body ? (
+                      <Badge tone="bad">作れない</Badge>
+                    ) : p.existingId !== null ? (
+                      <Badge tone="ok">新にあるもの（{p.existingId}）を使う</Badge>
+                    ) : (
+                      <Badge tone="ok">新のテーブルに作る</Badge>
+                    )}
+                  </td>
+                  <td className="num">{p.body ? String(p.body['table_id']) : ''}</td>
+                  <td className="small">{p.reasons.join(' / ')}</td>
                 </tr>
               ))}
             </tbody>

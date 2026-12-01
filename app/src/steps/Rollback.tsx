@@ -73,7 +73,7 @@ export function Rollback({
     <section>
       <h2>元に戻す</h2>
       <p className="lead">ステップ 5 で保存した JSON を読み込み、書き換えた質問・ダッシュボード・メタデータ・権限を、書き換える前の定義に戻します。</p>
-      {!mb && <Notice tone="warn">先にステップ 0 で、管理者の API キーで Metabase につないでください。</Notice>}
+      {!mb && <Notice tone="warn">先にステップ 0 で、管理者として Metabase につないでください。</Notice>}
       <label className="file">
         保存した JSON を読み込む
         <input type="file" accept="application/json" disabled={running} onChange={(e) => load(e.target)} />
@@ -84,6 +84,14 @@ export function Rollback({
           <Notice tone="info">
             {new Date(backup.createdAt).toLocaleString('ja-JP')} に保存した記録です。「{backup.oldDb.name}」から「{backup.newDb.name}」への付け替えを戻します。
           </Notice>
+          {!backup.results && (
+            <Notice tone="warn">
+              実行の結果を含まない記録です（実行の前に保存したもの）。付け替えで新のテーブルにセグメント・メトリックを作った場合、それは外せないので、戻したあとに 管理 &gt; テーブル・メタデータ で外してください。
+            </Notice>
+          )}
+          {(backup.results?.created?.length ?? 0) > 0 && (
+            <Notice tone="info">付け替えで新のテーブルに作ったセグメント・メトリック {backup.results?.created?.length} 件も外します（アーカイブ）。</Notice>
+          )}
           {otherServer && <Notice tone="bad">この記録は別の Metabase（{backup.metabaseUrl}）のものです。つないでいる Metabase を確かめてください。</Notice>}
           <Counts
             items={[

@@ -371,8 +371,8 @@ h1:first-of-type { page-break-before: avoid; }
 旧環境の棚卸し</a></li>
 <li><a href="#旧環境の編集を止める凍結" id="toc-旧環境の編集を止める凍結">5.2
 旧環境の編集を止める（凍結）</a></li>
-<li><a href="#api-キーを作る旧新の両方" id="toc-api-キーを作る旧新の両方">5.3 API
-キーを作る（旧・新の両方）</a></li>
+<li><a href="#作業用の管理者アカウントを用意する旧新の両方" id="toc-作業用の管理者アカウントを用意する旧新の両方">5.3
+作業用の管理者アカウントを用意する（旧・新の両方）</a></li>
 <li><a href="#旧-db-の-id-を調べる" id="toc-旧-db-の-id-を調べる">5.4 旧
 DB の ID を調べる</a></li>
 <li><a href="#新環境に新-db-を登録する" id="toc-新環境に新-db-を登録する">5.5 新環境に新 DB を登録する</a></li>
@@ -381,8 +381,8 @@ DB の ID を調べる</a></li>
 <ul>
 <li><a href="#作業フォルダとスクリプトを用意する" id="toc-作業フォルダとスクリプトを用意する">6.1
 作業フォルダとスクリプトを用意する</a></li>
-<li><a href="#接続先と-api-キーを設定する" id="toc-接続先と-api-キーを設定する">6.2 接続先と API
-キーを設定する</a></li>
+<li><a href="#接続先とログインの情報を設定する" id="toc-接続先とログインの情報を設定する">6.2
+接続先とログインの情報を設定する</a></li>
 <li><a href="#両方の環境につながるか確かめる" id="toc-両方の環境につながるか確かめる">6.3
 両方の環境につながるか確かめる</a></li>
 <li><a href="#旧環境から読み出すexport" id="toc-旧環境から読み出すexport">6.4
@@ -421,8 +421,8 @@ Slack</a></li>
 よくあるエラーと対応</a></li>
 <li><a href="#やり直したいとき" id="toc-やり直したいとき">10.2
 やり直したいとき</a></li>
-<li><a href="#旧環境に-api-キーの画面がないv0.48-以下" id="toc-旧環境に-api-キーの画面がないv0.48-以下">10.3 旧環境に API
-キーの画面がない（v0.48 以下）</a></li>
+<li><a href="#旧新の版が-v0.48.5-でないとき" id="toc-旧新の版が-v0.48.5-でないとき">10.3 旧・新の版が v0.48.5
+でないとき</a></li>
 </ul></li>
 <li><a href="#api-サンプル集コピペ用" id="toc-api-サンプル集コピペ用">11. API サンプル集（コピペ用）</a>
 <ul>
@@ -434,8 +434,8 @@ Slack</a></li>
 バージョンを確かめる</a></li>
 <li><a href="#ログインしてセッション-id-を取るログアウトする" id="toc-ログインしてセッション-id-を取るログアウトする">11.3
 ログインしてセッション ID を取る／ログアウトする</a></li>
-<li><a href="#api-キーを作る" id="toc-api-キーを作る">11.4 API
-キーを作る</a></li>
+<li><a href="#作業用の管理者アカウントを作る" id="toc-作業用の管理者アカウントを作る">11.4
+作業用の管理者アカウントを作る</a></li>
 <li><a href="#接続している-db-の一覧db-の-id-を調べる" id="toc-接続している-db-の一覧db-の-id-を調べる">11.5 接続している DB
 の一覧（DB の ID を調べる）</a></li>
 <li><a href="#新-db-に接続できるか試す登録はしない" id="toc-新-db-に接続できるか試す登録はしない">11.6 新 DB
@@ -510,13 +510,21 @@ REST API</strong> で旧環境から読み出し、新環境に登録し直し�
 <td>有償版だけの機能（シリアライズ〔export/import〕機能など）は使いません。この手順書の
 API はすべて OSS 版で使えます</td>
 </tr>
+<tr class="odd">
+<td>版は v0.48.5</td>
+<td>旧環境・新環境とも <strong>Metabase v0.48.5</strong>、旧 DB・新 DB
+は <strong>PostgreSQL 15</strong>
+を前提にしています。この組み合わせで、手順とスクリプトの動作を確かめています</td>
+</tr>
 </tbody>
 </table>
 <blockquote>
 <p><strong>ポイント</strong>
 有償版には「シリアライズ」という一括移行の機能がありますが、OSS
 版にはありません。 そこでこの手順書では、API で中身を 1
-件ずつ読み出して新環境に作り直す、という方法をとります。
+件ずつ読み出して新環境に作り直す、という方法をとります。 なお、v0.48
+には「API キー」の機能がありません。スクリプトや API
+のサンプルは、管理者のメールアドレスとパスワードでログインして使います。
 この作業は数が多く手作業では大変なので、付属のスクリプト
 <code>scripts/mb_migrate.py</code> で自動化しています。</p>
 </blockquote>
@@ -533,7 +541,7 @@ API はすべて OSS 版で使えます</td>
 で囲んだ部分は、<strong>自分の環境の値に置き換えて</strong>入力します</li>
 <li>「<strong>確認</strong>」と書いた所では、表示が手順書と同じかを必ず確かめてから次へ進みます</li>
 <li>「<strong>管理</strong>」は Metabase
-の管理画面のことです。画面右上の四角が並んだアイコンを押し、メニューの「管理」で開きます。「管理
+の管理画面のことです。画面右上の歯車のアイコンを押し、メニューの「管理者設定」で開きます。「管理
 →
 データベース」は、管理画面の上のメニューの「データベース」を押す、という意味です</li>
 <li>用語が分からないときは、<a href="#付録-a-用語集">付録 A 用語集</a>
@@ -575,74 +583,81 @@ API はすべて OSS 版で使えます</td>
 <td>テーブルや列の ID は、新 DB の ID に自動で付け替えます</td>
 </tr>
 <tr class="odd">
-<td>モデル・メトリクス</td>
+<td>モデル</td>
 <td>○ 自動</td>
 <td>モデルで編集した列の表示名・説明も移ります</td>
 </tr>
 <tr class="even">
+<td>セグメント・メトリック</td>
+<td>○ 自動</td>
+<td>管理 → テーブル・メタデータ
+の上の「セグメント」「メトリクス」で作る、テーブルに付いた絞り込みと集計です。テーブル・列の
+ID を付け替えて作り直します</td>
+</tr>
+<tr class="odd">
 <td>ダッシュボード</td>
 <td>○ 自動</td>
 <td>カードの配置、タブ、フィルター、テキストカードも移ります</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>SQL スニペット</td>
 <td>○ 自動</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>テーブル・列のメタデータ</td>
 <td>○ 自動</td>
-<td>管理画面「テーブルメタデータ」で付けた表示名・説明・型など</td>
+<td>管理画面「テーブル・メタデータ」で付けた表示名・説明・型など</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>一般の設定</td>
 <td>○ 自動</td>
 <td>サイト名、言語、タイムゾーン、週の始まりなど（「サイトの
 URL」は移しません）</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>グループ・ユーザー</td>
 <td>○ 自動</td>
 <td><strong>パスワードは移りません</strong>（7 章で設定します）</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>権限（コレクション・データ）</td>
 <td>○ 自動</td>
 <td>移した DB とコレクションの分だけ</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>新 DB への接続設定</td>
 <td>△ 手順で登録</td>
 <td>6 章の手順で新環境に登録します（パスワードは API
 で読み出せないため）</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>メール・Slack の設定</td>
 <td>× 手作業</td>
 <td>パスワードやトークンを含むため、7 章で手入力します</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>ダッシュボードの購読・アラート</td>
 <td>× 手作業</td>
 <td>送り先の設定に依存するため、7 章で作り直します</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>個人用コレクションの中身</td>
 <td>× 対象外</td>
 <td>個人用コレクションの下に作ったサブコレクションも対象外です。必要なものは、事前に共有のコレクションへ移しておきます（5
 章）</td>
 </tr>
-<tr class="even">
-<td>アクション、セグメント、タイムライン、ドキュメント</td>
+<tr class="odd">
+<td>アクション、タイムライン</td>
 <td>× 手作業</td>
 <td>使っている場合だけ、7 章で作り直します</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>閲覧履歴、ブックマーク、作成者の情報</td>
 <td>× 移りません</td>
-<td>新環境で作った項目の作成者は「API キーの名前」になります</td>
+<td>新環境で作った項目の作成者は、作業に使った管理者アカウント（5.3）になります</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>データ（DB の中身）</td>
 <td>× 対象外</td>
 <td>新 DB に用意済みであることが前提です（3 章）</td>
@@ -651,6 +666,12 @@ URL」は移しません）</td>
 </table>
 <h2 id="作業の流れと目安の時間">2.3 作業の流れと目安の時間</h2>
 <table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
 <thead>
 <tr class="header">
 <th>順番</th>
@@ -674,7 +695,7 @@ URL」は移しません）</td>
 </tr>
 <tr class="odd">
 <td>3</td>
-<td>事前準備（棚卸し、API キー作成、新 DB の登録）</td>
+<td>事前準備（棚卸し、作業用の管理者アカウント、新 DB の登録）</td>
 <td>5 章</td>
 <td>1 時間</td>
 </tr>
@@ -741,15 +762,16 @@ URL」は移しません）</td>
 </tr>
 <tr class="even">
 <td>P-4</td>
-<td>新環境のバージョンは、旧環境と<strong>同じか新しい</strong></td>
-<td>両方で 11.2 のコマンドを実行して比べる。この手順書は
-<strong>v0.65.7.4</strong> で動作を確かめています</td>
+<td>旧環境・新環境とも <strong>v0.48.5</strong> である</td>
+<td>6.3 のコマンドで両方の版を表示して確かめる。この手順書は旧・新とも
+<strong>v0.48.5</strong> で動作を確かめています。違う版のときは 10.3
+を見てください</td>
 </tr>
 <tr class="odd">
 <td>P-5</td>
-<td>旧環境は <strong>v0.50 以上</strong>（推奨）</td>
-<td>v0.49 以下でも動きますが、データの権限は手作業になります（10
-章）</td>
+<td>旧 DB・新 DB は <strong>PostgreSQL 15</strong> である</td>
+<td>DB の管理者に確認する。この手順書は PostgreSQL 15
+で動作を確かめています</td>
 </tr>
 <tr class="even">
 <td>P-6</td>
@@ -789,8 +811,11 @@ URL」は移しません）</td>
 <tbody>
 <tr class="odd">
 <td>P-9</td>
-<td>作業する人が、旧環境と新環境の両方で<strong>管理者（Administrators
-グループ）</strong>である</td>
+<td>作業する人が、旧環境と新環境の両方で<strong>管理者（「管理者」グループ。英語の画面では
+Administrators）</strong>であり、<strong>メールアドレスとパスワードでログインできる</strong>（Google
+ログインや LDAP
+だけのアカウントでは、スクリプトがログインできません。5.3
+で作業用のアカウントを用意します）</td>
 </tr>
 <tr class="even">
 <td>P-10</td>
@@ -806,7 +831,7 @@ URL」は移しません）</td>
 <h2 id="守ること">3.3 守ること</h2>
 <ul>
 <li>旧環境は<strong>読み出すだけ</strong>です。この手順で旧環境の中身が変わることはありません。うまくいかないときは、旧環境を使い続ければ元どおりです</li>
-<li>API キーと DB
+<li>管理者のパスワードと DB
 のパスワードは、<strong>人に見せたり、ファイルに書いて共有したりしない</strong>でください</li>
 <li>移行スクリプトが作る <code>export</code>
 フォルダには、ユーザーのメールアドレスなどが入ります。作業が終わったら削除します（9
@@ -870,8 +895,8 @@ Bash）</td>
 </tr>
 <tr class="odd">
 <td>jq</td>
-<td>API の結果を見やすくする</td>
-<td>あると便利</td>
+<td>ログインの情報を組み立てる・API の結果を読む</td>
+<td>必須</td>
 <td><code>jq --version</code></td>
 </tr>
 </tbody>
@@ -896,12 +921,19 @@ Bash）</td>
 <p>作業用 PC に、次の形でフォルダを作ります（6.1 で作ります）。</p>
 <pre><code>metabase-migration/          … 作業フォルダ
 ├── mb_migrate.py            … 移行スクリプト（このリポジトリの scripts/ から取得）
-├── env.sh                   … 接続先と API キーを書くファイル（人に渡さない）
+├── env.sh                   … 接続先とログインの情報を書くファイル（人に渡さない）
 └── export/                  … export の結果（スクリプトが自動で作る）
     ├── meta.json            … いつ・どこから読み出したか
-    ├── cards.json           … 質問・モデル・メトリクス
+    ├── cards.json           … 質問・モデル
     ├── dashboards.json      … ダッシュボード
     ├── collections.json     … コレクション
+    ├── segments.json        … セグメント
+    ├── metrics.json         … メトリック
+    ├── databases.json       … 接続している DB の定義（パスワードなどは除く）
+    ├── pulses.json          … ダッシュボードの購読（手作業で作り直すもの）
+    ├── alerts.json          … 質問のアラート（手作業で作り直すもの）
+    ├── excluded.json        … 対象外にしたもの（個人用コレクションの中身など）
+    ├── inventory/           … 棚卸しの一覧の CSV（inventory が作る。5.1 を参照）
     ├── id_map.json          … 旧 ID → 新 ID の対応表（import が作る）
     ├── import_warnings.json … import の注意の一覧（import が作る）
     └── verify_report.json   … 確認の結果（verify が作る）</code></pre>
@@ -934,26 +966,31 @@ Bash）</td>
 <td></td>
 </tr>
 <tr class="odd">
-<td>旧環境の API キー</td>
-<td><code>mb_xxxxxxxx…</code>（5.3 で作る）</td>
+<td>旧環境の作業用の管理者（メールアドレス）</td>
+<td><code>migration@example.com</code>（5.3 で用意する）</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>新環境の作業用の管理者（メールアドレス）</td>
+<td><code>migration@example.com</code>（5.3 で用意する）</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>上の 2 つのパスワード</td>
+<td></td>
 <td>（書かずに env.sh にだけ入れる）</td>
 </tr>
 <tr class="even">
-<td>新環境の API キー</td>
-<td><code>mb_yyyyyyyy…</code>（5.3 で作る）</td>
-<td>（書かずに env.sh にだけ入れる）</td>
-</tr>
-<tr class="odd">
 <td>旧 DB の ID（旧 Metabase の中の番号）</td>
 <td><code>2</code>（5.4 で調べる）</td>
 <td></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>新 DB の ID（新 Metabase の中の番号）</td>
 <td><code>2</code>（5.5 で調べる）</td>
 <td></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>新 DB のホスト・ポート・DB 名・ユーザー名</td>
 <td><code>db-new.example.com</code> / <code>5432</code> /
 <code>sales</code> / <code>metabase_ro</code></td>
@@ -974,36 +1011,112 @@ Bash）</td>
 <li><strong>接続している DB</strong>：管理 → データベース
 で、旧環境がつないでいる DB の一覧を見ます。この手順書では、その DB
 に対応する<strong>新 DB</strong> に付け替えて移します</li>
+<li><strong>セグメント・メトリック</strong>：管理 → テーブル・メタデータ
+の上の「セグメント」「メトリクス」を押して、一覧を見ます。自動で移りますが、数を控えておくと
+6.6 で確かめられます（11.10 のコマンドでも数を出せます）</li>
 </ol>
 <blockquote>
 <p><strong>ポイント</strong>：Metabase に最初から入っている「Sample
 Database」を使った質問は、移行の対象外として自動で外れます（6.5
 で注意として表示されます）。</p>
 </blockquote>
+<h3 id="棚卸しの一覧をスクリプトで出すおすすめ">棚卸しの一覧をスクリプトで出す（おすすめ）</h3>
+<p>画面で 1 つずつ見る代わりに、移行スクリプトで旧環境の中身を
+CSV（Excel
+で開ける表）に書き出せます。旧環境からは<strong>読むだけ</strong>で、何も変えません。</p>
+<ol type="1">
+<li>先に 6.1〜6.3 を済ませて、スクリプトと <code>env.sh</code>
+を用意します（新環境の値はまだ空でもかまいません）</li>
+<li>次を実行します。<code>export</code> で旧環境の中身を JSON
+に読み出し、<code>inventory</code> でそれを一覧の CSV
+にします。<code>inventory</code> は Metabase に接続しません</li>
+</ol>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> env.sh</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py export</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py inventory</span></code></pre></div>
+<ol start="3" type="1">
+<li><code>export/inventory/</code> に、次の 6 つの CSV ができます。Excel
+でそのまま開けます</li>
+</ol>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>ファイル</th>
+<th>中身</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>01_移行対象の一覧.csv</code></td>
+<td>コレクション、質問・モデル、ダッシュボード、セグメント、メトリック、SQL
+スニペット、グループ、ユーザー、データソース、設定、購読、アラートを 1
+行ずつ。場所（コレクション）、作成者、最終更新、<strong>移行の扱い</strong>（自動／手作業／対象外）付き。個人用コレクションの中身など、移らないものも「対象外」として載ります</td>
+</tr>
+<tr class="even">
+<td><code>02_質問のテーブルとクエリ.csv</code></td>
+<td>質問・モデルごとに、データソース、作り方（クエリビルダー／SQL）、使うテーブルと列、元にした質問・モデル、セグメント・メトリック・スニペット、載っているダッシュボード、クエリの中身（SQL
+の本文か、クエリビルダーの定義）</td>
+</tr>
+<tr class="odd">
+<td><code>03_質問が使う列.csv</code></td>
+<td>質問とテーブル・列の組み合わせを 1
+行ずつ。列が何に使われているか（絞り込み、グループ化、集計、外部キーで結合、SQL
+の変数など）付き。あるテーブルを使う質問を探すときに、テーブルの列で絞り込みます</td>
+</tr>
+<tr class="even">
+<td><code>04_フィルターの定義.csv</code></td>
+<td>ダッシュボードのフィルター（型・既定値・つながる質問と列）、SQL
+の変数（型・必須・既定値・対象の列）、クエリビルダーの質問の絞り込み条件、セグメントの条件</td>
+</tr>
+<tr class="odd">
+<td><code>05_データソースの定義.csv</code></td>
+<td>接続している DB ごとに、種類、DB の版、ホスト、ポート、DB
+名、接続ユーザー、SSL、スキーマの絞り込み、同期の予定、テーブル数・列数。<strong>パスワードなどの秘密の値は出しません</strong></td>
+</tr>
+<tr class="even">
+<td><code>06_データソースのテーブルと列.csv</code></td>
+<td>DB
+のテーブルと列の一覧。表示名、型、外部キーの参照先、表示の設定（隠しているかなど）付き</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>注意</strong> - SQL の質問が使うテーブルは、SQL の
+<code>FROM</code>・<code>JOIN</code>
+の後ろの名前から<strong>推定</strong>しています。<code>WITH</code>
+句やサブクエリの中の書き方によっては漏れることがあるので、<code>02</code>
+の SQL の本文も見てください - CSV
+には作成者の名前やメールアドレス、クエリの中身が入ります。<code>export</code>
+のフォルダと同じく、人に渡すときは中身を確かめてからにします -
+ここで出す一覧は、そのときの旧環境の状態です。移行の本番では、5.2
+で旧環境の編集を止めたあとに、6.4 でもう一度 <code>export</code>
+します（<code>inventory</code>
+もそのあとに実行し直せば、本番の中身の一覧になります）</p>
+</blockquote>
 <h2 id="旧環境の編集を止める凍結">5.2 旧環境の編集を止める（凍結）</h2>
 <p>移行の作業中に旧環境で質問が作られると、その質問は移りません。作業の開始前に利用者へ「この時間からは旧環境で新しく作ったり直したりしないでください」と案内します。</p>
-<h2 id="api-キーを作る旧新の両方">5.3 API
-キーを作る（旧・新の両方）</h2>
-<p>API キーは、スクリプトが Metabase
-にログインするための「合鍵」です。<strong>旧環境と新環境のそれぞれで 1
-つずつ</strong>作ります。</p>
+<h2 id="作業用の管理者アカウントを用意する旧新の両方">5.3
+作業用の管理者アカウントを用意する（旧・新の両方）</h2>
+<p>v0.48 には API
+キーの機能がないので、スクリプトは<strong>管理者のメールアドレスとパスワードでログイン</strong>して動きます。旧環境と新環境のそれぞれで、ログインに使う管理者アカウントを決めます。</p>
+<p>おすすめは、移行の作業だけに使う管理者アカウント（例：<code>migration@example.com</code>）を作ることです。新環境で作った質問などの作成者がこのアカウントになるので、作業の跡が分かりやすくなります。また、9
+章で無効にすれば、作業のあとにパスワードが残りません。</p>
 <ol type="1">
-<li>管理者でログインし、画面右上の四角が並んだアイコンを押して、メニューの「<strong>管理</strong>」を開きます（画面の左上に「Metabase
-管理」と表示されます）。以降、この画面を「管理」と書きます</li>
-<li>「<strong>設定</strong>」→
-左の一覧の「<strong>認証</strong>」→「<strong>API
-キー</strong>」を開きます</li>
-<li>「<strong>API キーを作成</strong>」を押します</li>
-<li>キー名に <code>migration</code>、グループに
-<strong>Administrators</strong> を選んで作成します</li>
-<li>表示されたキー（<code>mb_</code>
-で始まる文字列）を<strong>その場でコピー</strong>します。この画面を閉じると二度と表示されません</li>
+<li>管理者でログインし、画面右上の歯車のアイコンを押して、メニューの「<strong>管理者設定</strong>」を開きます（画面の上に「管理」のメニューが並びます）。以降、この画面を「管理」と書きます</li>
+<li>「<strong>ユーザー</strong>」→「<strong>誰かを招待する</strong>」を押します</li>
+<li>名前とメールアドレス（例：<code>migration@example.com</code>）を入れ、グループに「<strong>管理者</strong>」（Administrators）を選んで作成します</li>
+<li>メールを設定していない場合は、仮のパスワードが表示されるので控えます。メールを設定している場合は、届いたメールからパスワードを設定します（API
+で設定する方法は 11.4）</li>
+<li>一度そのアカウントでログインし、管理の画面が開けることを確かめます</li>
 </ol>
 <blockquote>
-<p><strong>注意</strong>：グループは必ず <strong>Administrators</strong>
-にしてください。ほかのグループでは、設定や権限を読み書きできず、移行が途中で止まります。
-API キーは v0.49 から使えます。旧環境が v0.48 以下で API
-キーの画面がない場合は、10.3 の方法を使います。</p>
+<p><strong>注意</strong>：グループは必ず「<strong>管理者</strong>」（Administrators）にしてください。ほかのグループでは、設定や権限を読み書きできず、移行が途中で止まります。
+既にある管理者アカウントを使ってもかまいません。その場合も、メールアドレスとパスワードでログインできるアカウントであることが条件です。</p>
 </blockquote>
 <h2 id="旧-db-の-id-を調べる">5.4 旧 DB の ID を調べる</h2>
 <p>Metabase は、つないでいる DB
@@ -1038,7 +1151,7 @@ ID</strong>）を控えます</li>
 <code>&quot;id&quot;</code> が<strong>新 DB の ID</strong>です。</p>
 <h3 id="確認">確認</h3>
 <ul>
-<li>管理 → <strong>テーブルメタデータ</strong> で新 DB
+<li>管理 → <strong>テーブル・メタデータ</strong> で新 DB
 を選び、テーブルの一覧が表示されること</li>
 <li>テーブルが出てこないときは、DB
 の画面の「<strong>データベーススキーマを同期</strong>」を押して、1〜2
@@ -1052,58 +1165,79 @@ ID</strong>）を控えます</li>
 のターミナル</strong>で、上から順に実行します。</p>
 <h2 id="作業フォルダとスクリプトを用意する">6.1
 作業フォルダとスクリプトを用意する</h2>
-<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> ~/metabase-migration</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-fsSL</span> <span class="at">-o</span> mb_migrate.py <span class="dt">\</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  https://raw.githubusercontent.com/yoheitaniguchi/test-metabase-migration/main/scripts/mb_migrate.py</span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py <span class="at">--help</span></span></code></pre></div>
-<p><strong>確認</strong>：<code>export</code>、<code>import</code>、<code>verify</code>
-の 3 つが表示されれば成功です。</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> ~/metabase-migration</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-fsSL</span> <span class="at">-o</span> mb_migrate.py <span class="dt">\</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  https://raw.githubusercontent.com/yoheitaniguchi/test-metabase-migration/main/scripts/mb_migrate.py</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py <span class="at">--help</span></span></code></pre></div>
+<p><strong>確認</strong>：<code>export</code>、<code>import</code>、<code>verify</code>、<code>inventory</code>
+の 4 つが表示されれば成功です。</p>
 <blockquote>
 <p>インターネットからダウンロードできない環境では、このリポジトリの
 <code>scripts/mb_migrate.py</code>
 をコピーして、作業フォルダに置いてください。</p>
 </blockquote>
-<h2 id="接続先と-api-キーを設定する">6.2 接続先と API
-キーを設定する</h2>
+<h2 id="接続先とログインの情報を設定する">6.2
+接続先とログインの情報を設定する</h2>
 <p>作業フォルダに <code>env.sh</code>
 というファイルを作り、次の内容を書きます。<code>&lt; &gt;</code>
 の部分を自分の値に置き換えます。</p>
-<div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> env.sh <span class="op">&lt;&lt;&#39;EOF&#39;</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="st">export OLD_MB_URL=&quot;&lt;旧環境のURL&gt;&quot;          # 例: https://metabase-old.example.com</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="st">export OLD_MB_API_KEY=&quot;&lt;旧環境のAPIキー&gt;&quot;   # mb_ で始まる文字列</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="st">export NEW_MB_URL=&quot;&lt;新環境のURL&gt;&quot;          # 例: https://metabase-new.example.com</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="st">export NEW_MB_API_KEY=&quot;&lt;新環境のAPIキー&gt;&quot;</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="op">EOF</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="fu">chmod</span> 600 env.sh</span></code></pre></div>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> env.sh <span class="op">&lt;&lt;&#39;EOF&#39;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="st">export OLD_MB_URL=&quot;&lt;旧環境のURL&gt;&quot;              # 例: https://metabase-old.example.com</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="st">export OLD_MB_USER=&quot;&lt;旧環境の作業用の管理者のメールアドレス&gt;&quot;</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="st">export OLD_MB_PASSWORD=&quot;&lt;そのパスワード&gt;&quot;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="st">export NEW_MB_URL=&quot;&lt;新環境のURL&gt;&quot;              # 例: https://metabase-new.example.com</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="st">export NEW_MB_USER=&quot;&lt;新環境の作業用の管理者のメールアドレス&gt;&quot;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="st">export NEW_MB_PASSWORD=&quot;&lt;そのパスワード&gt;&quot;</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="op">EOF</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="fu">chmod</span> 600 env.sh</span></code></pre></div>
 <p>作ったら、ターミナルに読み込みます。<strong>ターミナルを開き直したときは、毎回この
 1 行を実行</strong>します。</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> ~/metabase-migration/env.sh</span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> ~/metabase-migration/env.sh</span></code></pre></div>
 <blockquote>
 <p>URL の最後に <code>/</code>
 は付けません。<code>https://metabase-old.example.com/</code> ではなく
-<code>https://metabase-old.example.com</code> と書きます。</p>
+<code>https://metabase-old.example.com</code> と書きます。 パスワードに
+<code>&quot;</code> や <code>$</code> が入っているときは、<code>&quot;…&quot;</code> を
+<code>&#39;…&#39;</code> に変えて囲みます。</p>
 </blockquote>
 <h2 id="両方の環境につながるか確かめる">6.3
 両方の環境につながるか確かめる</h2>
-<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;</span><span class="va">$OLD_MB_URL</span><span class="st">/api/health&quot;</span><span class="kw">;</span> <span class="bu">echo</span></span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;</span><span class="va">$NEW_MB_URL</span><span class="st">/api/health&quot;</span><span class="kw">;</span> <span class="bu">echo</span></span>
-<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$OLD_MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$OLD_MB_URL</span><span class="st">/api/user/current&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{email, is_superuser}&#39;</span></span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$NEW_MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$NEW_MB_URL</span><span class="st">/api/user/current&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{email, is_superuser}&#39;</span></span></code></pre></div>
-<p><strong>確認</strong>：</p>
+<p>旧・新のそれぞれにログインし、管理者か、版が v0.48.5
+かを確かめてから、ログアウトします。Mac の標準のターミナル（zsh）でも
+bash でも、そのまま貼り付けて動きます。</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">check_side()</span> <span class="kw">{</span>  <span class="co"># 使い方: check_side 名前 URL メールアドレス パスワード</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="bu">local</span> <span class="va">name</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$1</span><span class="st">&quot;</span> <span class="va">url</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$2</span><span class="st">&quot;</span> <span class="va">user</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$3</span><span class="st">&quot;</span> <span class="va">pass</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$4</span><span class="st">&quot;</span> <span class="va">session</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="bu">echo</span> <span class="st">&quot;== </span><span class="va">$name</span><span class="st">: </span><span class="va">$url</span><span class="st">&quot;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>  <span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;</span><span class="va">$url</span><span class="st">/api/health&quot;</span><span class="kw">;</span> <span class="bu">echo</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="va">session</span><span class="op">=</span><span class="va">$(</span><span class="ex">jq</span> <span class="at">-n</span> <span class="at">--arg</span> u <span class="st">&quot;</span><span class="va">$user</span><span class="st">&quot;</span> <span class="at">--arg</span> p <span class="st">&quot;</span><span class="va">$pass</span><span class="st">&quot;</span> <span class="st">&#39;{username: $u, password: $p}&#39;</span> <span class="dt">\</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$url</span><span class="st">/api/session&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> @- <span class="dt">\</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-r</span> <span class="st">&#39;.id // empty&#39;</span> <span class="dv">2</span><span class="op">&gt;</span>/dev/null<span class="va">)</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> <span class="bu">[</span> <span class="ot">-z</span> <span class="st">&quot;</span><span class="va">$session</span><span class="st">&quot;</span> <span class="bu">]</span><span class="kw">;</span> <span class="cf">then</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">echo</span> <span class="st">&quot;ログインできません（URL・メールアドレス・パスワードを確かめてください）&quot;</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">1</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="cf">fi</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>  <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$session</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$url</span><span class="st">/api/user/current&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-c</span> <span class="st">&#39;{email, is_superuser}&#39;</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>  <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$session</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$url</span><span class="st">/api/session/properties&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-r</span> <span class="st">&#39;.version.tag&#39;</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>  <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-X</span> DELETE <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$session</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$url</span><span class="st">/api/session&quot;</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="kw">}</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="ex">check_side</span> OLD <span class="st">&quot;</span><span class="va">$OLD_MB_URL</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$OLD_MB_USER</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$OLD_MB_PASSWORD</span><span class="st">&quot;</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a><span class="ex">check_side</span> NEW <span class="st">&quot;</span><span class="va">$NEW_MB_URL</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$NEW_MB_USER</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$NEW_MB_PASSWORD</span><span class="st">&quot;</span></span></code></pre></div>
+<p><strong>確認</strong>（OLD と NEW のそれぞれで）：</p>
 <ul>
-<li>1 行目と 2 行目が <code>{&quot;status&quot;:&quot;ok&quot;}</code> であること</li>
-<li>3 行目と 4 行目の <code>is_superuser</code> が <code>true</code>
-であること（API キーが管理者の権限を持っている）。<code>email</code> は
-<code>api-key-user-…@api-key.invalid</code> のような API
-キー用の名前になりますが、問題ありません</li>
+<li><code>{&quot;status&quot;:&quot;ok&quot;}</code> と表示されること</li>
+<li><code>is_superuser</code> が <code>true</code>
+で、<code>email</code> が 5.3 で決めたアカウントであること</li>
+<li>版が <code>v0.48.5</code> であること</li>
 </ul>
-<p><code>Unauthenticated</code> と出たら API
-キーの貼り付け間違い、<code>is_superuser</code> が <code>false</code>
-なら API キーのグループ違いです（5.3 をやり直します）。</p>
+<p>「ログインできません」と出たら、<code>env.sh</code> の
+URL・メールアドレス・パスワードのどれかが違います（直して
+<code>source</code> し直します）。<code>is_superuser</code> が
+<code>false</code> なら、そのアカウントが Administrators
+グループに入っていません（5.3 をやり直します）。</p>
 <h2 id="旧環境から読み出すexport">6.4 旧環境から読み出す（export）</h2>
-<div class="sourceCode" id="cb9"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py export <span class="at">--run-queries</span></span></code></pre></div>
+<div class="sourceCode" id="cb10"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py export <span class="at">--run-queries</span></span></code></pre></div>
 <ul>
 <li><code>--run-queries</code> を付けると、旧環境で全部の質問を 1
 回ずつ実行し、結果の行数を記録します。あとで新環境の結果と比べるのに使います。質問が多い場合や、旧
@@ -1114,25 +1248,29 @@ DB に負荷をかけたくない場合は外してもかまいません</li>
 と表示されること。途中の件数が、5.1
 の棚卸しで見た数と大きく違わないこと。</p>
 <p>表示の例：</p>
-<pre><code>旧環境に接続しました（Metabase v0.65.7.4）
+<pre><code>旧環境に接続しました（Metabase v0.48.5）
   設定: 5 件
   データベース: 2 件（1:Sample Database, 2:販売DB）
   グループ: 3 件 / ユーザー: 2 件
-  コレクション: 3 件
+  コレクション: 2 件
   SQL スニペット: 1 件
-  質問・モデル・メトリクス: 44 件（個人用コレクションなどで対象外: 0 件）
-  ダッシュボード: 2 件（対象外: 0 件）
+  セグメント: 1 件
+  メトリック（テーブルに付くもの）: 1 件
+  質問・モデル: 9 件（個人用コレクションなどで対象外: 1 件）
+    対象外: カード 10「個人メモの質問」
+  ダッシュボード: 1 件（対象外: 0 件）
+  購読: 0 件 / アラート: 0 件（手作業で作り直すもの）
   権限（コレクション・データ）: 書き出しました
-  旧環境での実行結果の行数: 44 件を記録しました
+  旧環境での実行結果の行数: 9 件を記録しました
 書き出しが終わりました → export</code></pre>
 <h2 id="新環境に登録するimport">6.5 新環境に登録する（import）</h2>
 <p><code>--db-map</code> に「<strong>旧 DB の ID:新 DB の
 ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
-<div class="sourceCode" id="cb11"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py import <span class="at">--db-map</span> <span class="op">&lt;</span>旧DBのID<span class="op">&gt;</span>:<span class="op">&lt;</span>新DBのID<span class="op">&gt;</span></span></code></pre></div>
+<div class="sourceCode" id="cb12"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py import <span class="at">--db-map</span> <span class="op">&lt;</span>旧DBのID<span class="op">&gt;</span>:<span class="op">&lt;</span>新DBのID<span class="op">&gt;</span></span></code></pre></div>
 <p>例：旧 DB の ID が 2、新 DB の ID が 2 なら
 <code>--db-map 2:2</code>。DB が複数ある場合は
 <code>--db-map 2:2,3:4</code> のようにカンマでつなぎます。</p>
-<p>スクリプトは次の 8 段階で進みます。</p>
+<p>スクリプトは次の 9 段階で進みます。</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -1146,36 +1284,40 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 </thead>
 <tbody>
 <tr class="odd">
-<td>1/8</td>
+<td>1/9</td>
 <td>旧 DB と新 DB
 のテーブル・列を名前で対応づけ、表示名などのメタデータを写す</td>
 </tr>
 <tr class="even">
-<td>2/8</td>
+<td>2/9</td>
 <td>グループとユーザーを作る（同じ名前・メールのものがあればそれを使う）</td>
 </tr>
 <tr class="odd">
-<td>3/8</td>
+<td>3/9</td>
 <td>一般の設定を写す</td>
 </tr>
 <tr class="even">
-<td>4/8</td>
+<td>4/9</td>
 <td>コレクションを、親から順に作る</td>
 </tr>
 <tr class="odd">
-<td>5/8</td>
+<td>5/9</td>
 <td>SQL スニペットを作る</td>
 </tr>
 <tr class="even">
-<td>6/8</td>
-<td>ダッシュボードの「枠」を作る</td>
+<td>6/9</td>
+<td>セグメントとメトリックを、テーブル・列の ID を付け替えて作る</td>
 </tr>
 <tr class="odd">
-<td>7/8</td>
-<td>質問・モデル・メトリクスを、元にしている質問が先になる順で作る</td>
+<td>7/9</td>
+<td>ダッシュボードの「枠」を作る</td>
 </tr>
 <tr class="even">
-<td>8/8</td>
+<td>8/9</td>
+<td>質問・モデルを、元にしている質問が先になる順で作る</td>
+</tr>
+<tr class="odd">
+<td>9/9</td>
 <td>ダッシュボードにカード・タブ・フィルターを並べ、権限を写す</td>
 </tr>
 </tbody>
@@ -1183,7 +1325,7 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 <p><strong>確認</strong>：</p>
 <ul>
 <li>最後に <code>取り込みが終わりました</code> と表示されること</li>
-<li><code>[1/8]</code> の所で「見つからないフィールド 0
+<li><code>[1/9]</code> の所で「見つからないフィールド 0
 件」になっていること。0 でないときは、表示されたテーブル・列が新 DB
 にあるか、新 DB の管理者に確かめます</li>
 <li>最後の「注意」の一覧を読み、7 章で手作業にするものを控えます</li>
@@ -1223,12 +1365,19 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 </tr>
 <tr class="odd">
 <td><code>外部キーの参照先の列が新DBにないので…</code></td>
-<td>テーブルメタデータの外部キーの設定を移していません。必要なら 管理 →
-テーブルメタデータ で設定します</td>
+<td>テーブル・メタデータの外部キーの設定を移していません。必要なら 管理
+→ テーブル・メタデータ で設定します</td>
 </tr>
 <tr class="even">
-<td><code>セグメント／メジャーの参照は自動で移せません</code></td>
-<td>7 章で手作業にします</td>
+<td><code>セグメント「…」: 新環境に対応するテーブル・列がないため作成しませんでした</code></td>
+<td>セグメント（メトリックも同じ）が使う列が新 DB
+にありません。そのセグメントを使う質問も作られません。P-6
+を確かめます</td>
+</tr>
+<tr class="odd">
+<td><code>データの権限: テーブル N が新DBにないので…</code></td>
+<td>そのテーブルの権限は移していません。8.1 の C-12
+で権限を確かめます</td>
 </tr>
 </tbody>
 </table>
@@ -1240,7 +1389,7 @@ ID</strong>」を指定します（5.4 と 5.5 で控えた番号）。</p>
 </blockquote>
 <h2 id="新環境で質問が動くか確かめるverify">6.6
 新環境で質問が動くか確かめる（verify）</h2>
-<div class="sourceCode" id="cb12"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py verify</span></code></pre></div>
+<div class="sourceCode" id="cb13"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py verify</span></code></pre></div>
 <p>新環境で、移した全部の質問を 1 回ずつ実行し、結果を表示します。</p>
 <p><strong>確認</strong>：</p>
 <ul>
@@ -1259,17 +1408,27 @@ SQL
 </ul>
 <p>表示の例：</p>
 <pre><code>■ 件数の比較（旧環境の書き出し → 新環境に作成できた数）
-  コレクション        : 3 → 3
-  質問・モデル等      : 44 → 5
-  ダッシュボード      : 2 → 1
+  コレクション        : 2 → 2
+  質問・モデル等      : 9 → 9
+  ダッシュボード      : 1 → 1
+  セグメント         : 1 → 1
+  メトリック         : 1 → 1
 ■ 質問の実行（新環境）
-  [OK  ] カテゴリ別注文数（新ID 40）行数 2 / 旧 2
-  [OK  ] 都道府県別の顧客（SQL）（新ID 44）行数 3 / 旧 3
-  結果: 成功 5 件 / 失敗 0 件 / 旧環境でも失敗 0 件 / 行数の差 0 件
+  [OK  ] あとで作るリンク先（新ID 1）行数 3 / 旧 3
+  [OK  ] カテゴリ別注文数（新ID 2）行数 2 / 旧 2
+  [OK  ] ダッシュボードの顧客一覧（新ID 3）行数 3 / 旧 3
+  [OK  ] モデルからの合計数量（新ID 5）行数 1 / 旧 1
+  [OK  ] リンク元の質問（新ID 6）行数 3 / 旧 3
+  [OK  ] 大口の注文の総数量（新ID 7）行数 1 / 旧 1
+  [旧も失敗] 必須変数つきSQL（新ID 8）このクエリを実行できるようにするには、&#39;最小数量&#39;の値を選ぶ必要があります。
+  [OK  ] 注文モデル（新ID 4）行数 4 / 旧 4
+  [OK  ] 都道府県別の顧客（SQL）（新ID 9）行数 3 / 旧 3
+  結果: 成功 8 件 / 失敗 0 件 / 旧環境でも失敗 1 件 / 行数の差 0 件
 ■ ダッシュボードのカード数
-  [OK  ] 営業ダッシュボード: 4 → 4  https://metabase-new.example.com/dashboard/2</code></pre>
-<p>（この例では、Sample Database を使う 39 件の質問と 1
-件のダッシュボードが対象外のため、件数が少なくなっています）</p>
+  [OK  ] 営業ダッシュボード: 5 → 5  https://metabase-new.example.com/dashboard/1
+結果を export/verify_report.json に保存しました</code></pre>
+<p>この例の「必須変数つきSQL」は、既定値のない必須の変数がある SQL
+の質問で、旧環境でも同じく実行できなかったものです。</p>
 <h1 id="手作業で仕上げる項目">7. 手作業で仕上げる項目</h1>
 <p>スクリプトで移せないものを、新環境の画面で設定します。</p>
 <h2 id="ユーザーのパスワード">7.1 ユーザーのパスワード</h2>
@@ -1278,7 +1437,7 @@ SQL
 <ul>
 <li><strong>メールを設定済みの場合</strong>：管理 →
 <strong>ユーザー</strong>
-で各ユーザーの「…」→「パスワードをリセット」を押すと、本人にメールが届きます</li>
+で各ユーザーの「…」→「パスワードをリセットする」を押すと、本人にメールが届きます</li>
 <li><strong>メールを設定していない場合</strong>：同じ画面で仮のパスワードを発行して、本人に安全な方法で伝えます。API
 で設定する方法は 11.12 にあります</li>
 </ul>
@@ -1306,20 +1465,12 @@ SQL
 </thead>
 <tbody>
 <tr class="odd">
-<td>セグメント・メジャー</td>
-<td>管理 → テーブルメタデータ</td>
-</tr>
-<tr class="even">
 <td>アクション（ボタン）</td>
 <td>モデルの画面 → アクション</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>タイムラインとイベント</td>
 <td>コレクションの画面 → タイムライン</td>
-</tr>
-<tr class="even">
-<td>ドキュメント</td>
-<td>旧環境で内容を確認して作り直す</td>
 </tr>
 <tr class="odd">
 <td>サイトの URL</td>
@@ -1405,9 +1556,10 @@ URL</strong>」に<strong>新環境の URL</strong>
 </tr>
 <tr class="odd">
 <td>C-9</td>
-<td>モデル</td>
-<td>モデルを開いて列の表示名を見る</td>
-<td>旧で編集した表示名になっている</td>
+<td>モデル・セグメント・メトリック</td>
+<td>モデルを開いて列の表示名を見る。管理 → テーブル・メタデータ
+の「セグメント」「メトリクス」の一覧を見る</td>
+<td>旧で編集した表示名になっている。セグメントとメトリックが旧と同じ名前・数である</td>
 </tr>
 <tr class="even">
 <td>C-10</td>
@@ -1425,7 +1577,8 @@ URL</strong>」に<strong>新環境の URL</strong>
 <td>C-12</td>
 <td>権限</td>
 <td>管理 → 権限 の「データ」「コレクション」</td>
-<td>旧と同じ設定</td>
+<td>旧と同じ設定（データの権限は「データアクセス」と「ネイティブクエリの編集」。OSS
+版では、ダウンロードなどの細かい権限は変えられません）</td>
 </tr>
 <tr class="odd">
 <td>C-13</td>
@@ -1459,13 +1612,15 @@ URL</strong>」に<strong>新環境の URL</strong>
 のパスワードの扱いを知らせます</li>
 <li><strong>旧環境の扱い</strong>：すぐには止めず、しばらく（例：2
 週間）残して、見比べられるようにします。その間は旧環境で編集しないよう案内します</li>
-<li><strong>API キーの削除</strong>：旧・新の両方で、管理 → 設定 → 認証
-→ API キー から <code>migration</code> を削除します（新環境で今後も API
-を使う場合は、用途ごとに新しいキーを作ります）</li>
+<li><strong>作業用の管理者アカウントの後始末</strong>：5.3
+で作業用のアカウントを作った場合は、旧・新の両方で 管理 → ユーザー
+の「…」→「<strong>ユーザーを無効化</strong>」で無効にします。既存の管理者アカウントを使った場合は、<code>env.sh</code>
+に書いたパスワードを変えておくと安心です（スクリプトは終わるたびにログアウトしています）</li>
 <li><strong>作業ファイルの削除</strong>：作業用 PC の
-<code>export</code> フォルダと <code>env.sh</code> を削除します</li>
+<code>export</code> フォルダと
+<code>env.sh</code>（パスワードが入っています）を削除します</li>
 </ol>
-<div class="sourceCode" id="cb14"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> <span class="at">-rf</span> ~/metabase-migration/export ~/metabase-migration/env.sh</span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> <span class="at">-rf</span> ~/metabase-migration/export ~/metabase-migration/env.sh</span></code></pre></div>
 <ol start="5" type="1">
 <li><strong>旧環境の停止</strong>：期間が過ぎて問題がなければ、旧環境を止めます</li>
 </ol>
@@ -1486,19 +1641,32 @@ URL</strong>」に<strong>新環境の URL</strong>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>[エラー] 旧環境 の URL か API キーが設定されていません</code></td>
+<td><code>[エラー] 旧環境 の URL か、ログインに使うメールアドレス・パスワードが設定されていません</code></td>
 <td><code>env.sh</code> を読み込んでいない</td>
 <td><code>source ~/metabase-migration/env.sh</code> を実行する</td>
 </tr>
 <tr class="even">
-<td><code>HTTP 401</code> / <code>Unauthenticated</code></td>
-<td>API キーが違う・削除された</td>
-<td>5.3 で作り直して <code>env.sh</code> を直す</td>
+<td><code>POST /api/session が失敗しました（HTTP 401）</code></td>
+<td>メールアドレスかパスワードが違う</td>
+<td>画面で同じアカウントにログインできるか確かめ、<code>env.sh</code>
+を直す</td>
 </tr>
 <tr class="odd">
+<td><code>POST /api/session が失敗しました（HTTP 400）</code>
+で「しばらく待って」という意味の文</td>
+<td>ログインの失敗を続けたので、一時的にログインできなくなった</td>
+<td>表示された時間だけ待ってから、正しいパスワードでやり直す</td>
+</tr>
+<tr class="even">
 <td><code>HTTP 403</code></td>
-<td>API キーのグループが Administrators でない</td>
-<td>5.3 で Administrators のキーを作り直す</td>
+<td>ログインしたアカウントが「管理者」グループにいない</td>
+<td>5.3 で「管理者」グループに入れる</td>
+</tr>
+<tr class="odd">
+<td><code>HTTP 401</code> /
+<code>Unauthenticated</code>（途中で出る）</td>
+<td>セッションが無効になった（Metabase の再起動など）</td>
+<td>同じコマンドをもう一度実行する（ログインし直し、続きから進みます）</td>
 </tr>
 <tr class="even">
 <td><code>接続できません</code></td>
@@ -1539,73 +1707,94 @@ URL</strong>」に<strong>新環境の URL</strong>
 コマンドをもう一度実行します（続きから進みます）</li>
 <li><strong>最初からやり直したい</strong>：新環境の「まっさらな状態」に戻す必要があります。新環境を作り直す（アプリケーション
 DB を空にして Metabase を立ち上げ直す）のがいちばん確実です。そのあと
-5.3（新環境の API キー）、5.5（新 DB
+5.3（新環境の作業用の管理者）、5.5（新 DB
 の登録）からやり直し、<code>export/id_map.json</code> と
 <code>export/dashboards_done.json</code> を削除してから 6.5
 を実行します</li>
 <li>旧環境は何も変わっていないので、旧環境に影響はありません</li>
 </ul>
-<h2 id="旧環境に-api-キーの画面がないv0.48-以下">10.3 旧環境に API
-キーの画面がない（v0.48 以下）</h2>
-<p><code>env.sh</code> の <code>OLD_MB_API_KEY</code>
-の行の代わりに、管理者のメールアドレスとパスワードを書きます。</p>
-<div class="sourceCode" id="cb15"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLD_MB_USER</span><span class="op">=</span><span class="st">&quot;&lt;旧環境の管理者のメールアドレス&gt;&quot;</span></span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLD_MB_PASSWORD</span><span class="op">=</span><span class="st">&quot;&lt;旧環境の管理者のパスワード&gt;&quot;</span></span></code></pre></div>
-<p>また、v0.49
-以下ではデータの権限の形式が違うため、自動では移りません。import
-の最後に注意が出るので、新環境の 管理 → 権限 で手作業で設定します。</p>
+<h2 id="旧新の版が-v0.48.5-でないとき">10.3 旧・新の版が v0.48.5
+でないとき</h2>
+<p>この手順書とスクリプトは、旧・新とも v0.48.5
+で確かめています。違う版のときは、次の点が変わります。</p>
+<ul>
+<li><strong>新環境は旧環境と同じ版にそろえる</strong>のが安全です。新環境だけ新しい版にすると、質問の定義やデータの権限の形式が変わるため、移したあとに動きを
+1 つずつ確かめる必要があります</li>
+<li>v0.49 以降には API キーがあります。<code>env.sh</code> の
+<code>…_MB_USER</code> と <code>…_MB_PASSWORD</code> の代わりに
+<code>OLD_MB_API_KEY</code>・<code>NEW_MB_API_KEY</code>
+を書いても動きます</li>
+<li>v0.50
+以降は、データの権限の形式（<code>view-data</code>・<code>create-queries</code>）と、メトリックの仕組み（質問の一種になった）が変わります。スクリプトは両方の形式を読めますが、この手順書の確認の手順は
+v0.48.5 のものです</li>
+</ul>
 <h1 id="api-サンプル集コピペ用">11. API サンプル集（コピペ用）</h1>
 <p>移行で使う API
 を、そのままコピーして使える形でまとめました。スクリプトの中でも同じ API
 を使っています。</p>
 <h2 id="準備最初に-1-回">11.0 準備（最初に 1 回）</h2>
-<p>対象の環境を変数に入れます。<strong>旧環境を操作するときと新環境を操作するときで、ここだけを入れ替え</strong>ます。</p>
+<p>対象の環境を変数に入れ、ログインしてセッション ID
+を取ります。<strong>旧環境を操作するときと新環境を操作するときで、ここだけを入れ替え</strong>ます。</p>
 <div class="sourceCode" id="cb16"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 旧環境を操作する場合</span></span>
-<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_URL</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OLD_MB_URL</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_API_KEY</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OLD_MB_API_KEY</span><span class="st">&quot;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_URL</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OLD_MB_URL</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_USER</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OLD_MB_USER</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_PASSWORD</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OLD_MB_PASSWORD</span><span class="st">&quot;</span></span>
 <span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 新環境を操作する場合</span></span>
-<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_URL</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$NEW_MB_URL</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_API_KEY</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$NEW_MB_API_KEY</span><span class="st">&quot;</span></span></code></pre></div>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_URL</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$NEW_MB_URL</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_USER</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$NEW_MB_USER</span><span class="st">&quot;</span><span class="kw">;</span> <span class="bu">export</span> <span class="va">MB_PASSWORD</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$NEW_MB_PASSWORD</span><span class="st">&quot;</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a><span class="co"># ログインしてセッション ID を取る（11.3 と同じ）</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_SESSION</span><span class="op">=</span><span class="va">$(</span><span class="ex">jq</span> <span class="at">-n</span> <span class="at">--arg</span> u <span class="st">&quot;</span><span class="va">$MB_USER</span><span class="st">&quot;</span> <span class="at">--arg</span> p <span class="st">&quot;</span><span class="va">$MB_PASSWORD</span><span class="st">&quot;</span> <span class="st">&#39;{username: $u, password: $p}&#39;</span> <span class="dt">\</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> @- <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-r</span> <span class="st">&#39;.id&#39;</span><span class="va">)</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a><span class="bu">echo</span> <span class="st">&quot;</span><span class="va">$MB_SESSION</span><span class="st">&quot;</span></span></code></pre></div>
 <p>以降のサンプルは、すべて <code>$MB_URL</code> と
-<code>$MB_API_KEY</code> を使います。<code>| jq</code>
-は結果を見やすくするためのものなので、jq
-がなければ外してもかまいません。</p>
-<p><strong>API キーの代わりにログインして使う場合</strong>（11.3
-でセッション ID を取ったとき）は、各コマンドの
-<code>-H &quot;x-api-key: $MB_API_KEY&quot;</code> を
-<code>-H &quot;X-Metabase-Session: $MB_SESSION&quot;</code> に置き換えます。</p>
+<code>$MB_SESSION</code> を使います。jq は 4.2
+のとおり必須です（ログインの情報の組み立てと、結果の読み取りに使います）。
+使い終わったら、11.3 のコマンドでログアウトします。</p>
 <h2 id="動いているか確かめる">11.1 動いているか確かめる</h2>
 <div class="sourceCode" id="cb17"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/health&quot;</span></span></code></pre></div>
 <p>結果：<code>{&quot;status&quot;:&quot;ok&quot;}</code></p>
 <h2 id="バージョンを確かめる">11.2 バージョンを確かめる</h2>
-<div class="sourceCode" id="cb18"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session/properties&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.version&#39;</span></span></code></pre></div>
-<p>結果の例：<code>{&quot;date&quot;: &quot;2026-11-27&quot;, &quot;tag&quot;: &quot;v0.65.7.4&quot;, &quot;hash&quot;: &quot;615478e&quot;}</code></p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session/properties&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.version&#39;</span></span></code></pre></div>
+<p>結果の例：<code>{&quot;date&quot;: &quot;2024-02-06&quot;, &quot;tag&quot;: &quot;v0.48.5&quot;, &quot;hash&quot;: &quot;dab12cf&quot;}</code></p>
 <h2 id="ログインしてセッション-id-を取るログアウトする">11.3
 ログインしてセッション ID を取る／ログアウトする</h2>
-<div class="sourceCode" id="cb19"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ログイン（結果の &quot;id&quot; がセッション ID）</span></span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_SESSION</span><span class="op">=</span><span class="va">$(</span><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session&quot;</span> <span class="dt">\</span></span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
-<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;username&quot;: &quot;&lt;メールアドレス&gt;&quot;, &quot;password&quot;: &quot;&lt;パスワード&gt;&quot;}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-r</span> <span class="st">&#39;.id&#39;</span><span class="va">)</span></span>
-<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="bu">echo</span> <span class="st">&quot;</span><span class="va">$MB_SESSION</span><span class="st">&quot;</span></span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="co"># ログアウト（使い終わったら）</span></span>
-<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> DELETE <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session&quot;</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span></span></code></pre></div>
-<h2 id="api-キーを作る">11.4 API キーを作る</h2>
-<p>画面で作れない事情があるときに使います。11.3
-でログインしたセッションが必要です。<code>group_id</code> の
-<code>2</code> は Administrators グループです。</p>
-<div class="sourceCode" id="cb20"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/api-key&quot;</span> <span class="dt">\</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="dt">\</span></span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
-<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;migration&quot;, &quot;group_id&quot;: 2}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{name, unmasked_key}&#39;</span></span></code></pre></div>
-<p><code>unmasked_key</code> がキーです。この時だけ表示されます。</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ログイン（結果の &quot;id&quot; がセッション ID。パスワードに記号が入っていても崩れないよう jq で組み立てる）</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">MB_SESSION</span><span class="op">=</span><span class="va">$(</span><span class="ex">jq</span> <span class="at">-n</span> <span class="at">--arg</span> u <span class="st">&quot;</span><span class="va">$MB_USER</span><span class="st">&quot;</span> <span class="at">--arg</span> p <span class="st">&quot;</span><span class="va">$MB_PASSWORD</span><span class="st">&quot;</span> <span class="st">&#39;{username: $u, password: $p}&#39;</span> <span class="dt">\</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> @- <span class="kw">|</span> <span class="ex">jq</span> <span class="at">-r</span> <span class="st">&#39;.id&#39;</span><span class="va">)</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="bu">echo</span> <span class="st">&quot;</span><span class="va">$MB_SESSION</span><span class="st">&quot;</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="co"># ログアウト（使い終わったら）</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> DELETE <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/session&quot;</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span></span></code></pre></div>
+<p>ログアウトの結果が <code>204</code> なら成功です。ログインの結果が
+<code>null</code> なら、メールアドレスかパスワードが違います。</p>
+<h2 id="作業用の管理者アカウントを作る">11.4
+作業用の管理者アカウントを作る</h2>
+<p>5.3 を API で行う例です。11.0
+で、既にある管理者でログインしておきます。<code>user_group_memberships</code>
+の <code>2</code> は Administrators、<code>1</code> は All Users
+です。</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="co"># アカウントを作る（結果の id を控える）</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user&quot;</span> <span class="dt">\</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;first_name&quot;: &quot;移行&quot;, &quot;last_name&quot;: &quot;作業&quot;, &quot;email&quot;: &quot;migration@example.com&quot;,</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="st">       &quot;user_group_memberships&quot;: [{&quot;id&quot;: 1}, {&quot;id&quot;: 2}]}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, email, is_superuser}&#39;</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a><span class="co"># パスワードを設定する（&lt;ユーザーのID&gt; は上の id）</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a><span class="bu">read</span> <span class="at">-rsp</span> <span class="st">&quot;作業用アカウントのパスワード: &quot;</span> <span class="va">MIG_PASSWORD</span><span class="kw">;</span> <span class="bu">echo</span></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a><span class="ex">jq</span> <span class="at">-n</span> <span class="at">--arg</span> p <span class="st">&quot;</span><span class="va">$MIG_PASSWORD</span><span class="st">&quot;</span> <span class="st">&#39;{password: $p}&#39;</span> <span class="dt">\</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user/&lt;ユーザーのID&gt;/password&quot;</span> <span class="dt">\</span></span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>      <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> @- <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="at">-o</span> /dev/null</span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a><span class="bu">unset</span> <span class="va">MIG_PASSWORD</span></span></code></pre></div>
+<p><code>is_superuser</code> が
+<code>true</code>、パスワードの設定の結果が <code>204</code>
+なら成功です。</p>
 <h2 id="接続している-db-の一覧db-の-id-を調べる">11.5 接続している DB
 の一覧（DB の ID を調べる）</h2>
-<div class="sourceCode" id="cb21"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database&quot;</span> <span class="dt">\</span></span>
+<div class="sourceCode" id="cb21"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database&quot;</span> <span class="dt">\</span></span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.data[] | {id, name, engine}&#39;</span></span></code></pre></div>
 <h2 id="新-db-に接続できるか試す登録はしない">11.6 新 DB
 に接続できるか試す（登録はしない）</h2>
 <div class="sourceCode" id="cb22"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/validate&quot;</span> <span class="dt">\</span></span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="dt">\</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="dt">\</span></span>
 <span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{</span></span>
 <span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;details&quot;: {</span></span>
@@ -1625,7 +1814,7 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 <h2 id="新-db-を登録する">11.7 新 DB を登録する</h2>
 <p>PostgreSQL の例です。</p>
 <div class="sourceCode" id="cb23"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database&quot;</span> <span class="dt">\</span></span>
-<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="dt">\</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="dt">\</span></span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{</span></span>
 <span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;engine&quot;: &quot;postgres&quot;,</span></span>
@@ -1645,93 +1834,95 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 <h2 id="db-のテーブル列を読み込み直す同期">11.8 DB
 のテーブル・列を読み込み直す（同期）</h2>
 <div class="sourceCode" id="cb24"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="co"># テーブルと列の読み込み（スキーマの同期）</span></span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/&lt;DBのID&gt;/sync_schema&quot;</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/&lt;DBのID&gt;/sync_schema&quot;</span></span>
 <span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a><span class="co"># フィルターの候補値の読み込み直し</span></span>
-<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/&lt;DBのID&gt;/rescan_values&quot;</span></span></code></pre></div>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/&lt;DBのID&gt;/rescan_values&quot;</span></span></code></pre></div>
 <p>結果は
 <code>{&quot;status&quot;:&quot;ok&quot;}</code>。実際の読み込みは裏で続くので、1〜2
 分待ってから 11.9 で確かめます。</p>
 <h2 id="db-のテーブルと列の一覧">11.9 DB のテーブルと列の一覧</h2>
-<div class="sourceCode" id="cb25"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="dt">\</span></span>
+<div class="sourceCode" id="cb25"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="dt">\</span></span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>  <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/database/&lt;DBのID&gt;/metadata?include_hidden=true&quot;</span> <span class="dt">\</span></span>
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.tables[] | {id, schema, name, columns: [.fields[].name]}&#39;</span></span></code></pre></div>
 <p>旧・新で実行して、テーブル名・列名が同じかを比べられます。</p>
 <h2 id="移行前の棚卸し件数と一覧">11.10
 移行前の棚卸し（件数と一覧）</h2>
 <div class="sourceCode" id="cb26"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションの一覧（個人用を除く）</span></span>
-<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection&quot;</span> <span class="dt">\</span></span>
 <span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;[.[] | select(.personal_owner_id == null and (.id|type) == &quot;number&quot;)] | map({id, name, location})&#39;</span></span>
 <span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問・モデル・メトリクスの件数（種類ごと）</span></span>
-<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card?f=all&quot;</span> <span class="dt">\</span></span>
-<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;group_by(.type) | map({type: .[0].type, count: length})&#39;</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問とモデルの件数（v0.48 は、モデルを dataset: true で表す）</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card?f=all&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;group_by(.dataset) | map({model: .[0].dataset, count: length})&#39;</span></span>
 <span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードの一覧</span></span>
-<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/?f=all&quot;</span> <span class="dt">\</span></span>
-<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, collection_id})&#39;</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a><span class="co"># セグメントとメトリック（テーブルに付くもの）の一覧</span></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/segment&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, table_id})&#39;</span></span>
+<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/metric&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, table_id})&#39;</span></span>
 <span id="cb26-12"><a href="#cb26-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードの購読の一覧（7.3 で作り直す）</span></span>
-<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a><span class="co"># ※ /api/pulse と /api/alert は、v0.54 以降は新しい /api/notification に置き換わりつつあり、</span></span>
-<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a><span class="co">#   将来の版でなくなる予定です。動かないときは管理画面で一覧を確かめてください</span></span>
-<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/pulse&quot;</span> <span class="dt">\</span></span>
-<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, dashboard_id})&#39;</span></span>
-<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-19"><a href="#cb26-19" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問のアラートの件数（7.3 で作り直す）</span></span>
-<span id="cb26-20"><a href="#cb26-20" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/alert&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;length&#39;</span></span></code></pre></div>
+<span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードの一覧</span></span>
+<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/?f=all&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, collection_id})&#39;</span></span>
+<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードの購読の一覧（7.3 で作り直す）</span></span>
+<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/pulse&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-19"><a href="#cb26-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, dashboard_id})&#39;</span></span>
+<span id="cb26-20"><a href="#cb26-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-21"><a href="#cb26-21" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問のアラートの件数（7.3 で作り直す）</span></span>
+<span id="cb26-22"><a href="#cb26-22" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/alert&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;length&#39;</span></span></code></pre></div>
 <h2 id="コレクション質問ダッシュボードの中身を見る">11.11
 コレクション・質問・ダッシュボードの中身を見る</h2>
 <div class="sourceCode" id="cb27"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションの中身</span></span>
-<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/&lt;コレクションのID&gt;/items&quot;</span> <span class="dt">\</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/&lt;コレクションのID&gt;/items&quot;</span> <span class="dt">\</span></span>
 <span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.data[] | {model, id, name}&#39;</span></span>
 <span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問の定義（dataset_query がクエリの中身）</span></span>
-<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card/&lt;質問のID&gt;&quot;</span> <span class="dt">\</span></span>
-<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name, type, display, collection_id, dataset_query}&#39;</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card/&lt;質問のID&gt;&quot;</span> <span class="dt">\</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name, dataset, display, collection_id, dataset_query}&#39;</span></span>
 <span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードのカード・タブ・フィルター</span></span>
-<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/&lt;ダッシュボードのID&gt;&quot;</span> <span class="dt">\</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/&lt;ダッシュボードのID&gt;&quot;</span> <span class="dt">\</span></span>
 <span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{name, parameters, tabs: [.tabs[].name], cards: [.dashcards[] | {card_id, row, col}]}&#39;</span></span>
 <span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a><span class="co"># 名前で探す（日本語は --data-urlencode で渡す）</span></span>
-<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-G</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/search&quot;</span> <span class="at">--data-urlencode</span> <span class="st">&quot;q=営業&quot;</span> <span class="dt">\</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-G</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/search&quot;</span> <span class="at">--data-urlencode</span> <span class="st">&quot;q=営業&quot;</span> <span class="dt">\</span></span>
 <span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.data[] | {model, id, name}&#39;</span></span></code></pre></div>
 <h2 id="ユーザーグループ">11.12 ユーザー・グループ</h2>
 <div class="sourceCode" id="cb28"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="co"># グループの一覧</span></span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/permissions/group&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name})&#39;</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/permissions/group&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name})&#39;</span></span>
 <span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="co"># グループを作る</span></span>
 <span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/permissions/group&quot;</span> <span class="dt">\</span></span>
-<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;営業チーム&quot;}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
 <span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a><span class="co"># ユーザーの一覧</span></span>
-<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.data[] | {id, email, group_ids}&#39;</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.data[] | {id, email, group_ids}&#39;</span></span>
 <span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a><span class="co"># ユーザーを作る（user_group_memberships の 1 は All Users）</span></span>
 <span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user&quot;</span> <span class="dt">\</span></span>
-<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;first_name&quot;: &quot;花子&quot;, &quot;last_name&quot;: &quot;架空&quot;, &quot;email&quot;: &quot;hanako@example.com&quot;,</span></span>
 <span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a><span class="st">       &quot;user_group_memberships&quot;: [{&quot;id&quot;: 1}, {&quot;id&quot;: &lt;グループのID&gt;}]}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, email}&#39;</span></span>
 <span id="cb28-17"><a href="#cb28-17" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-18"><a href="#cb28-18" aria-hidden="true" tabindex="-1"></a><span class="co"># ユーザーに仮のパスワードを設定する（7.1）</span></span>
 <span id="cb28-19"><a href="#cb28-19" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/user/&lt;ユーザーのID&gt;/password&quot;</span> <span class="dt">\</span></span>
-<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
-<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;password&quot;: &quot;&lt;仮のパスワード&gt;&quot;}&#39;</span> <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span></span></code></pre></div>
+<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;password&quot;: &quot;&lt;仮のパスワード&gt;&quot;}&#39;</span> <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="at">-o</span> /dev/null</span></code></pre></div>
 <p>パスワード設定の結果が <code>204</code> なら成功です。</p>
 <h2 id="設定を見る変える">11.13 設定を見る・変える</h2>
 <div class="sourceCode" id="cb29"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 主な設定の値を見る</span></span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/setting&quot;</span> <span class="dt">\</span></span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/setting&quot;</span> <span class="dt">\</span></span>
 <span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map(select(.key | IN(&quot;site-name&quot;,&quot;site-url&quot;,&quot;site-locale&quot;,&quot;report-timezone&quot;,&quot;start-of-week&quot;))) | map({key, value})&#39;</span></span>
 <span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 1 つ変える（例：サイトの URL を新環境の URL にする）</span></span>
 <span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/setting/site-url&quot;</span> <span class="dt">\</span></span>
-<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;value&quot;: &quot;&lt;新環境のURL&gt;&quot;}&#39;</span> <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span></span>
 <span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a><span class="co"># まとめて変える</span></span>
 <span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/setting&quot;</span> <span class="dt">\</span></span>
-<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb29-13"><a href="#cb29-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;report-timezone&quot;: &quot;Asia/Tokyo&quot;, &quot;start-of-week&quot;: &quot;monday&quot;}&#39;</span> <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span></span></code></pre></div>
 <p>結果が <code>204</code> なら成功です。</p>
 <h2 id="コレクション質問ダッシュボードを作る">11.14
@@ -1740,44 +1931,43 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 件ずつ手で行う例です。少しだけ直したいときに使います。</p>
 <div class="sourceCode" id="cb30"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションを作る（parent_id を省くと一番上に作る）</span></span>
 <span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;営業部&quot;, &quot;description&quot;: &quot;営業部の分析&quot;, &quot;parent_id&quot;: null}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
 <span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a><span class="co"># SQL の質問を作る（database は新 DB の ID）</span></span>
 <span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{</span></span>
 <span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;name&quot;: &quot;注文の件数（SQL）&quot;,</span></span>
-<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;type&quot;: &quot;question&quot;,</span></span>
-<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;display&quot;: &quot;scalar&quot;,</span></span>
-<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;collection_id&quot;: &lt;コレクションのID&gt;,</span></span>
-<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;visualization_settings&quot;: {},</span></span>
-<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;dataset_query&quot;: {</span></span>
-<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;type&quot;: &quot;native&quot;,</span></span>
-<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;database&quot;: &lt;新DBのID&gt;,</span></span>
-<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;native&quot;: {&quot;query&quot;: &quot;SELECT count(*) FROM orders&quot;}</span></span>
-<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a><span class="st">    }</span></span>
-<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a><span class="st">  }&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
-<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問を実行する（結果の行数を見る）</span></span>
-<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card/&lt;質問のID&gt;/query&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-24"><a href="#cb30-24" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> <span class="st">&#39;{}&#39;</span> <span class="dt">\</span></span>
-<span id="cb30-25"><a href="#cb30-25" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{status, row_count, rows: .data.rows[:5]}&#39;</span></span>
-<span id="cb30-26"><a href="#cb30-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb30-27"><a href="#cb30-27" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードを作る</span></span>
-<span id="cb30-28"><a href="#cb30-28" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-29"><a href="#cb30-29" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-30"><a href="#cb30-30" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;営業ダッシュボード&quot;, &quot;collection_id&quot;: &lt;コレクションのID&gt;}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
-<span id="cb30-31"><a href="#cb30-31" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb30-32"><a href="#cb30-32" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードに質問を置く（id は新しく置くカードなので負の数にする）</span></span>
-<span id="cb30-33"><a href="#cb30-33" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/&lt;ダッシュボードのID&gt;&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-34"><a href="#cb30-34" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
-<span id="cb30-35"><a href="#cb30-35" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{</span></span>
-<span id="cb30-36"><a href="#cb30-36" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;dashcards&quot;: [</span></span>
-<span id="cb30-37"><a href="#cb30-37" aria-hidden="true" tabindex="-1"></a><span class="st">      {&quot;id&quot;: -1, &quot;card_id&quot;: &lt;質問のID&gt;, &quot;row&quot;: 0, &quot;col&quot;: 0, &quot;size_x&quot;: 12, &quot;size_y&quot;: 6,</span></span>
-<span id="cb30-38"><a href="#cb30-38" aria-hidden="true" tabindex="-1"></a><span class="st">       &quot;parameter_mappings&quot;: [], &quot;visualization_settings&quot;: {}}</span></span>
-<span id="cb30-39"><a href="#cb30-39" aria-hidden="true" tabindex="-1"></a><span class="st">    ]</span></span>
-<span id="cb30-40"><a href="#cb30-40" aria-hidden="true" tabindex="-1"></a><span class="st">  }&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{name, cards: [.dashcards[] | {id, card_id}]}&#39;</span></span></code></pre></div>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;display&quot;: &quot;scalar&quot;,</span></span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;collection_id&quot;: &lt;コレクションのID&gt;,</span></span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;visualization_settings&quot;: {},</span></span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;dataset_query&quot;: {</span></span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;type&quot;: &quot;native&quot;,</span></span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;database&quot;: &lt;新DBのID&gt;,</span></span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a><span class="st">      &quot;native&quot;: {&quot;query&quot;: &quot;SELECT count(*) FROM orders&quot;}</span></span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a><span class="st">    }</span></span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a><span class="st">  }&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
+<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a><span class="co"># 質問を実行する（結果の行数を見る）</span></span>
+<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/card/&lt;質問のID&gt;/query&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="at">-d</span> <span class="st">&#39;{}&#39;</span> <span class="dt">\</span></span>
+<span id="cb30-24"><a href="#cb30-24" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{status, row_count, rows: .data.rows[:5]}&#39;</span></span>
+<span id="cb30-25"><a href="#cb30-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-26"><a href="#cb30-26" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードを作る</span></span>
+<span id="cb30-27"><a href="#cb30-27" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-28"><a href="#cb30-28" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-29"><a href="#cb30-29" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;営業ダッシュボード&quot;, &quot;collection_id&quot;: &lt;コレクションのID&gt;}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span>
+<span id="cb30-30"><a href="#cb30-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-31"><a href="#cb30-31" aria-hidden="true" tabindex="-1"></a><span class="co"># ダッシュボードに質問を置く（id は新しく置くカードなので負の数にする）</span></span>
+<span id="cb30-32"><a href="#cb30-32" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/dashboard/&lt;ダッシュボードのID&gt;&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-33"><a href="#cb30-33" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb30-34"><a href="#cb30-34" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{</span></span>
+<span id="cb30-35"><a href="#cb30-35" aria-hidden="true" tabindex="-1"></a><span class="st">    &quot;dashcards&quot;: [</span></span>
+<span id="cb30-36"><a href="#cb30-36" aria-hidden="true" tabindex="-1"></a><span class="st">      {&quot;id&quot;: -1, &quot;card_id&quot;: &lt;質問のID&gt;, &quot;row&quot;: 0, &quot;col&quot;: 0, &quot;size_x&quot;: 12, &quot;size_y&quot;: 6,</span></span>
+<span id="cb30-37"><a href="#cb30-37" aria-hidden="true" tabindex="-1"></a><span class="st">       &quot;parameter_mappings&quot;: [], &quot;visualization_settings&quot;: {}}</span></span>
+<span id="cb30-38"><a href="#cb30-38" aria-hidden="true" tabindex="-1"></a><span class="st">    ]</span></span>
+<span id="cb30-39"><a href="#cb30-39" aria-hidden="true" tabindex="-1"></a><span class="st">  }&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{name, cards: [.dashcards[] | {id, card_id}]}&#39;</span></span></code></pre></div>
 <blockquote>
 <p><strong>注意</strong>：ダッシュボードの <code>PUT</code> は、送った
 <code>dashcards</code>
@@ -1786,23 +1976,23 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 </blockquote>
 <h2 id="権限を見る変える">11.15 権限を見る・変える</h2>
 <div class="sourceCode" id="cb31"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションの権限（write=編集、read=閲覧、none=なし）</span></span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.&#39;</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.&#39;</span></span>
 <span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="co"># データの権限</span></span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/permissions/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.groups&#39;</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="co"># データの権限（v0.48 の形式：data の schemas が all／none、またはスキーマ・テーブルごとの指定。native は SQL を書けるか）</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/permissions/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.groups&#39;</span></span>
 <span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a><span class="co"># コレクションの権限を変える（revision は直前に取得した値を入れる）</span></span>
-<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a><span class="va">REV</span><span class="op">=</span><span class="va">$(</span><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.revision&#39;</span><span class="va">)</span></span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a><span class="va">REV</span><span class="op">=</span><span class="va">$(</span><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/graph&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.revision&#39;</span><span class="va">)</span></span>
 <span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> PUT <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/collection/graph&quot;</span> <span class="dt">\</span></span>
-<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&quot;{</span><span class="dt">\&quot;</span><span class="st">revision</span><span class="dt">\&quot;</span><span class="st">: </span><span class="va">$REV</span><span class="st">, </span><span class="dt">\&quot;</span><span class="st">groups</span><span class="dt">\&quot;</span><span class="st">: {</span><span class="dt">\&quot;</span><span class="st">&lt;グループのID&gt;</span><span class="dt">\&quot;</span><span class="st">: {</span><span class="dt">\&quot;</span><span class="st">&lt;コレクションのID&gt;</span><span class="dt">\&quot;</span><span class="st">: </span><span class="dt">\&quot;</span><span class="st">write</span><span class="dt">\&quot;</span><span class="st">}}}&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;.groups&#39;</span></span></code></pre></div>
 <h2 id="sql-スニペット">11.16 SQL スニペット</h2>
 <div class="sourceCode" id="cb32"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 一覧</span></span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/native-query-snippet&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, content})&#39;</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/native-query-snippet&quot;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;map({id, name, content})&#39;</span></span>
 <span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 作る</span></span>
 <span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST <span class="st">&quot;</span><span class="va">$MB_URL</span><span class="st">/api/native-query-snippet&quot;</span> <span class="dt">\</span></span>
-<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;x-api-key: </span><span class="va">$MB_API_KEY</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-H</span> <span class="st">&quot;X-Metabase-Session: </span><span class="va">$MB_SESSION</span><span class="st">&quot;</span> <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
 <span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;name&quot;: &quot;有効な注文&quot;, &quot;content&quot;: &quot;quantity &gt; 0&quot;}&#39;</span> <span class="kw">|</span> <span class="ex">jq</span> <span class="st">&#39;{id, name}&#39;</span></span></code></pre></div>
 <h2 id="移行スクリプトのコマンドまとめ">11.17
 移行スクリプトのコマンド（まとめ）</h2>
@@ -1810,7 +2000,8 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ~/metabase-migration</span>
 <span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py export <span class="at">--run-queries</span>          <span class="co"># 旧 → JSON</span></span>
 <span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py import <span class="at">--db-map</span> <span class="op">&lt;</span>旧DBのID<span class="op">&gt;</span>:<span class="op">&lt;</span>新DBのID<span class="op">&gt;</span>   # JSON → 新</span>
-<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py verify                        <span class="co"># 新環境で確認</span></span></code></pre></div>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py verify                        <span class="co"># 新環境で確認</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> mb_migrate.py inventory                     <span class="co"># 棚卸しの一覧（CSV）を作る（5.1）</span></span></code></pre></div>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -1845,8 +2036,14 @@ DB を空にして Metabase を立ち上げ直す）のがいちばん確実で�
 </tr>
 <tr class="even">
 <td><code>import --in &lt;フォルダ&gt;</code> /
-<code>verify --in &lt;フォルダ&gt;</code></td>
+<code>verify --in &lt;フォルダ&gt;</code> /
+<code>inventory --in &lt;フォルダ&gt;</code></td>
 <td>export の書き出し先を指定する</td>
+</tr>
+<tr class="odd">
+<td><code>inventory --out &lt;フォルダ&gt;</code></td>
+<td>棚卸しの一覧の保存先を変える（既定は
+<code>export/inventory</code>）</td>
 </tr>
 </tbody>
 </table>
@@ -1888,9 +2085,9 @@ Enterprise）より機能が少ない</td>
 に HTTP で命令を送る形式）を使う</td>
 </tr>
 <tr class="even">
-<td>API キー</td>
-<td>API を使うときに、誰が操作しているかを示す合鍵。<code>mb_</code>
-で始まる</td>
+<td>セッション ID</td>
+<td>管理者のメールアドレスとパスワードでログインすると発行される通行証。API
+を呼ぶときに <code>X-Metabase-Session</code> ヘッダーで送る</td>
 </tr>
 <tr class="odd">
 <td>コレクション</td>
@@ -1905,29 +2102,35 @@ Enterprise）より機能が少ない</td>
 <td>質問の一種で、ほかの質問の元データとして使うために整えたもの</td>
 </tr>
 <tr class="even">
-<td>メトリクス</td>
-<td>「売上合計」のように、決まった集計を名前を付けて保存したもの</td>
+<td>メトリック</td>
+<td>「売上合計」のように、テーブルに決まった集計を名前を付けて保存したもの（管理
+→ テーブル・メタデータ の「メトリクス」で作る）</td>
 </tr>
 <tr class="odd">
+<td>セグメント</td>
+<td>「大口の注文」のように、テーブルに決まった絞り込みを名前を付けて保存したもの</td>
+</tr>
+<tr class="even">
 <td>ダッシュボード</td>
 <td>質問を並べて 1 画面で見られるようにしたもの</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>スニペット</td>
 <td>SQL の中で使い回す部品</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>ID</td>
 <td>Metabase
 が中身に付ける番号。旧と新で番号が変わるので、スクリプトが付け替える</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>同期</td>
 <td>Metabase が DB のテーブルと列の一覧を読み込むこと</td>
 </tr>
-<tr class="odd">
-<td>export ／ import ／ verify</td>
-<td>この手順書のスクリプトの 3 つの段階（読み出し／登録／確認）</td>
+<tr class="even">
+<td>export ／ import ／ verify ／ inventory</td>
+<td>この手順書のスクリプトの 4
+つのコマンド（読み出し／登録／確認／棚卸しの一覧）</td>
 </tr>
 </tbody>
 </table>
@@ -1942,33 +2145,34 @@ Enterprise）より機能が少ない</td>
 <span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a><span class="ex">docker</span> run <span class="at">-d</span> <span class="at">--name</span> metabase-appdb <span class="at">--network</span> metabase-net <span class="dt">\</span></span>
 <span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-e</span> POSTGRES_USER=metabase <span class="at">-e</span> POSTGRES_PASSWORD=<span class="op">&lt;</span>アプリDBのパスワード<span class="op">&gt;</span> -e POSTGRES_DB=metabaseappdb <span class="dt">\</span></span>
 <span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-v</span> metabase-appdb-data:/var/lib/postgresql/data <span class="dt">\</span></span>
-<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>  postgres:16</span>
+<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>  postgres:15</span>
 <span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a><span class="ex">docker</span> run <span class="at">-d</span> <span class="at">--name</span> metabase <span class="at">--network</span> metabase-net <span class="at">-p</span> 3000:3000 <span class="dt">\</span></span>
 <span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-e</span> MB_DB_TYPE=postgres <span class="at">-e</span> MB_DB_HOST=metabase-appdb <span class="at">-e</span> MB_DB_PORT=5432 <span class="dt">\</span></span>
 <span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">-e</span> MB_DB_DBNAME=metabaseappdb <span class="at">-e</span> MB_DB_USER=metabase <span class="at">-e</span> MB_DB_PASS=<span class="op">&lt;</span>アプリDBのパスワード<span class="op">&gt;</span> <span class="dt">\</span></span>
-<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>  metabase/metabase:v0.65.7.4</span></code></pre></div>
+<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>  metabase/metabase:v0.48.5</span></code></pre></div>
 <ul>
 <li><code>metabase/metabase</code> が <strong>OSS
 版</strong>のイメージです（有償版は
 <code>metabase/metabase-enterprise</code>）</li>
 <li>起動後 1〜2 分して <code>http://&lt;サーバー&gt;:3000</code>
 を開くと、最初の管理者アカウントを作る画面が出ます</li>
-<li>旧環境と同じバージョンにそろえたい場合は、<code>v0.65.7.4</code>
-の部分を旧環境のバージョンに変えます</li>
+<li>旧環境と同じ <strong>v0.48.5</strong>
+にそろえます（P-4）。アプリケーション DB の PostgreSQL も、旧・新 DB
+と同じ 15 にしています</li>
 </ul>
 <h1 id="付録-c-作業記録シート">付録 C 作業記録シート</h1>
 <p>コピーして使ってください。</p>
 <pre><code>■ 作業日時       ：　　　　年　　月　　日　　：　　〜　　：
 ■ 作業者         ：
-■ 旧環境 URL / 版：　　　　　　　　　　　　　 / v
-■ 新環境 URL / 版：　　　　　　　　　　　　　 / v
+■ 旧環境 URL / 版：　　　　　　　　　　　　　 / v0.48.5
+■ 新環境 URL / 版：　　　　　　　　　　　　　 / v0.48.5
 ■ DB の対応       ：旧 DB ID（　　）→ 新 DB ID（　　）
 
 [ ] 3章  前提条件 P-1〜P-11 を確認した
-[ ] 5.1  棚卸し（コレクション　件 / 質問　件 / ダッシュボード　件 / 購読　件）
+[ ] 5.1  棚卸し（inventory の一覧を保存した / コレクション　件 / 質問　件 / ダッシュボード　件 / セグメント　件 / メトリック　件 / 購読　件）
 [ ] 5.2  旧環境の凍結を案内した
-[ ] 5.3  API キーを作った（旧・新）
+[ ] 5.3  作業用の管理者アカウントを用意した（旧・新）
 [ ] 5.5  新 DB を登録し、同期を確認した
 [ ] 6.4  export 完了
 [ ] 6.5  import 完了（注意　件 → 対応済み）
@@ -1976,7 +2180,7 @@ Enterprise）より機能が少ない</td>
 [ ] 7章  手作業の項目（パスワード / メール / Slack / 購読 / アラート / サイトの URL / その他）
 [ ] 8.1  C-1〜C-13 を確認した
 [ ] 8.2  利用者の確認（部署：　　　　　　　　）
-[ ] 9章  案内・API キー削除・作業ファイル削除
+[ ] 9章  案内・作業用アカウントの無効化・作業ファイル削除
 ■ 気づいたこと・残った課題：</code></pre>
 </main>
 </div>

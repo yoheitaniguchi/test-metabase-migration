@@ -134,7 +134,8 @@ export function Execute({
   const [notice, setNotice] = useState('');
   const stop = useRef<AbortController | null>(null);
 
-  const total = plan.cards.length + plan.dashboards.length + plan.meta.length + plan.permissions.length;
+  const total =
+    plan.cards.length + plan.dashboards.length + plan.meta.length + plan.permissions.length + (plan.legacy?.length ?? 0);
   const save = () => {
     const b = makeBackup(plan, mb.url, oldDb, newDb, new Date());
     downloadJson(`before-switch-${oldDb.id}-to-${newDb.id}-${stamp()}.json`, b);
@@ -210,6 +211,7 @@ export function Execute({
           ['ダッシュボード', plan.dashboards.length],
           ['メタデータ', plan.meta.length],
           ['権限のグループ', plan.permissions.length],
+          ...((plan.legacy?.length ?? 0) > 0 ? ([['セグメント・メトリック', plan.legacy?.length ?? 0]] as [string, number][]) : []),
         ]}
       />
       <ol className="steps-list">

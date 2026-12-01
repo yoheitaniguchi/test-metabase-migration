@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Metabase } from '../api/metabase';
+import { PROXY_PATH, PROXY_TARGET } from '../proxy';
 import { Notice } from '../ui';
 
 export interface Connection {
@@ -10,21 +11,49 @@ export interface Connection {
   version: string;
 }
 
-export const TESTED_VERSION = 'v0.65';
+// 確かめた版。v0.48.5（ログインでつなぐ）と v0.65.7.4（API キーでつなぐ）
+export const TESTED_VERSIONS = ['v0.48.5', 'v0.65'];
 
-export function Connect({ conn, onConnected }: { conn: Connection | null; onConnected: (c: Connection) => void }) {
-  const [url, setUrl] = useState(conn?.mb.url ?? 'http://localhost:3000');
+type Method = 'password' | 'api-key';
+
+export function Connect({
+  conn,
+  onConnected,
+  onDisconnect,
+}: {
+  conn: Connection | null;
+  onConnected: (c: Connection) => void;
+  onDisconnect: () => void;
+}) {
+  const [url, setUrl] = useState(PROXY_TARGET || conn?.mb.url || 'http://localhost:3000');
+  const [method, setMethod] = useState<Method>('password');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  // 中継を使うときは、呼び出し先を画面と同じ場所にする（URL は中継の先に決まる）
+  const target = (PROXY_TARGET || url).trim();
+  const base = PROXY_TARGET ? PROXY_PATH : null;
+  const ready = !!target && (method === 'password' ? !!email && !!password : !!key);
 
   const connect = async () => {
     setBusy(true);
     setError('');
     try {
-      const mb = new Metabase(url.trim(), key.trim());
-      const [user, version] = await Promise.all([mb.currentUser(), mb.version()]);
-      onConnected({ mb, user, version });
+      const mb =
+        method === 'password'
+          ? await Metabase.login(target, base, email.trim(), password)
+          : new Metabase(target, { kind: 'api-key', key: key.trim() }, base);
+      setPassword('');
+      try {
+        const [user, version] = await Promise.all([mb.currentUser(), mb.version()]);
+        onConnected({ mb, user, version });
+      } catch (e) {
+        await mb.logout();
+        throw e;
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -32,23 +61,80 @@ export function Connect({ conn, onConnected }: { conn: Connection | null; onConn
     }
   };
 
+  const disconnect = async () => {
+    if (conn) await conn.mb.logout();
+    onDisconnect();
+  };
+
+  const tested = conn ? TESTED_VERSIONS.some((v) => conn.version.startsWith(v)) : true;
+
   return (
     <section>
       <h2>Metabase につなぐ</h2>
-      <p className="lead">管理者の API キーで、Metabase につなぎます。API キーはこの画面の中だけで使い、どこにも保存しません。</p>
+      <p className="lead">
+        管理者のアカウントで Metabase につなぎます。パスワードと API キーはこの画面の中だけで使い、どこにも保存しません。
+      </p>
+      {PROXY_TARGET ? (
+        <Notice tone="info">
+          開発サーバーの中継を通して {PROXY_TARGET} につなぎます（起動したときの METABASE_URL）。別の Metabase につなぐときは、METABASE_URL を変えて起動し直してください。
+        </Notice>
+      ) : (
+        <Notice tone="info">
+          v0.48 などの Metabase は、この画面（localhost）からの呼び出しを許していません。つながらないときは、METABASE_URL を付けて開発サーバーを起動し直してください（README）。
+        </Notice>
+      )}
       <div className="form">
         <label>
           Metabase の URL
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://metabase.example.com" />
+          <input
+            value={target}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://metabase.example.com"
+            disabled={!!PROXY_TARGET || !!conn}
+          />
         </label>
-        <label>
-          API キー
-          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" placeholder="mb_..." />
-        </label>
+        <fieldset className="radio-row" disabled={!!conn}>
+          <legend>つなぎ方</legend>
+          <label>
+            <input type="radio" checked={method === 'password'} onChange={() => setMethod('password')} />
+            メールアドレスとパスワード（v0.48 など、API キーのない版）
+          </label>
+          <label>
+            <input type="radio" checked={method === 'api-key'} onChange={() => setMethod('api-key')} />
+            API キー（v0.49 以降）
+          </label>
+        </fieldset>
+        {method === 'password' ? (
+          <>
+            <label>
+              管理者のメールアドレス
+              <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" disabled={!!conn} />
+            </label>
+            <label>
+              パスワード
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                disabled={!!conn}
+              />
+            </label>
+          </>
+        ) : (
+          <label>
+            API キー
+            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" placeholder="mb_..." disabled={!!conn} />
+          </label>
+        )}
         <div>
-          <button className="primary" onClick={connect} disabled={busy || !url || !key}>
-            {busy ? 'つないでいます…' : 'つなぐ'}
-          </button>
+          {conn ? (
+            <button onClick={disconnect}>{conn.mb.auth.kind === 'session' ? 'ログアウトする' : '切断する'}</button>
+          ) : (
+            <button className="primary" onClick={connect} disabled={busy || !ready}>
+              {busy ? 'つないでいます…' : 'つなぐ'}
+            </button>
+          )}
         </div>
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
@@ -72,10 +158,10 @@ export function Connect({ conn, onConnected }: { conn: Connection | null; onConn
               </tr>
             </tbody>
           </table>
-          {!conn.user.is_superuser && <Notice tone="bad">管理者ではありません。管理者グループの API キーを使ってください。</Notice>}
-          {conn.user.is_superuser && !conn.version.startsWith(TESTED_VERSION) && (
+          {!conn.user.is_superuser && <Notice tone="bad">管理者ではありません。管理者グループのアカウント（または API キー）でつないでください。</Notice>}
+          {conn.user.is_superuser && !tested && (
             <Notice tone="warn">
-              この画面は {TESTED_VERSION} 系で確かめています。版が違うので、ステップ 4 の中身をよく確かめてから実行してください。
+              この画面は {TESTED_VERSIONS.join('・')} で確かめています。版が違うので、ステップ 4 の中身をよく確かめてから実行してください。
             </Notice>
           )}
         </>

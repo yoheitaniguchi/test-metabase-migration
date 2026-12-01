@@ -311,14 +311,21 @@ def cmd_export(args):
     log(f"書き出しが終わりました → {out}")
 
 
-# データソースの接続設定のうち、書き出さない項目（パスワード・鍵・トークンなど）
-SECRET_KEY_PATTERN = re.compile(r"pass|secret|token|key|cert|private|credential", re.I)
+# データソースの接続設定のうち、書き出さない項目（パスワード・鍵・トークン・サービスアカウントの JSON など）
+SECRET_KEY_PATTERN = re.compile(r"pass|pwd|secret|token|key|cert|private|credential|auth|json|service-account", re.I)
+# 文字列の中の秘密の値：password=…（sslpassword= なども）、URI の user:password@
+INLINE_SECRET = re.compile(r"(?i)([\w.-]*(?:password|passwd|pwd|secret|token)[\w.-]*\s*=\s*)[^;&\s]*")
+URI_SECRET = re.compile(r"(://[^:/@\s]*:)[^@/\s]*(@)")
 
 
 def redact_inline(v):
-    """接続文字列の中のパスワード（password=… など）を伏せる"""
+    """接続設定の値の中の秘密の値を伏せる。dict や配列の中も見る"""
     if isinstance(v, str):
-        return re.sub(r"(?i)\b(password|passwd|pwd)=[^;&\s]*", r"\1=***", v)
+        return URI_SECRET.sub(r"\1***\2", INLINE_SECRET.sub(r"\1***", v))
+    if isinstance(v, dict):
+        return {k: ("***" if SECRET_KEY_PATTERN.search(str(k)) else redact_inline(x)) for k, x in v.items()}
+    if isinstance(v, list):
+        return [redact_inline(x) for x in v]
     return v
 
 
@@ -330,6 +337,7 @@ def database_summary(d):
             "refingerprint", "dbms_version", "is_sample", "created_at", "updated_at"]
     out = {k: d.get(k) for k in keys if k in d}
     out["details"] = details
+    out["redacted_keys"] = sorted(k for k in (d.get("details") or {}) if SECRET_KEY_PATTERN.search(k))
     return out
 
 
@@ -610,18 +618,38 @@ def apply_metadata(mb, ids, old_md, new_md):
     log(f"  テーブルのメタデータを {n_t} 件、フィールドのメタデータを {n_f} 件 更新しました")
 
 
+# 最初からあるグループ（管理者・全員）の ID。新しい版は magic_group_type で示し、
+# v0.48 などは magic_group_type を返さないので、決まった ID（管理者 2、全員 1）と名前で見分ける
+FIXED_GROUPS = {2: ("admin", "Administrators"), 1: ("all-internal-users", "All Users")}
+
+
+def group_kind(g, groups):
+    """グループが最初からあるもの（admin / all-internal-users）なら、その種類を返す"""
+    if any(x.get("magic_group_type") for x in groups):
+        return g.get("magic_group_type")
+    fixed = FIXED_GROUPS.get(g.get("id"))
+    if fixed and g.get("name") == fixed[1]:
+        return fixed[0]
+    return None
+
+
+def admin_group_ids(groups):
+    return {g["id"] for g in groups if group_kind(g, groups) == "admin"}
+
+
 def import_groups_users(src, mb, ids):
     old_groups = load(os.path.join(src, "groups.json"), [])
     new_groups = mb.get("/api/permissions/group")
-    by_magic = {g.get("magic_group_type"): g["id"] for g in new_groups if g.get("magic_group_type")}
+    by_magic = {group_kind(g, new_groups): g["id"] for g in new_groups if group_kind(g, new_groups)}
     by_name = {g["name"]: g["id"] for g in new_groups}
     created = 0
     for g in old_groups:
         if ids.has("group", g["id"]):
             continue
-        if g.get("magic_group_type"):
-            if g["magic_group_type"] in by_magic:
-                ids.set("group", g["id"], by_magic[g["magic_group_type"]])
+        kind = group_kind(g, old_groups)
+        if kind:
+            if kind in by_magic:
+                ids.set("group", g["id"], by_magic[kind])
             continue
         if g["name"] in by_name:
             ids.set("group", g["id"], by_name[g["name"]])
@@ -729,9 +757,6 @@ def import_segments_metrics(src, mb, ids):
                 continue
             body = {"name": x["name"], "description": x.get("description"),
                     "table_id": table["table_id"], "definition": definition}
-            for k in ("caveats", "points_of_interest", "how_is_this_calculated", "show_in_getting_started"):
-                if x.get(k) is not None:
-                    body[k] = x[k]
             try:
                 nx = mb.post(f"/api/{kind}", body)
             except RuntimeError as e:
@@ -740,7 +765,18 @@ def import_segments_metrics(src, mb, ids):
                 continue
             ids.set(kind, x["id"], nx["id"])
             created += 1
+            # 作るとき（POST）には、注意書きなどの付加項目は保存されない（v0.48.5 で確認）。作ったあとに PUT で付ける
+            extra = {k: x[k] for k in LEGACY_EXTRA_KEYS if x.get(k) not in (None, False)}
+            if extra:
+                try:
+                    mb.put(f"/api/{kind}/{nx['id']}", dict(extra, revision_message="移行で付加項目を設定"))
+                except RuntimeError as e:
+                    ids.warnings.append(f"{where}: 注意書きなどの付加項目を設定できませんでした: {str(e)[:200]}")
         log(f"  {label}: {created} 件を作成しました")
+
+
+# セグメント・メトリックの付加項目（作ったあとに PUT で付ける）
+LEGACY_EXTRA_KEYS = ["caveats", "points_of_interest", "how_is_this_calculated", "show_in_getting_started"]
 
 
 def col_id(ids, old, where):
@@ -935,7 +971,7 @@ def import_permissions(src, mb, ids):
         cur = mb.get("/api/collection/graph")
         groups = {}
         moved = list(ids.m["collection"].items())
-        new_admin = {g["id"] for g in mb.get("/api/permissions/group") if g.get("magic_group_type") == "admin"}
+        new_admin = admin_group_ids(mb.get("/api/permissions/group"))
         for gid, new_gid in ids.m["group"].items():
             if new_gid in new_admin or str(gid) not in old["groups"]:
                 continue  # 管理者グループは常に全権限。旧の権限表にないグループは触らない
@@ -953,6 +989,16 @@ def import_permissions(src, mb, ids):
     old = load(os.path.join(src, "permissions_graph.json"))
     if old:
         cur = mb.get("/api/permissions/graph")
+        # 形式（v0.49 以前は data、v0.50 以降は view-data・create-queries）は、新環境の権限表全体で決める。
+        # DB ごとの値で決めると、権限のない DB（{}）を古い形式と取り違える
+        new_format = graph_is_new_format(cur)
+        old_new_format = graph_is_new_format(old)
+        if new_format != old_new_format:
+            msg = ("データの権限: 旧環境と新環境で権限の形式が違う（版が違う）ので、データの権限は移していません。"
+                   "管理 → 権限 で設定してください")
+            ids.warnings.append(msg)
+            log(f"  {msg}")
+            return
         # テーブル単位の権限では、書いていないテーブルが「なし」にならないので、新DBの全テーブルを並べる
         new_tables = {}
         for new_db in ids.m["database"].values():
@@ -968,7 +1014,7 @@ def import_permissions(src, mb, ids):
                 dbid = int(dbid)
                 if not ids.has("database", dbid):
                     continue
-                if "data" in perms or "view-data" not in perms and "create-queries" not in perms:
+                if not new_format:
                     # v0.49 以前の形式：data（native と schemas）、download、data-model、details
                     new_dbs[str(ids.m["database"][dbid])] = old_format_perms(perms, ids, ids.m["database"][dbid],
                                                                               new_tables)
@@ -1002,8 +1048,7 @@ def import_permissions(src, mb, ids):
             if new_dbs:
                 groups[str(ids.m["group"][gid])] = new_dbs
         # 管理者グループは常に全権限なので送らない
-        admin = [g["id"] for g in mb.get("/api/permissions/group") if g.get("magic_group_type") == "admin"]
-        for a in admin:
+        for a in admin_group_ids(mb.get("/api/permissions/group")):
             groups.pop(str(a), None)
         if groups:
             mb.put("/api/permissions/graph", {"revision": cur["revision"], "groups": groups})
@@ -1035,7 +1080,20 @@ def old_format_perms(perms, ids, new_db, new_tables):
             ns[schema] = tables
         nd["schemas"] = ns
     nd.setdefault("native", "none")
+    nd.setdefault("schemas", "none")  # 書いていないと、新DBに最初から付く「all」が残る
     return {"data": nd}
+
+
+def graph_is_new_format(graph):
+    """権限表が v0.50 以降の形式（view-data・create-queries）か。どの値にも data がなければ、新しい形式とみなす"""
+    has_new = has_old = False
+    for dbs in (graph or {}).get("groups", {}).values():
+        for perms in (dbs or {}).values():
+            if not isinstance(perms, dict):
+                continue
+            has_new = has_new or "view-data" in perms or "create-queries" in perms
+            has_old = has_old or "data" in perms
+    return has_new or not has_old
 
 
 def cmd_import(args):
@@ -1414,8 +1472,11 @@ def cmd_inventory(args):
     on_dash = {}
     for d in dashes:
         for dc in d.get("dashcards") or d.get("ordered_cards") or []:
-            if isinstance(dc.get("card_id"), int):
-                on_dash.setdefault(dc["card_id"], []).append(d["name"])
+            if not isinstance(dc.get("card_id"), int):
+                continue
+            names = on_dash.setdefault(dc["card_id"], [])
+            if d["name"] not in names:
+                names.append(d["name"])  # 同じ質問が複数のタブに載っていても 1 回だけ
 
     # ---- 01 移行対象の一覧
     items = []
@@ -1429,13 +1490,22 @@ def cmd_inventory(args):
         items.append([card_kind(c), c["id"], c["name"], cat.collection_path(c.get("collection_id")),
                       cat.user_name(c), c.get("updated_at"), auto, note])
     for d in dashes:
-        n = len(d.get("dashcards") or d.get("ordered_cards") or [])
+        dcs = d.get("dashcards") or d.get("ordered_cards") or []
+        card_ids = [dc["card_id"] for dc in dcs if isinstance(dc.get("card_id"), int)]
+        on_sample = [i for i in card_ids if i in cat.cards and card_db(cat.cards[i]) in sample_dbs]
+        auto, note = "自動", f"カード {len(dcs)} 枚"
+        if card_ids and len(on_sample) == len(card_ids):
+            auto, note = "対象外", f"カード {len(dcs)} 枚。Sample Database の質問しかないので移らない"
+        elif on_sample:
+            note += f"（うち Sample Database の質問 {len(on_sample)} 枚は移らない）"
         items.append(["ダッシュボード", d["id"], d["name"], cat.collection_path(d.get("collection_id")),
-                      cat.user_name(d), d.get("updated_at"), "自動", f"カード {n} 枚"])
+                      cat.user_name(d), d.get("updated_at"), auto, note])
     for kind, objs in (("セグメント", cat.segments), ("メトリック", cat.metrics)):
         for x in objs.values():
+            on_sample = (cat.tables.get(x.get("table_id")) or {}).get("db_id") in sample_dbs
             items.append([kind, x["id"], x["name"], f"テーブル {cat.table_name(x.get('table_id'))}",
-                          cat.user_name(x), x.get("updated_at"), "自動", ""])
+                          cat.user_name(x), x.get("updated_at"), "対象外" if on_sample else "自動",
+                          "Sample Database のテーブルに付いているので移らない" if on_sample else ""])
     for s in snippets:
         items.append(["SQL スニペット", s["id"], s["name"], "", cat.user_name(s), s.get("updated_at"), "自動", ""])
     for g in groups:
@@ -1450,8 +1520,10 @@ def cmd_inventory(args):
     items.append(["設定", "", f"{len(settings)} 項目", "", "", "", "自動", ", ".join(settings)])
     if pulses is None:
         items.append(["購読", "", "（この export には入っていません）", "", "", "", "手作業", ""])
+    dash_names = {d["id"]: d["name"] for d in dashes}
     for p in pulses or []:
-        where = f"ダッシュボード {p['dashboard_id']}" if p.get("dashboard_id") else ""
+        did = p.get("dashboard_id")
+        where = f"ダッシュボード「{dash_names.get(did, did)}」（{did}）" if did else ""
         items.append(["ダッシュボードの購読", p["id"], p.get("name"), where, cat.user_name(p), p.get("updated_at"),
                       "手作業（7 章で作り直す）", channel_summary(p)])
     for a in alerts or []:
@@ -1483,7 +1555,10 @@ def cmd_inventory(args):
                     ref = tag["dimension"]
                     fid = ref[1] if len(ref) >= 2 and isinstance(ref[1], int) else None
                     f = cat.fields.get(fid) or {}
-                    columns.append(cat.ref(ref))
+                    if cat.ref(ref) not in columns:
+                        columns.append(cat.ref(ref))
+                    if f and cat.table_name(f["table_id"]) not in tables:
+                        tables.append(cat.table_name(f["table_id"]))  # SQL の文から拾えなかったテーブルを補う
                     field_rows.append([c["id"], c["name"], cat.db_name(db_id),
                                        cat.table_name(f.get("table_id")) if f else "", f.get("name", ""),
                                        f.get("display_name", ""), f"SQL の変数「{tag.get('name')}」"])
@@ -1491,6 +1566,7 @@ def cmd_inventory(args):
                     others.append(f"スニペット「{tag.get('snippet-name')}」")
                 elif tag.get("type") == "card":
                     others.append(f"元の質問 {cat.card_name(tag.get('card-id'))}")
+            tables = list(dict.fromkeys(tables))
             definition = sql
         else:
             for label, tid, fid, note in mbql_usage(cat, dq.get("query") or {}):
@@ -1506,6 +1582,7 @@ def cmd_inventory(args):
                                    cat.table_name(tid) if tid is not None else "", f.get("name", ""),
                                    f.get("display_name", ""), label])
             definition = json.dumps(dq.get("query") or {}, ensure_ascii=False)
+        others = list(dict.fromkeys(others))
         card_rows.append([c["id"], c["name"], card_kind(c), cat.collection_path(c.get("collection_id")),
                           cat.db_name(db_id), query_kind(c), "\n".join(tables), "\n".join(columns),
                           "\n".join(others), "\n".join(on_dash.get(c["id"], [])), c.get("display"), definition])
@@ -1538,7 +1615,8 @@ def cmd_inventory(args):
             for tag in ((dq.get("native") or {}).get("template-tags") or {}).values():
                 if tag.get("type") in ("snippet", "card"):
                     continue
-                target = cat.ref(tag["dimension"]) if tag.get("type") == "dimension" else ""
+                dim = tag.get("dimension")
+                target = cat.ref(dim) if tag.get("type") == "dimension" and isinstance(dim, list) else ""
                 kind = tag.get("widget-type") or tag.get("type")
                 flt.append(["SQL の変数", where, f"{tag.get('display-name')}（{tag.get('name')}）", kind,
                             tag.get("default"), "必須" if tag.get("required") else "", target, ""])
@@ -1581,7 +1659,7 @@ def cmd_inventory(args):
                "テーブル数", "列数", "Sample Database", "接続設定（パスワードなどを除く）"], dbrows)
     colrows = []
     for t in sorted(cat.tables.values(), key=lambda t: (t["db_id"], t.get("schema") or "", t["name"])):
-        for f in sorted(t.get("fields", []), key=lambda f: f.get("position", 0)):
+        for f in sorted(t.get("fields", []), key=lambda f: (f.get("position") is None, f.get("position") or 0)):
             fk = cat.field_name(f["fk_target_field_id"]) if f.get("fk_target_field_id") else ""
             colrows.append([cat.db_name(t["db_id"]), t.get("schema"), t["name"], t.get("display_name"),
                             t.get("visibility_type") or "", f["name"], f.get("display_name"), f.get("base_type"),

@@ -403,6 +403,7 @@ export interface LegacyPlan {
   kind: LegacyKind;
   old: LegacyItem;
   body: JsonObject | null; // 新のテーブルに作るときに送る値。作れないときは null
+  extra?: JsonObject | null; // 作ったあとに PUT で付ける項目（v0.48 の POST は受け取っても捨てるため）
   existingId: number | null; // 同じ名前・同じ定義のものが新のテーブルにもうあれば、その ID（作らずに使う）
   reasons: string[];
 }
@@ -418,7 +419,8 @@ export const legacyIndex = (items: LegacyItems | undefined, m: IdMapping): Legac
         metrics: new Set(items.metrics.filter((x) => m.oldTableIds.has(x.table_id)).map((x) => x.id)),
       };
 
-const LEGACY_KEYS = ['description', 'caveats', 'points_of_interest', 'how_is_this_calculated', 'show_in_getting_started'];
+// 作ったあとに PUT で付ける項目。v0.48.5 の POST /api/segment・/api/metric はこれらを受け取っても保存しない（実機で確認）
+const LEGACY_EXTRA_KEYS = ['caveats', 'points_of_interest', 'how_is_this_calculated', 'show_in_getting_started'];
 
 // 旧データソースのテーブルに付いたセグメント・メトリックを、対応する新のテーブルに作る計画。
 // 新のテーブルに同じ名前・同じ定義のものがもうあれば、作らずにそれを使う（やり直したときに二重に作らないように）
@@ -442,14 +444,17 @@ export function planLegacy(items: LegacyItems | undefined, m: IdMapping): Legacy
         continue;
       }
       const body: JsonObject = { name: x.name, table_id: newTable, definition };
-      for (const k of LEGACY_KEYS) {
-        const v = (x as unknown as JsonObject)[k];
-        if (v !== undefined && v !== null) body[k] = v;
+      const src = x as unknown as JsonObject;
+      if (src['description'] !== undefined && src['description'] !== null) body['description'] = src['description'];
+      const extra: JsonObject = {};
+      for (const k of LEGACY_EXTRA_KEYS) {
+        const v = src[k];
+        if (v !== undefined && v !== null && v !== false) extra[k] = v; // 既定の値（空・false）は付けなくてよい
       }
       const existing = all.find(
         (y) => y.table_id === newTable && y.name === x.name && JSON.stringify(y.definition) === JSON.stringify(definition),
       );
-      out.push({ kind, old: x, body, existingId: existing?.id ?? null, reasons: [] });
+      out.push({ kind, old: x, body, extra: Object.keys(extra).length > 0 ? extra : null, existingId: existing?.id ?? null, reasons: [] });
     }
   }
   return out;
@@ -498,8 +503,19 @@ const TABLE_NONE: Record<string, string> = { 'create-queries': 'no', download: '
 // 古い形式（v0.48 など）で「データを見られない」
 const OLD_NO_DATA: JsonObject = { data: { native: 'none', schemas: 'none' } };
 
-// 古い形式の権限か。古い形式では、データを見られないグループには data がないこともある
-const isOldFormat = (perm: JsonObject) => 'data' in perm || !('view-data' in perm || 'create-queries' in perm);
+// 権限のグラフ全体が古い形式か。1 件ずつでは決められない：古い形式ではデータを見られないグループに data がなく、
+// 新しい形式（v0.50 以降）でも中身が {} のことがあるため。グラフのどこかに data があれば古い形式、
+// view-data か create-queries があれば新しい形式とみなす
+export function graphIsOldFormat(graph: PermissionGraph): boolean {
+  let hasOld = false;
+  for (const dbs of Object.values(graph.groups ?? {}))
+    for (const perm of Object.values(dbs ?? {})) {
+      if (!isObj(perm)) continue;
+      if ('view-data' in perm || 'create-queries' in perm) return false;
+      if ('data' in perm) hasOld = true;
+    }
+  return hasOld;
+}
 
 // 古い形式の権限を組み直す。OSS 版で変えられるのはデータの権限（data）だけなので、data だけを送る
 // （ダウンロードなどの権限を送ると、有償版だけの機能なので断られる。実機で確認）
@@ -630,11 +646,14 @@ export function planPermissions(
 ) {
   const changes: PermissionChange[] = [];
   const warnings: string[] = [];
-  // 管理者グループ。v0.48 などは magic_group_type を返さないので、そのときは決まった ID（2）で見分ける
+  // 管理者グループ。v0.48 などは magic_group_type を返さないので、そのときは決まった ID（2）と名前で見分ける
   const hasMagic = groups.some((g) => !!g.magic_group_type);
   const admin = new Set(
-    groups.filter((g) => (hasMagic ? g.magic_group_type === 'admin' : g.id === 2)).map((g) => String(g.id)),
+    groups
+      .filter((g) => (hasMagic ? g.magic_group_type === 'admin' : g.id === 2 && g.name === 'Administrators'))
+      .map((g) => String(g.id)),
   );
+  const oldFormat = graphIsOldFormat(graph);
   const names = new Map(groups.map((g) => [String(g.id), g.name]));
 
   for (const [gid, dbs] of Object.entries(graph.groups)) {
@@ -642,7 +661,7 @@ export function planPermissions(
     const oldPerm = dbs[String(m.oldDb)];
     if (!oldPerm) continue;
     const before = dbs[String(m.newDb)] ?? null;
-    if (isOldFormat(oldPerm)) {
+    if (oldFormat) {
       const after = remapOldPerm(oldPerm, m, newMd, schemaRename, warnings);
       const restore: JsonObject = before && isObj(before['data']) ? { data: before['data'] } : OLD_NO_DATA;
       const cur: Json = before && isObj(before['data']) ? before['data'] : OLD_NO_DATA['data']!;

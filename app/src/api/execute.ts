@@ -81,6 +81,14 @@ export async function execute(
       legacyIds.set(key, made.id);
       created.push({ kind: p.kind, id: made.id, name: p.old.name });
       items.push({ kind, id: made.id, name: p.old.name, ok: true });
+      if (p.extra) {
+        // 本体はできているので、付加項目を付けられなくても、質問の書き換えには使う
+        try {
+          await mb.updateLegacy(p.kind, made.id, p.extra);
+        } catch (e) {
+          items.push({ kind, id: made.id, name: `${p.old.name}（注意や計算方法などの付加項目）`, ok: false, error: errText(e) });
+        }
+      }
     } catch (e) {
       failedLegacy.add(key);
       items.push({ kind, id: p.old.id, name: p.old.name, ok: false, error: errText(e) });

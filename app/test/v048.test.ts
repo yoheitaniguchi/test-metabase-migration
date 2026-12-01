@@ -16,6 +16,7 @@ import {
   legacyIndex,
   planCard,
   planLegacy,
+  graphIsOldFormat,
   planPermissions,
 } from '../src/core/plan';
 import { applyLegacyIds } from '../src/core/remap';
@@ -98,6 +99,28 @@ describe('権限：v0.48 の古い形式', () => {
       groups: { '3': { '2': { data: { native: 'write', schemas: 'all' } }, '3': { data: { native: 'write', schemas: 'all' }, download: { schemas: 'full' } } } },
     } as unknown as PermissionGraph;
     expect(planPermissions(g, m, groups048, newMd).changes).toEqual([]);
+  });
+
+  it('形式はグラフ全体で決める（v0.50 以降の {} を古い形式と取り違えない）', () => {
+    expect(graphIsOldFormat(graph)).toBe(true);
+    const newer = {
+      revision: 1,
+      groups: {
+        '1': { '2': {}, '3': { 'view-data': 'unrestricted', 'create-queries': 'query-builder' } },
+        '3': { '2': { 'view-data': 'unrestricted', 'create-queries': 'query-builder-and-native' } },
+      },
+    } as unknown as PermissionGraph;
+    expect(graphIsOldFormat(newer)).toBe(false);
+    // 旧が {} のグループは、新しい形式として扱う（古い形式の data を送らない）
+    const { changes } = planPermissions(newer, m, groups048, newMd);
+    expect(changes.every((c) => !('data' in c.after))).toBe(true);
+  });
+
+  it('magic_group_type がないときは、ID 2 で名前が Administrators のものだけを管理者とみなす', () => {
+    const g = { revision: 1, groups: { '2': { '2': { data: { native: 'write', schemas: 'all' } } } } } as unknown as PermissionGraph;
+    expect(planPermissions(g, m, groups048, newMd).changes).toEqual([]);
+    const renamed = [{ id: 2, name: '経理', magic_group_type: null }];
+    expect(planPermissions(g, m, renamed, newMd).changes.map((c) => c.groupId)).toEqual(['2']);
   });
 });
 
@@ -193,6 +216,45 @@ describe('テーブルに付くセグメント・メトリック（v0.48）', ()
     calls.length = 0;
     await rollback(fake, b, o);
     expect(calls).toEqual(['card 2', 'archive segment 30', 'archive metric 31']);
+  });
+
+  it('注意書きなどの付加項目は、作ったあとに PUT で付ける（v0.48 の POST は捨てる）', async () => {
+    const withExtra: LegacyItems = {
+      ...legacy,
+      segments: [{ ...segment, caveats: '返品を含む', points_of_interest: null, show_in_getting_started: false }],
+      metrics: [],
+    } as unknown as LegacyItems;
+    const [s] = planLegacy(withExtra, m);
+    expect(s!.body).not.toHaveProperty('caveats');
+    expect(s!.extra).toEqual({ caveats: '返品を含む' });
+    const calls: string[] = [];
+    const fake = {
+      createLegacy: async () => ({ id: 40 }),
+      updateLegacy: async (kind: string, id: number, body: JsonObject) => void calls.push(`${kind} ${id} ${JSON.stringify(body)}`),
+    } as unknown as Metabase;
+    const plan = { cards: [], dashboards: [], meta: [], permissions: [], legacy: [s!] };
+    const log = await execute(fake, plan, 3, new Map(), { onProgress: () => {}, shouldStop: () => false });
+    expect(calls).toEqual(['segment 40 {"caveats":"返品を含む"}']);
+    expect(log.items.every((i) => i.ok)).toBe(true);
+  });
+
+  it('付加項目を付けられなくても、作ったものは使う', async () => {
+    const withExtra: LegacyItems = { ...legacy, segments: [{ ...segment, caveats: '返品を含む' }], metrics: [] } as unknown as LegacyItems;
+    const plans = planLegacy(withExtra, m);
+    const sent: JsonObject[] = [];
+    const fake = {
+      createLegacy: async () => ({ id: 41 }),
+      updateLegacy: async () => {
+        throw new Error('断られました');
+      },
+      putCard: async (_id: number, body: JsonObject) => void sent.push(body),
+      runCard: async () => ({ status: 'completed', rowCount: 1 }),
+    } as unknown as Metabase;
+    const c = planCard(card(5, { 'source-table': oOrders.id, filter: ['segment', 1] }), m, false, legacyIndex(withExtra, m));
+    const plan = { cards: [c], dashboards: [], meta: [], permissions: [], legacy: plans };
+    const log = await execute(fake, plan, 3, new Map(), { onProgress: () => {}, shouldStop: () => false });
+    expect(log.items.filter((i) => !i.ok).map((i) => i.name)).toEqual(['大口の注文（注意や計算方法などの付加項目）']);
+    expect(((sent[0]!['dataset_query'] as JsonObject)['query'] as JsonObject)['filter']).toEqual(['segment', 41]);
   });
 
   it('作れなかったセグメント・メトリックを使う質問は送らない', async () => {

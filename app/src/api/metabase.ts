@@ -189,6 +189,9 @@ export class Metabase {
   };
 
   createLegacy = (kind: LegacyKind, body: object) => this.post<LegacyItem>(`/api/${kind}`, body);
+  // 作ったあとに付加項目を付ける。理由の文（revision_message）が要る
+  updateLegacy = (kind: LegacyKind, id: number, body: object) =>
+    this.put<LegacyItem>(`/api/${kind}/${id}`, { ...body, revision_message: '移行で付加項目を設定' });
   // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
   archiveLegacy = (kind: LegacyKind, id: number) =>
     this.call<unknown>('DELETE', `/api/${kind}/${id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`);

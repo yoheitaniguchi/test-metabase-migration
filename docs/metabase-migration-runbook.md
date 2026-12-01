@@ -143,7 +143,7 @@ Metabase を初めて触る人でも、上から順に読んで作業すれば�
 | ターミナル（Mac・Linux は標準のもの、Windows は WSL か Git Bash） | コマンドを打つ | 必須 | ― |
 | Python 3.8 以上 | 移行スクリプトを動かす | 必須 | `python3 --version` |
 | curl | API サンプルを試す | 必須 | `curl --version` |
-| jq | API の結果を見やすくする | あると便利 | `jq --version` |
+| jq | ログインの情報を組み立てる・API の結果を読む | 必須 | `jq --version` |
 
 > **Windows の人へ**
 > この手順書のコマンドは、Mac や Linux と同じ「bash」という形式で書いています。
@@ -313,7 +313,7 @@ curl -fsSL -o mb_migrate.py \
 python3 mb_migrate.py --help
 ```
 
-**確認**：`export`、`import`、`verify` の 3 つが表示されれば成功です。
+**確認**：`export`、`import`、`verify`、`inventory` の 4 つが表示されれば成功です。
 
 > インターネットからダウンロードできない環境では、このリポジトリの `scripts/mb_migrate.py` をコピーして、作業フォルダに置いてください。
 
@@ -344,20 +344,26 @@ source ~/metabase-migration/env.sh
 
 ## 6.3 両方の環境につながるか確かめる
 
-旧・新のそれぞれにログインし、管理者か、版が v0.48.5 かを確かめてから、ログアウトします。
+旧・新のそれぞれにログインし、管理者か、版が v0.48.5 かを確かめてから、ログアウトします。Mac の標準のターミナル（zsh）でも bash でも、そのまま貼り付けて動きます。
 
 ```bash
-for SIDE in OLD NEW; do
-  URL_VAR="${SIDE}_MB_URL"; USER_VAR="${SIDE}_MB_USER"; PASS_VAR="${SIDE}_MB_PASSWORD"
-  URL="${!URL_VAR}"
-  echo "== $SIDE: $URL"
-  curl -s "$URL/api/health"; echo
-  SESSION=$(jq -n --arg u "${!USER_VAR}" --arg p "${!PASS_VAR}" '{username: $u, password: $p}' \
-    | curl -s -X POST "$URL/api/session" -H "Content-Type: application/json" -d @- | jq -r '.id')
-  curl -s -H "X-Metabase-Session: $SESSION" "$URL/api/user/current" | jq -c '{email, is_superuser}'
-  curl -s -H "X-Metabase-Session: $SESSION" "$URL/api/session/properties" | jq -r '.version.tag'
-  curl -s -o /dev/null -X DELETE -H "X-Metabase-Session: $SESSION" "$URL/api/session"
-done
+check_side() {  # 使い方: check_side 名前 URL メールアドレス パスワード
+  local name="$1" url="$2" user="$3" pass="$4" session
+  echo "== $name: $url"
+  curl -s "$url/api/health"; echo
+  session=$(jq -n --arg u "$user" --arg p "$pass" '{username: $u, password: $p}' \
+    | curl -s -X POST "$url/api/session" -H "Content-Type: application/json" -d @- \
+    | jq -r '.id // empty' 2>/dev/null)
+  if [ -z "$session" ]; then
+    echo "ログインできません（URL・メールアドレス・パスワードを確かめてください）"
+    return 1
+  fi
+  curl -s -H "X-Metabase-Session: $session" "$url/api/user/current" | jq -c '{email, is_superuser}'
+  curl -s -H "X-Metabase-Session: $session" "$url/api/session/properties" | jq -r '.version.tag'
+  curl -s -o /dev/null -X DELETE -H "X-Metabase-Session: $session" "$url/api/session"
+}
+check_side OLD "$OLD_MB_URL" "$OLD_MB_USER" "$OLD_MB_PASSWORD"
+check_side NEW "$NEW_MB_URL" "$NEW_MB_USER" "$NEW_MB_PASSWORD"
 ```
 
 **確認**（OLD と NEW のそれぞれで）：
@@ -366,7 +372,7 @@ done
 - `is_superuser` が `true` で、`email` が 5.3 で決めたアカウントであること
 - 版が `v0.48.5` であること
 
-`email` が `null` と出たら、メールアドレスかパスワードの間違いです（`env.sh` を直して `source` し直します）。`is_superuser` が `false` なら、そのアカウントが Administrators グループに入っていません（5.3 をやり直します）。
+「ログインできません」と出たら、`env.sh` の URL・メールアドレス・パスワードのどれかが違います（直して `source` し直します）。`is_superuser` が `false` なら、そのアカウントが Administrators グループに入っていません（5.3 をやり直します）。
 
 ## 6.4 旧環境から読み出す（export）
 
@@ -480,7 +486,7 @@ python3 mb_migrate.py verify
   [OK  ] 都道府県別の顧客（SQL）（新ID 9）行数 3 / 旧 3
   結果: 成功 8 件 / 失敗 0 件 / 旧環境でも失敗 1 件 / 行数の差 0 件
 ■ ダッシュボードのカード数
-  [OK  ] 営業ダッシュボード: 5 → 5  http://localhost:3002/dashboard/1
+  [OK  ] 営業ダッシュボード: 5 → 5  https://metabase-new.example.com/dashboard/1
 結果を export/verify_report.json に保存しました
 ```
 
@@ -513,7 +519,6 @@ python3 mb_migrate.py verify
 |---|---|
 | アクション（ボタン） | モデルの画面 → アクション |
 | タイムラインとイベント | コレクションの画面 → タイムライン |
-| ドキュメント | 旧環境で内容を確認して作り直す |
 | サイトの URL | 管理 → 設定 → 一般 の「**サイト URL**」に**新環境の URL** を入れる（メールのリンクに使われます）。11.13 の API でも設定できます |
 | 不要な空のコレクション | 対象外の質問しか入っていなかったコレクションは、中身を確かめてからゴミ箱へ |
 
@@ -624,7 +629,7 @@ export MB_SESSION=$(jq -n --arg u "$MB_USER" --arg p "$MB_PASSWORD" '{username: 
 echo "$MB_SESSION"
 ```
 
-以降のサンプルは、すべて `$MB_URL` と `$MB_SESSION` を使います。`| jq` は結果を見やすくするためのものなので、jq がなければ外してもかまいません（ログインの所だけは jq を使います）。
+以降のサンプルは、すべて `$MB_URL` と `$MB_SESSION` を使います。jq は 4.2 のとおり必須です（ログインの情報の組み立てと、結果の読み取りに使います）。
 使い終わったら、11.3 のコマンドでログアウトします。
 
 ## 11.1 動いているか確かめる
@@ -965,7 +970,7 @@ python3 mb_migrate.py inventory                     # 棚卸しの一覧（CSV�
 | スニペット | SQL の中で使い回す部品 |
 | ID | Metabase が中身に付ける番号。旧と新で番号が変わるので、スクリプトが付け替える |
 | 同期 | Metabase が DB のテーブルと列の一覧を読み込むこと |
-| export ／ import ／ verify | この手順書のスクリプトの 3 つの段階（読み出し／登録／確認） |
+| export ／ import ／ verify ／ inventory | この手順書のスクリプトの 4 つのコマンド（読み出し／登録／確認／棚卸しの一覧） |
 
 # 付録 B 新環境の構築例（Docker）
 

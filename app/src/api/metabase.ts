@@ -94,6 +94,9 @@ export class Metabase {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        // Metabase がログインで返すクッキーは使わない（送らず、受け取らない）。
+        // 旧と新の 2 台に中継でつなぐと、同じ場所（localhost）のクッキーが上書きされ、もう一方の呼び出しが 401 になるため
+        credentials: 'omit',
         signal: ctrl.signal,
       });
       text = await res.text();
@@ -107,7 +110,7 @@ export class Metabase {
         );
       throw new MetabaseError(
         this.base !== this.url
-          ? `${this.url} に接続できません。開発サーバーを起動したときの METABASE_URL が正しいか、Metabase が動いているかを確かめてください`
+          ? `${this.url} に接続できません。開発サーバーを起動したときの URL の環境変数（METABASE_URL など）が正しいか、Metabase が動いているかを確かめてください`
           : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 など、localhost からの呼び出しを許していない版では、METABASE_URL を付けて開発サーバーを起動します（README）`,
         0,
       );

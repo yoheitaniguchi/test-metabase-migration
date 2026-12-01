@@ -1,0 +1,45 @@
+[
+  {
+    "email": "admin@example.com",
+    "first_name": "Admin",
+    "locale": null,
+    "last_login": "2026-12-01T22:53:16.456242Z",
+    "is_active": true,
+    "is_qbnewb": true,
+    "updated_at": "2026-12-01T22:53:16.456242",
+    "group_ids": [
+      1,
+      3,
+      2
+    ],
+    "is_superuser": true,
+    "login_attributes": null,
+    "id": 1,
+    "last_name": "User",
+    "date_joined": "2026-12-01T21:30:52.890072Z",
+    "sso_source": null,
+    "personal_collection_id": 1,
+    "common_name": "Admin User"
+  },
+  {
+    "email": "hanako@example.com",
+    "first_name": "花子",
+    "locale": null,
+    "last_login": null,
+    "is_active": true,
+    "is_qbnewb": true,
+    "updated_at": "2026-12-01T21:31:27.928511",
+    "group_ids": [
+      1,
+      3
+    ],
+    "is_superuser": false,
+    "login_attributes": null,
+    "id": 2,
+    "last_name": "架空",
+    "date_joined": "2026-12-01T21:31:27.928511Z",
+    "sso_source": null,
+    "personal_collection_id": 5,
+    "common_name": "花子 架空"
+  }
+]

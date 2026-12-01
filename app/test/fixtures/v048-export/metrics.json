@@ -1,0 +1,43 @@
+[
+  {
+    "description": "数量の合計",
+    "archived": false,
+    "table_id": 9,
+    "definition": {
+      "source-table": 9,
+      "aggregation": [
+        [
+          "sum",
+          [
+            "field",
+            77,
+            null
+          ]
+        ]
+      ]
+    },
+    "creator": {
+      "email": "admin@example.com",
+      "first_name": "Admin",
+      "last_login": "2026-12-01T22:53:16.456242Z",
+      "is_qbnewb": true,
+      "is_superuser": true,
+      "id": 1,
+      "last_name": "User",
+      "date_joined": "2026-12-01T21:30:52.890072Z",
+      "common_name": "Admin User"
+    },
+    "database_id": 2,
+    "definition_description": "Orders, Quantityの合計値",
+    "show_in_getting_started": false,
+    "name": "総数量",
+    "caveats": null,
+    "creator_id": 1,
+    "updated_at": "2026-12-01T21:31:25.788034Z",
+    "id": 1,
+    "how_is_this_calculated": null,
+    "entity_id": "uhhpkn_HBInqiiVvJ6MEO",
+    "created_at": "2026-12-01T21:31:25.788034Z",
+    "points_of_interest": null
+  }
+]

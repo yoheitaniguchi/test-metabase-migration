@@ -27,7 +27,7 @@ import { Notice } from './ui';
 const STEPS = ['接続', 'ソースの指定', '旧ソースの抽出', '新ソースの取得', '移行内容の確認', '実行'] as const;
 type View = number | 'rollback';
 
-export default function App() {
+export default function App({ onHome }: { onHome?: () => void } = {}) {
   const [view, setView] = useState<View>(0);
   const [conn, setConn] = useState<Connection | null>(null);
   const [dbs, setDbs] = useState<Database[]>([]);
@@ -171,6 +171,19 @@ export default function App() {
         <button className={view === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} onClick={() => setView('rollback')} disabled={navLocked}>
           元に戻す
         </button>
+        {onHome && (
+          <button
+            className="nav-plain"
+            disabled={navLocked}
+            onClick={() => {
+              if (unsaved && !window.confirm('実行の記録と結果をまだ保存していません。最初の画面に戻ると消えます。戻りますか？')) return;
+              void conn?.mb.logout();
+              onHome();
+            }}
+          >
+            最初の画面へ
+          </button>
+        )}
         {oldDb && newDb && (
           <div className="side-note">
             旧：{oldDb.name}（{oldDb.id}）

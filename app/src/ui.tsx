@@ -44,12 +44,19 @@ export function Tabs<T extends string>({
 }
 
 export function downloadJson(name: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  downloadText(name, JSON.stringify(data, null, 2), 'application/json');
+}
+
+export function downloadText(name: string, text: string, type: string) {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
+  // 画面に置いてから押さないと、ファイル名が使われないブラウザがある
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   // すぐに解放すると、保存が始まる前に消えてしまうブラウザがある
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

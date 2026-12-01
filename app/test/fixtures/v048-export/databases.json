@@ -1,0 +1,66 @@
+[
+  {
+    "id": 1,
+    "name": "Sample Database",
+    "engine": "h2",
+    "description": "Some example data for you to play around with as you embark on your Metabase journey.",
+    "timezone": "GMT",
+    "is_full_sync": true,
+    "is_on_demand": false,
+    "auto_run_queries": true,
+    "metadata_sync_schedule": "0 14 * * * ? *",
+    "cache_field_values_schedule": "0 0 14 * * ? *",
+    "cache_ttl": null,
+    "refingerprint": null,
+    "dbms_version": {
+      "flavor": "H2",
+      "version": "2.1.214 (2022-06-13)",
+      "semantic-version": [
+        2,
+        1
+      ]
+    },
+    "is_sample": true,
+    "created_at": "2026-12-01T21:30:37.263443Z",
+    "updated_at": "2026-12-01T22:14:00.52544Z",
+    "details": {
+      "db": "file:/plugins/sample-database.db;USER=GUEST;PASSWORD=***"
+    },
+    "redacted_keys": []
+  },
+  {
+    "id": 2,
+    "name": "販売DB",
+    "engine": "postgres",
+    "description": null,
+    "timezone": "GMT",
+    "is_full_sync": true,
+    "is_on_demand": false,
+    "auto_run_queries": true,
+    "metadata_sync_schedule": "0 16 * * * ? *",
+    "cache_field_values_schedule": "0 0 7 * * ? *",
+    "cache_ttl": null,
+    "refingerprint": null,
+    "dbms_version": {
+      "flavor": "PostgreSQL",
+      "version": "15.20 (Debian 15.20-1.pgdg13+1)",
+      "semantic-version": [
+        15,
+        20
+      ]
+    },
+    "is_sample": false,
+    "created_at": "2026-12-01T21:30:54.654437Z",
+    "updated_at": "2026-12-01T21:30:55.351003Z",
+    "details": {
+      "host": "pg15",
+      "port": 5432,
+      "dbname": "old_sales",
+      "user": "postgres",
+      "ssl": false
+    },
+    "redacted_keys": [
+      "password"
+    ]
+  }
+]

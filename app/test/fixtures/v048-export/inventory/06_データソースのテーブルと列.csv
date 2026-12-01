@@ -1,0 +1,84 @@
+﻿データソース,スキーマ,テーブル,テーブルの表示名,テーブルの表示,列,列の表示名,型,意味の型,外部キーの参照先,列の表示,列の説明
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,ID,ID,type/BigInteger,type/PK,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,EMAIL,Email,type/Text,type/Email,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,FIRST_NAME,First Name,type/Text,type/Name,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,LAST_NAME,Last Name,type/Text,type/Name,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,PLAN,Plan,type/Text,type/Category,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,SOURCE,Source,type/Text,type/Source,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,SEATS,Seats,type/Integer,,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,CREATED_AT,Created At,type/DateTime,type/CreationTimestamp,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,TRIAL_ENDS_AT,Trial Ends At,type/DateTime,,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,CANCELED_AT,Canceled At,type/DateTime,type/CancelationTimestamp,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,TRIAL_CONVERTED,Trial Converted,type/Boolean,type/Category,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,ACTIVE_SUBSCRIPTION,Active Subscription,type/Boolean,type/Category,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,LEGACY_PLAN,Legacy Plan,type/Boolean,type/Category,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,LATITUDE,Latitude,type/Float,type/Latitude,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,LONGITUDE,Longitude,type/Float,type/Longitude,,normal,
+Sample Database,PUBLIC,ACCOUNTS,Accounts,,COUNTRY,Country,type/Text,type/Country,,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,ID,ID,type/BigInteger,type/PK,,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,ACCOUNT_ID,Account ID,type/BigInteger,type/FK,PUBLIC.ACCOUNTS.ID,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,EVENT,Event,type/Text,type/Category,,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,TIMESTAMP,Timestamp,type/DateTime,,,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,PAGE_URL,Page URL,type/Text,type/URL,,normal,
+Sample Database,PUBLIC,ANALYTIC_EVENTS,Analytic Events,,BUTTON_LABEL,Button Label,type/Text,type/Category,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,ID,ID,type/BigInteger,type/PK,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,ACCOUNT_ID,Account ID,type/BigInteger,type/FK,PUBLIC.ACCOUNTS.ID,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,EMAIL,Email,type/Text,type/Email,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,DATE_RECEIVED,Date Received,type/DateTime,,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,RATING,Rating,type/Integer,type/Score,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,RATING_MAPPED,Rating Mapped,type/Text,type/Category,,normal,
+Sample Database,PUBLIC,FEEDBACK,Feedback,,BODY,Body,type/Text,,,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,ID,ID,type/BigInteger,type/PK,,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,ACCOUNT_ID,Account ID,type/BigInteger,type/FK,PUBLIC.ACCOUNTS.ID,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,PAYMENT,Payment,type/Float,,,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,EXPECTED_INVOICE,Expected Invoice,type/Boolean,type/Category,,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,PLAN,Plan,type/Text,type/Category,,normal,
+Sample Database,PUBLIC,INVOICES,Invoices,,DATE_RECEIVED,Date Received,type/DateTime,,,normal,
+Sample Database,PUBLIC,ORDERS,Orders,,ID,ID,type/BigInteger,type/PK,,normal,This is a unique ID for the product. It is also called the “Invoice number” or “Confirmation number” in customer facing emails and screens.
+Sample Database,PUBLIC,ORDERS,Orders,,USER_ID,User ID,type/Integer,type/FK,PUBLIC.PEOPLE.ID,normal,"The id of the user who made this order. Note that in some cases where an order was created on behalf of a customer who phoned the order in, this might be the employee who handled the request."
+Sample Database,PUBLIC,ORDERS,Orders,,PRODUCT_ID,Product ID,type/Integer,type/FK,PUBLIC.PRODUCTS.ID,normal,"The product ID. This is an internal identifier for the product, NOT the SKU."
+Sample Database,PUBLIC,ORDERS,Orders,,SUBTOTAL,Subtotal,type/Float,,,normal,"The raw, pre-tax cost of the order. Note that this might be different in the future from the product price due to promotions, credits, etc."
+Sample Database,PUBLIC,ORDERS,Orders,,TAX,Tax,type/Float,,,normal,"This is the amount of local and federal taxes that are collected on the purchase. Note that other governmental fees on some products are not included here, but instead are accounted for in the subtotal."
+Sample Database,PUBLIC,ORDERS,Orders,,TOTAL,Total,type/Float,,,normal,The total billed amount.
+Sample Database,PUBLIC,ORDERS,Orders,,DISCOUNT,Discount,type/Float,type/Discount,,normal,Discount amount.
+Sample Database,PUBLIC,ORDERS,Orders,,CREATED_AT,Created At,type/DateTime,type/CreationTimestamp,,normal,The date and time an order was submitted.
+Sample Database,PUBLIC,ORDERS,Orders,,QUANTITY,Quantity,type/Integer,type/Quantity,,normal,Number of products bought.
+Sample Database,PUBLIC,PEOPLE,People,,ID,ID,type/BigInteger,type/PK,,normal,A unique identifier given to each user.
+Sample Database,PUBLIC,PEOPLE,People,,ADDRESS,Address,type/Text,,,normal,The street address of the account’s billing address
+Sample Database,PUBLIC,PEOPLE,People,,EMAIL,Email,type/Text,type/Email,,normal,The contact email for the account.
+Sample Database,PUBLIC,PEOPLE,People,,PASSWORD,Password,type/Text,,,normal,This is the salted password of the user. It should not be visible
+Sample Database,PUBLIC,PEOPLE,People,,NAME,Name,type/Text,type/Name,,normal,The name of the user who owns an account
+Sample Database,PUBLIC,PEOPLE,People,,CITY,City,type/Text,type/City,,normal,The city of the account’s billing address
+Sample Database,PUBLIC,PEOPLE,People,,LONGITUDE,Longitude,type/Float,type/Longitude,,normal,This is the longitude of the user on sign-up. It might be updated in the future to the last seen location.
+Sample Database,PUBLIC,PEOPLE,People,,STATE,State,type/Text,type/State,,normal,The state or province of the account’s billing address
+Sample Database,PUBLIC,PEOPLE,People,,SOURCE,Source,type/Text,type/Source,,normal,"The channel through which we acquired this user. Valid values include: Affiliate, Facebook, Google, Organic and Twitter"
+Sample Database,PUBLIC,PEOPLE,People,,BIRTH_DATE,Birth Date,type/Date,,,normal,The date of birth of the user
+Sample Database,PUBLIC,PEOPLE,People,,ZIP,Zip,type/Text,type/ZipCode,,normal,The postal code of the account’s billing address
+Sample Database,PUBLIC,PEOPLE,People,,LATITUDE,Latitude,type/Float,type/Latitude,,normal,This is the latitude of the user on sign-up. It might be updated in the future to the last seen location.
+Sample Database,PUBLIC,PEOPLE,People,,CREATED_AT,Created At,type/DateTime,type/CreationTimestamp,,normal,"The date the user record was created. Also referred to as the user’s ""join date"""
+Sample Database,PUBLIC,PRODUCTS,Products,,ID,ID,type/BigInteger,type/PK,,normal,The numerical product number. Only used internally. All external communication should use the title or EAN.
+Sample Database,PUBLIC,PRODUCTS,Products,,EAN,Ean,type/Text,,,normal,The international article number. A 13 digit number uniquely identifying the product.
+Sample Database,PUBLIC,PRODUCTS,Products,,TITLE,Title,type/Text,type/Title,,normal,The name of the product as it should be displayed to customers.
+Sample Database,PUBLIC,PRODUCTS,Products,,CATEGORY,Category,type/Text,type/Category,,normal,"The type of product, valid values include: Doohicky, Gadget, Gizmo and Widget"
+Sample Database,PUBLIC,PRODUCTS,Products,,VENDOR,Vendor,type/Text,type/Company,,normal,The source of the product.
+Sample Database,PUBLIC,PRODUCTS,Products,,PRICE,Price,type/Float,,,normal,"The list price of the product. Note that this is not always the price the product sold for due to discounts, promotions, etc."
+Sample Database,PUBLIC,PRODUCTS,Products,,RATING,Rating,type/Float,type/Score,,normal,The average rating users have given the product. This ranges from 1 - 5
+Sample Database,PUBLIC,PRODUCTS,Products,,CREATED_AT,Created At,type/DateTime,type/CreationTimestamp,,normal,The date the product was added to our catalog.
+Sample Database,PUBLIC,REVIEWS,Reviews,,ID,ID,type/BigInteger,type/PK,,normal,A unique internal identifier for the review. Should not be used externally.
+Sample Database,PUBLIC,REVIEWS,Reviews,,PRODUCT_ID,Product ID,type/Integer,type/FK,PUBLIC.PRODUCTS.ID,normal,The product the review was for
+Sample Database,PUBLIC,REVIEWS,Reviews,,REVIEWER,Reviewer,type/Text,,,normal,The user who left the review
+Sample Database,PUBLIC,REVIEWS,Reviews,,RATING,Rating,type/Integer,type/Score,,normal,The rating (on a scale of 1-5) the user left.
+Sample Database,PUBLIC,REVIEWS,Reviews,,BODY,Body,type/Text,type/Description,,normal,The review the user left. Limited to 2000 characters.
+Sample Database,PUBLIC,REVIEWS,Reviews,,CREATED_AT,Created At,type/DateTime,type/CreationTimestamp,,normal,The day and time a review was written by a user.
+販売DB,public,customers,顧客マスタ,,id,ID,type/Integer,type/PK,,normal,
+販売DB,public,customers,顧客マスタ,,name,Name,type/Text,type/Name,,normal,
+販売DB,public,customers,顧客マスタ,,prefecture,都道府県名,type/Text,type/State,,normal,
+販売DB,public,orders,Orders,,id,ID,type/Integer,type/PK,,normal,
+販売DB,public,orders,Orders,,customer_id,Customer ID,type/Integer,type/FK,public.customers.id,normal,
+販売DB,public,orders,Orders,,product_id,Product ID,type/Integer,type/FK,public.products.id,normal,
+販売DB,public,orders,Orders,,quantity,Quantity,type/Integer,type/Quantity,,normal,
+販売DB,public,orders,Orders,,ordered_at,Ordered At,type/Date,,,normal,
+販売DB,public,products,Products,,id,ID,type/Integer,type/PK,,normal,
+販売DB,public,products,Products,,name,Name,type/Text,type/Name,,normal,
+販売DB,public,products,Products,,category,Category,type/Text,type/Category,,normal,
+販売DB,public,products,Products,,price,Price,type/Integer,type/Category,,normal,

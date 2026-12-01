@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Metabase } from '../api/metabase';
-import { PROXY_PATH, PROXY_TARGET } from '../proxy';
+import { SWITCH_PROXY, type Proxy } from '../proxy';
 import { Notice } from '../ui';
 
 export interface Connection {
@@ -20,11 +20,20 @@ export function Connect({
   conn,
   onConnected,
   onDisconnect,
+  proxy = SWITCH_PROXY,
+  title = 'Metabase につなぐ',
+  lead = '管理者のアカウントで Metabase につなぎます。パスワードと API キーはこの画面の中だけで使い、どこにも保存しません。',
+  headingLevel = 2,
 }: {
   conn: Connection | null;
   onConnected: (c: Connection) => void;
   onDisconnect: () => void;
+  proxy?: Proxy;
+  title?: string;
+  lead?: string;
+  headingLevel?: 2 | 3;
 }) {
+  const PROXY_TARGET = proxy.target;
   const [url, setUrl] = useState(PROXY_TARGET || conn?.mb.url || 'http://localhost:3000');
   const [method, setMethod] = useState<Method>('password');
   const [email, setEmail] = useState('');
@@ -35,7 +44,7 @@ export function Connect({
 
   // 中継を使うときは、呼び出し先を画面と同じ場所にする（URL は中継の先に決まる）
   const target = (PROXY_TARGET || url).trim();
-  const base = PROXY_TARGET ? PROXY_PATH : null;
+  const base = PROXY_TARGET ? proxy.path : null;
   const ready = !!target && (method === 'password' ? !!email && !!password : !!key);
 
   const connect = async () => {
@@ -70,17 +79,15 @@ export function Connect({
 
   return (
     <section>
-      <h2>Metabase につなぐ</h2>
-      <p className="lead">
-        管理者のアカウントで Metabase につなぎます。パスワードと API キーはこの画面の中だけで使い、どこにも保存しません。
-      </p>
+      {headingLevel === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}
+      <p className="lead">{lead}</p>
       {PROXY_TARGET ? (
         <Notice tone="info">
-          開発サーバーの中継を通して {PROXY_TARGET} につなぎます（起動したときの METABASE_URL）。別の Metabase につなぐときは、METABASE_URL を変えて起動し直してください。
+          開発サーバーの中継を通して {PROXY_TARGET} につなぎます（起動したときの {proxy.envName}）。別の Metabase につなぐときは、{proxy.envName} を変えて起動し直してください。
         </Notice>
       ) : (
         <Notice tone="info">
-          v0.48 などの Metabase は、この画面（localhost）からの呼び出しを許していません。つながらないときは、METABASE_URL を付けて開発サーバーを起動し直してください（README）。
+          v0.48 などの Metabase は、この画面（localhost）からの呼び出しを許していません。つながらないときは、{proxy.envName} を付けて開発サーバーを起動し直してください（README）。
         </Notice>
       )}
       <div className="form">

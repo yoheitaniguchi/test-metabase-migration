@@ -1,0 +1,34 @@
+[
+  {
+    "kind": "card",
+    "id": 10,
+    "name": "個人メモの質問",
+    "collection_id": 4,
+    "collection_name": "管理者のメモ",
+    "reason": "個人用コレクションなど、移行の対象外のコレクションにある"
+  },
+  {
+    "kind": "collection",
+    "id": 1,
+    "name": "Admin Userさんのパーソナルコレクション",
+    "collection_id": null,
+    "collection_name": null,
+    "reason": "個人用コレクション、またはその下のコレクション"
+  },
+  {
+    "kind": "collection",
+    "id": 5,
+    "name": "花子 架空さんのパーソナルコレクション",
+    "collection_id": null,
+    "collection_name": null,
+    "reason": "個人用コレクション、またはその下のコレクション"
+  },
+  {
+    "kind": "collection",
+    "id": 4,
+    "name": "管理者のメモ",
+    "collection_id": null,
+    "collection_name": null,
+    "reason": "個人用コレクション、またはその下のコレクション"
+  }
+]

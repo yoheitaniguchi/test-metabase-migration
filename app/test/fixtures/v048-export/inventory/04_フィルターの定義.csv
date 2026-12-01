@@ -1,0 +1,8 @@
+﻿種類,場所,名前,フィルターの型,既定値,必須,つながる質問／条件,対象の列／元の定義
+ダッシュボードのフィルター,営業ダッシュボード（1）,都道府県,string/=,,,都道府県別の顧客（SQL）（3）,SQL の変数「pref」
+ダッシュボードのフィルター,営業ダッシュボード（1）,都道府県,string/=,,,ダッシュボードの顧客一覧（9）,public.customers.prefecture
+質問の絞り込み,大口の注文の総数量（2）,,,,,セグメント「大口の注文」,"[""segment"", 1]"
+SQL の変数,都道府県別の顧客（SQL）（3）,都道府県（pref）,string/=,,,public.customers.prefecture,
+SQL の変数,必須変数つきSQL（4）,最小数量（min_q）,number,,必須,,
+セグメント,テーブル public.orders,大口の注文,,,,public.orders.quantity ≧ 5,"{""source-table"": 9, ""filter"": ["">="", [""field"", 77, null], 5]}"
+セグメント,テーブル PUBLIC.PRODUCTS,高い商品,,,,PUBLIC.PRODUCTS.PRICE > 50,"{""source-table"": 1, ""filter"": ["">"", [""field"", 59, null], 50]}"

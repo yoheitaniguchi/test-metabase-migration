@@ -1,0 +1,20 @@
+{
+  "revision": 1,
+  "groups": {
+    "1": {
+      "root": "write",
+      "3": "none",
+      "2": "none"
+    },
+    "3": {
+      "root": "none",
+      "3": "read",
+      "2": "write"
+    },
+    "2": {
+      "root": "write",
+      "3": "write",
+      "2": "write"
+    }
+  }
+}

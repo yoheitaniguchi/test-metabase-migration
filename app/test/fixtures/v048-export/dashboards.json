@@ -1,0 +1,1123 @@
+[
+  {
+    "description": null,
+    "archived": false,
+    "collection_position": null,
+    "dashcards": [
+      {
+        "size_x": 6,
+        "dashboard_tab_id": null,
+        "series": [],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "description": null,
+          "archived": false,
+          "collection_position": null,
+          "table_id": 1,
+          "result_metadata": [
+            {
+              "description": "The numerical product number. Only used internally. All external communication should use the title or EAN.",
+              "semantic_type": "type/PK",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "ID",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                62,
+                null
+              ],
+              "effective_type": "type/BigInteger",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 62,
+              "position": 0,
+              "visibility_type": "normal",
+              "display_name": "ID",
+              "fingerprint": null,
+              "base_type": "type/BigInteger"
+            },
+            {
+              "description": "The international article number. A 13 digit number uniquely identifying the product.",
+              "semantic_type": null,
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "EAN",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                63,
+                null
+              ],
+              "effective_type": "type/Text",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 63,
+              "position": 1,
+              "visibility_type": "normal",
+              "display_name": "Ean",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 200,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 13.0
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "description": "The name of the product as it should be displayed to customers.",
+              "semantic_type": "type/Title",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "TITLE",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                65,
+                null
+              ],
+              "effective_type": "type/Text",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 65,
+              "position": 2,
+              "visibility_type": "normal",
+              "display_name": "Title",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 199,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 21.495
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "description": "The type of product, valid values include: Doohicky, Gadget, Gizmo and Widget",
+              "semantic_type": "type/Category",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "CATEGORY",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                58,
+                null
+              ],
+              "effective_type": "type/Text",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 58,
+              "position": 3,
+              "visibility_type": "normal",
+              "display_name": "Category",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 4,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 6.375
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "description": "The source of the product.",
+              "semantic_type": "type/Company",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "VENDOR",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                60,
+                null
+              ],
+              "effective_type": "type/Text",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 60,
+              "position": 4,
+              "visibility_type": "normal",
+              "display_name": "Vendor",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 200,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 20.6
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "description": "The list price of the product. Note that this is not always the price the product sold for due to discounts, promotions, etc.",
+              "semantic_type": null,
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "PRICE",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                59,
+                null
+              ],
+              "effective_type": "type/Float",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 59,
+              "position": 5,
+              "visibility_type": "normal",
+              "display_name": "Price",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 170,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Number": {
+                    "min": 15.691943673970439,
+                    "q1": 37.25154462926434,
+                    "q3": 75.45898071609447,
+                    "max": 98.81933684368194,
+                    "sd": 21.711481557852057,
+                    "avg": 55.74639966792074
+                  }
+                }
+              },
+              "base_type": "type/Float"
+            },
+            {
+              "description": "The average rating users have given the product. This ranges from 1 - 5",
+              "semantic_type": "type/Score",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "name": "RATING",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                61,
+                null
+              ],
+              "effective_type": "type/Float",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 61,
+              "position": 6,
+              "visibility_type": "normal",
+              "display_name": "Rating",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 23,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Number": {
+                    "min": 0.0,
+                    "q1": 3.5120465053408525,
+                    "q3": 4.216124969497314,
+                    "max": 5.0,
+                    "sd": 1.3605488657451452,
+                    "avg": 3.4715
+                  }
+                }
+              },
+              "base_type": "type/Float"
+            },
+            {
+              "description": "The date the product was added to our catalog.",
+              "semantic_type": "type/CreationTimestamp",
+              "table_id": 1,
+              "coercion_strategy": null,
+              "unit": "default",
+              "name": "CREATED_AT",
+              "settings": null,
+              "source": "fields",
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                64,
+                {
+                  "temporal-unit": "default"
+                }
+              ],
+              "effective_type": "type/DateTime",
+              "nfc_path": null,
+              "parent_id": null,
+              "id": 64,
+              "position": 7,
+              "visibility_type": "normal",
+              "display_name": "Created At",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 200,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/DateTime": {
+                    "earliest": "2022-04-26T19:29:55.147Z",
+                    "latest": "2025-04-15T13:34:19.931Z"
+                  }
+                }
+              },
+              "base_type": "type/DateTime"
+            }
+          ],
+          "can_write": true,
+          "database_id": 1,
+          "enable_embedding": false,
+          "collection_id": null,
+          "query_type": "query",
+          "name": "サンプルの商品",
+          "query_average_duration": null,
+          "creator_id": 1,
+          "moderation_reviews": [],
+          "updated_at": "2026-12-01T22:53:11.393452Z",
+          "made_public_by_id": null,
+          "embedding_params": null,
+          "cache_ttl": null,
+          "dataset_query": {
+            "database": 1,
+            "type": "query",
+            "query": {
+              "source-table": 1
+            }
+          },
+          "id": 11,
+          "parameter_mappings": [],
+          "display": "table",
+          "entity_id": "0JtpUMuOsYmGvBLz-PMvH",
+          "collection_preview": true,
+          "visualization_settings": {},
+          "metabase_version": "v0.48.5 (dab12cf)",
+          "parameters": [],
+          "dataset": false,
+          "created_at": "2026-12-01T22:53:11.393452Z",
+          "public_uuid": null
+        },
+        "updated_at": "2026-12-01T22:53:11.506547Z",
+        "col": 0,
+        "id": 6,
+        "parameter_mappings": [],
+        "card_id": 11,
+        "entity_id": "hU3HdpDBDOYanUFesYQ4e",
+        "visualization_settings": {},
+        "size_y": 4,
+        "dashboard_id": 2,
+        "created_at": "2026-12-01T22:53:11.506547Z",
+        "row": 0
+      }
+    ],
+    "param_values": null,
+    "can_write": true,
+    "tabs": [],
+    "enable_embedding": false,
+    "collection_id": null,
+    "show_in_getting_started": false,
+    "name": "サンプルだけのダッシュボード",
+    "caveats": null,
+    "collection_authority_level": null,
+    "creator_id": 1,
+    "updated_at": "2026-12-01T22:53:11.448366Z",
+    "made_public_by_id": null,
+    "embedding_params": null,
+    "cache_ttl": null,
+    "id": 2,
+    "position": null,
+    "entity_id": "fzm0cqFTgqrKhgrBhHlLw",
+    "param_fields": null,
+    "last-edit-info": {
+      "id": 1,
+      "email": "admin@example.com",
+      "first_name": "Admin",
+      "last_name": "User",
+      "timestamp": "2026-12-01T22:53:11.548714Z"
+    },
+    "collection": {
+      "metabase.models.collection.root/is-root?": true,
+      "authority_level": null,
+      "name": "分析",
+      "is_personal": false,
+      "id": "root",
+      "can_write": true
+    },
+    "parameters": [],
+    "auto_apply_filters": true,
+    "created_at": "2026-12-01T22:53:11.448366Z",
+    "public_uuid": null,
+    "points_of_interest": null
+  },
+  {
+    "description": null,
+    "archived": false,
+    "collection_position": null,
+    "dashcards": [
+      {
+        "size_x": 12,
+        "dashboard_tab_id": 1,
+        "series": [],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "description": null,
+          "archived": false,
+          "collection_position": null,
+          "table_id": null,
+          "result_metadata": [
+            {
+              "display_name": "name",
+              "field_ref": [
+                "field",
+                "name",
+                {
+                  "base-type": "type/Text"
+                }
+              ],
+              "name": "name",
+              "base_type": "type/Text",
+              "effective_type": "type/Text",
+              "semantic_type": "type/Name",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 3,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 5.0
+                  }
+                }
+              }
+            },
+            {
+              "display_name": "prefecture",
+              "field_ref": [
+                "field",
+                "prefecture",
+                {
+                  "base-type": "type/Text"
+                }
+              ],
+              "name": "prefecture",
+              "base_type": "type/Text",
+              "effective_type": "type/Text",
+              "semantic_type": null,
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 3,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 3.0
+                  }
+                }
+              }
+            },
+            {
+              "display_name": "qty",
+              "field_ref": [
+                "field",
+                "qty",
+                {
+                  "base-type": "type/BigInteger"
+                }
+              ],
+              "name": "qty",
+              "base_type": "type/BigInteger",
+              "effective_type": "type/BigInteger",
+              "semantic_type": null,
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 3,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Number": {
+                    "min": 2.0,
+                    "q1": 2.75,
+                    "q3": 9.5,
+                    "max": 11.0,
+                    "sd": 4.58257569495584,
+                    "avg": 6.0
+                  }
+                }
+              }
+            }
+          ],
+          "can_write": true,
+          "database_id": 2,
+          "enable_embedding": false,
+          "collection_id": 3,
+          "query_type": "native",
+          "name": "都道府県別の顧客（SQL）",
+          "query_average_duration": 30,
+          "creator_id": 1,
+          "moderation_reviews": [],
+          "updated_at": "2026-12-01T21:31:40.297191Z",
+          "made_public_by_id": null,
+          "embedding_params": null,
+          "cache_ttl": null,
+          "dataset_query": {
+            "database": 2,
+            "type": "native",
+            "native": {
+              "query": "SELECT customers.name, customers.prefecture, sum(o.quantity) AS qty FROM customers JOIN orders o ON o.customer_id=customers.id WHERE {{pref}} AND {{snippet: 有効な注文}} GROUP BY 1,2",
+              "template-tags": {
+                "pref": {
+                  "id": "aaaa-1111",
+                  "name": "pref",
+                  "display-name": "都道府県",
+                  "type": "dimension",
+                  "dimension": [
+                    "field",
+                    74,
+                    null
+                  ],
+                  "widget-type": "string/="
+                },
+                "snippet: 有効な注文": {
+                  "id": "bbbb-2222",
+                  "name": "snippet: 有効な注文",
+                  "display-name": "Snippet",
+                  "type": "snippet",
+                  "snippet-name": "有効な注文",
+                  "snippet-id": 1
+                }
+              }
+            }
+          },
+          "id": 3,
+          "parameter_mappings": [],
+          "display": "table",
+          "entity_id": "mHYkJ9FkCTQNQEg4ywHts",
+          "collection_preview": true,
+          "visualization_settings": {},
+          "metabase_version": "v0.48.5 (dab12cf)",
+          "parameters": [],
+          "dataset": false,
+          "created_at": "2026-12-01T21:31:26.392907Z",
+          "public_uuid": null
+        },
+        "updated_at": "2026-12-01T21:31:27.580475Z",
+        "col": 12,
+        "id": 2,
+        "parameter_mappings": [
+          {
+            "parameter_id": "p1",
+            "card_id": 3,
+            "target": [
+              "dimension",
+              [
+                "template-tag",
+                "pref"
+              ]
+            ]
+          }
+        ],
+        "card_id": 3,
+        "entity_id": "VqCdzr8PWMKo5SY0LYvRF",
+        "visualization_settings": {},
+        "size_y": 6,
+        "dashboard_id": 1,
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "row": 0
+      },
+      {
+        "size_x": 12,
+        "dashboard_tab_id": 1,
+        "series": [
+          {
+            "id": 6,
+            "name": "モデルからの合計数量",
+            "description": null,
+            "display": "scalar",
+            "dataset_query": {
+              "database": 2,
+              "type": "query",
+              "query": {
+                "source-table": "card__5",
+                "aggregation": [
+                  [
+                    "sum",
+                    [
+                      "field",
+                      "quantity",
+                      {
+                        "base-type": "type/Integer"
+                      }
+                    ]
+                  ]
+                ]
+              }
+            },
+            "visualization_settings": {},
+            "collection_id": 2,
+            "query_average_duration": 111
+          }
+        ],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "description": null,
+          "archived": false,
+          "collection_position": null,
+          "table_id": 9,
+          "result_metadata": [
+            {
+              "description": null,
+              "semantic_type": "type/Category",
+              "coercion_strategy": null,
+              "name": "category",
+              "settings": null,
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                83,
+                {
+                  "source-field": 75
+                }
+              ],
+              "effective_type": "type/Text",
+              "id": 83,
+              "visibility_type": "normal",
+              "display_name": "Product → Category",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 2,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 2.0
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "display_name": "カウント",
+              "semantic_type": "type/Quantity",
+              "field_ref": [
+                "aggregation",
+                0
+              ],
+              "name": "count",
+              "base_type": "type/BigInteger",
+              "effective_type": "type/BigInteger",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 1,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Number": {
+                    "min": 2.0,
+                    "q1": 2.0,
+                    "q3": 2.0,
+                    "max": 2.0,
+                    "sd": 0.0,
+                    "avg": 2.0
+                  }
+                }
+              }
+            }
+          ],
+          "can_write": true,
+          "database_id": 2,
+          "enable_embedding": false,
+          "collection_id": 2,
+          "query_type": "query",
+          "name": "カテゴリ別注文数",
+          "query_average_duration": 71,
+          "creator_id": 1,
+          "moderation_reviews": [],
+          "updated_at": "2026-12-01T21:31:39.7556Z",
+          "made_public_by_id": null,
+          "embedding_params": null,
+          "cache_ttl": null,
+          "dataset_query": {
+            "database": 2,
+            "type": "query",
+            "query": {
+              "source-table": 9,
+              "aggregation": [
+                [
+                  "count"
+                ]
+              ],
+              "breakout": [
+                [
+                  "field",
+                  83,
+                  {
+                    "source-field": 75
+                  }
+                ]
+              ]
+            }
+          },
+          "id": 1,
+          "parameter_mappings": [],
+          "display": "bar",
+          "entity_id": "cJ4BG1G0qN30kV2gW_dQu",
+          "collection_preview": true,
+          "visualization_settings": {},
+          "metabase_version": "v0.48.5 (dab12cf)",
+          "parameters": [],
+          "dataset": false,
+          "created_at": "2026-12-01T21:31:26.00835Z",
+          "public_uuid": null
+        },
+        "updated_at": "2026-12-01T21:31:27.580475Z",
+        "col": 0,
+        "id": 1,
+        "parameter_mappings": [],
+        "card_id": 1,
+        "entity_id": "ZEetk9HwBJFSw5-pAfLda",
+        "visualization_settings": {},
+        "size_y": 6,
+        "dashboard_id": 1,
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "row": 0
+      },
+      {
+        "size_x": 6,
+        "dashboard_tab_id": 2,
+        "series": [],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "description": null,
+          "archived": false,
+          "collection_position": null,
+          "table_id": 9,
+          "result_metadata": [
+            {
+              "display_name": "総数量",
+              "settings": null,
+              "field_ref": [
+                "aggregation",
+                0
+              ],
+              "name": "sum",
+              "base_type": "type/BigInteger",
+              "effective_type": "type/BigInteger",
+              "semantic_type": null,
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 1,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Number": {
+                    "min": 15.0,
+                    "q1": 15.0,
+                    "q3": 15.0,
+                    "max": 15.0,
+                    "sd": null,
+                    "avg": 15.0
+                  }
+                }
+              }
+            }
+          ],
+          "can_write": true,
+          "database_id": 2,
+          "enable_embedding": false,
+          "collection_id": 2,
+          "query_type": "query",
+          "name": "大口の注文の総数量",
+          "query_average_duration": 89,
+          "creator_id": 1,
+          "moderation_reviews": [],
+          "updated_at": "2026-12-01T21:31:40.123955Z",
+          "made_public_by_id": null,
+          "embedding_params": null,
+          "cache_ttl": null,
+          "dataset_query": {
+            "database": 2,
+            "type": "query",
+            "query": {
+              "source-table": 9,
+              "aggregation": [
+                [
+                  "metric",
+                  1
+                ]
+              ],
+              "filter": [
+                "segment",
+                1
+              ]
+            }
+          },
+          "id": 2,
+          "parameter_mappings": [],
+          "display": "scalar",
+          "entity_id": "kYNPytWL-xbxhh01z-5yz",
+          "collection_preview": true,
+          "visualization_settings": {},
+          "metabase_version": "v0.48.5 (dab12cf)",
+          "parameters": [],
+          "dataset": false,
+          "created_at": "2026-12-01T21:31:26.246476Z",
+          "public_uuid": null
+        },
+        "updated_at": "2026-12-01T21:31:27.580475Z",
+        "col": 12,
+        "id": 5,
+        "parameter_mappings": [],
+        "card_id": 2,
+        "entity_id": "yPyNWBm0IHnuSyM878ozv",
+        "visualization_settings": {},
+        "size_y": 4,
+        "dashboard_id": 1,
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "row": 2
+      },
+      {
+        "size_x": 12,
+        "dashboard_tab_id": 2,
+        "series": [],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "description": null,
+          "archived": false,
+          "collection_position": null,
+          "table_id": 10,
+          "result_metadata": [
+            {
+              "description": null,
+              "semantic_type": "type/PK",
+              "coercion_strategy": null,
+              "name": "id",
+              "settings": null,
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                72,
+                null
+              ],
+              "effective_type": "type/Integer",
+              "id": 72,
+              "visibility_type": "normal",
+              "display_name": "ID",
+              "fingerprint": null,
+              "base_type": "type/Integer"
+            },
+            {
+              "description": null,
+              "semantic_type": "type/Name",
+              "coercion_strategy": null,
+              "name": "name",
+              "settings": null,
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                73,
+                null
+              ],
+              "effective_type": "type/Text",
+              "id": 73,
+              "visibility_type": "normal",
+              "display_name": "Name",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 3,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 5.0
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            },
+            {
+              "description": null,
+              "semantic_type": "type/State",
+              "coercion_strategy": null,
+              "name": "prefecture",
+              "settings": null,
+              "fk_target_field_id": null,
+              "field_ref": [
+                "field",
+                74,
+                null
+              ],
+              "effective_type": "type/Text",
+              "id": 74,
+              "visibility_type": "normal",
+              "display_name": "都道府県名",
+              "fingerprint": {
+                "global": {
+                  "distinct-count": 3,
+                  "nil%": 0.0
+                },
+                "type": {
+                  "type/Text": {
+                    "percent-json": 0.0,
+                    "percent-url": 0.0,
+                    "percent-email": 0.0,
+                    "percent-state": 0.0,
+                    "average-length": 3.0
+                  }
+                }
+              },
+              "base_type": "type/Text"
+            }
+          ],
+          "can_write": true,
+          "database_id": 2,
+          "enable_embedding": false,
+          "collection_id": 2,
+          "query_type": "query",
+          "name": "ダッシュボードの顧客一覧",
+          "query_average_duration": 90,
+          "creator_id": 1,
+          "moderation_reviews": [],
+          "updated_at": "2026-12-01T21:31:39.807591Z",
+          "made_public_by_id": null,
+          "embedding_params": null,
+          "cache_ttl": null,
+          "dataset_query": {
+            "database": 2,
+            "type": "query",
+            "query": {
+              "source-table": 10
+            }
+          },
+          "id": 9,
+          "parameter_mappings": [],
+          "display": "table",
+          "entity_id": "qTKTQOuruRTcmAwYa3Wvr",
+          "collection_preview": true,
+          "visualization_settings": {
+            "column_settings": {
+              "[\"ref\",[\"field\",73,null]]": {
+                "column_title": "顧客名"
+              }
+            }
+          },
+          "metabase_version": "v0.48.5 (dab12cf)",
+          "parameters": [],
+          "dataset": false,
+          "created_at": "2026-12-01T21:31:27.508386Z",
+          "public_uuid": null
+        },
+        "updated_at": "2026-12-01T21:31:27.580475Z",
+        "col": 0,
+        "id": 4,
+        "parameter_mappings": [
+          {
+            "parameter_id": "p1",
+            "card_id": 9,
+            "target": [
+              "dimension",
+              [
+                "field",
+                74,
+                null
+              ]
+            ]
+          }
+        ],
+        "card_id": 9,
+        "entity_id": "ojLm1ioSrQZ4w0qzdQIfg",
+        "visualization_settings": {},
+        "size_y": 6,
+        "dashboard_id": 1,
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "row": 2
+      },
+      {
+        "size_x": 24,
+        "dashboard_tab_id": 2,
+        "series": [],
+        "action_id": null,
+        "collection_authority_level": null,
+        "card": {
+          "query_average_duration": null
+        },
+        "updated_at": "2026-12-01T21:31:27.580475Z",
+        "col": 0,
+        "id": 3,
+        "parameter_mappings": [],
+        "card_id": null,
+        "entity_id": "MgcUNDRP6XJKqwV4OCiLr",
+        "visualization_settings": {
+          "virtual_card": {
+            "name": null,
+            "display": "text",
+            "visualization_settings": {},
+            "dataset_query": {},
+            "archived": false
+          },
+          "text": "## 説明\n架空のデータです"
+        },
+        "size_y": 2,
+        "dashboard_id": 1,
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "row": 0
+      }
+    ],
+    "param_values": {
+      "74": {
+        "field_id": 74,
+        "human_readable_values": [],
+        "values": [
+          "大阪府",
+          "東京都",
+          "福岡県"
+        ]
+      }
+    },
+    "can_write": true,
+    "tabs": [
+      {
+        "id": 1,
+        "dashboard_id": 1,
+        "name": "概要",
+        "position": 0,
+        "entity_id": "yyxrn-oraRP-lhcCEdStE",
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "updated_at": "2026-12-01T21:31:27.580475Z"
+      },
+      {
+        "id": 2,
+        "dashboard_id": 1,
+        "name": "詳細",
+        "position": 1,
+        "entity_id": "bgcFUYhwZpnXxf2lYVBoV",
+        "created_at": "2026-12-01T21:31:27.580475Z",
+        "updated_at": "2026-12-01T21:31:27.580475Z"
+      }
+    ],
+    "enable_embedding": false,
+    "collection_id": 2,
+    "show_in_getting_started": false,
+    "name": "営業ダッシュボード",
+    "caveats": null,
+    "collection_authority_level": null,
+    "creator_id": 1,
+    "updated_at": "2026-12-01T21:31:27.580475Z",
+    "made_public_by_id": null,
+    "embedding_params": null,
+    "cache_ttl": null,
+    "id": 1,
+    "position": null,
+    "entity_id": "VUAWS-mJp-3FnRkhhkPrH",
+    "param_fields": {
+      "74": {
+        "id": 74,
+        "table_id": 10,
+        "display_name": "都道府県名",
+        "base_type": "type/Text",
+        "semantic_type": "type/State",
+        "has_field_values": "list",
+        "name_field": null,
+        "dimensions": []
+      }
+    },
+    "last-edit-info": {
+      "id": 1,
+      "email": "admin@example.com",
+      "first_name": "Admin",
+      "last_name": "User",
+      "timestamp": "2026-12-01T21:31:27.721839Z"
+    },
+    "collection": {
+      "authority_level": null,
+      "description": "営業部の分析",
+      "archived": false,
+      "slug": "%E5%96%B6%E6%A5%AD%E9%83%A8",
+      "name": "営業部",
+      "personal_owner_id": null,
+      "type": null,
+      "id": 2,
+      "entity_id": "ke4rhGL5j0DJOecmofGsJ",
+      "location": "/",
+      "namespace": null,
+      "is_personal": false,
+      "created_at": "2026-12-01T21:31:25.599218Z"
+    },
+    "parameters": [
+      {
+        "id": "p1",
+        "name": "都道府県",
+        "slug": "pref",
+        "type": "string/=",
+        "sectionId": "string"
+      }
+    ],
+    "auto_apply_filters": true,
+    "created_at": "2026-12-01T21:31:27.403071Z",
+    "public_uuid": null,
+    "points_of_interest": null
+  }
+]

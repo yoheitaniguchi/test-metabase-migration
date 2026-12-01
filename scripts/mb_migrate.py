@@ -7,11 +7,13 @@ Metabase（OSS 版）のコンテンツを、REST API だけを使って旧環�
   import : 書き出した JSON を新環境に登録する（ID の付け替えも行う）
   verify : 新環境に移った件数と、質問が実行できるかを確かめる
 
+- 旧・新とも Metabase v0.48.5 で動作を確かめています（データソースは PostgreSQL 15）
 - Python 3.8 以上の標準ライブラリだけで動きます（pip install は不要です）
-- 接続先と API キーは環境変数で渡します
-    OLD_MB_URL / OLD_MB_API_KEY  … 旧環境（export で使う）
-    NEW_MB_URL / NEW_MB_API_KEY  … 新環境（import と verify で使う）
-  API キーが作れない古い版では、OLD_MB_USER / OLD_MB_PASSWORD（新環境なら NEW_…）でも動きます
+- 接続先とログインに使う管理者のメールアドレス・パスワードは、環境変数で渡します
+    OLD_MB_URL / OLD_MB_USER / OLD_MB_PASSWORD  … 旧環境（export で使う）
+    NEW_MB_URL / NEW_MB_USER / NEW_MB_PASSWORD  … 新環境（import と verify で使う）
+  v0.48 には API キーの機能がないので、ログインしてセッションを作ります。終わるとログアウトします
+  （API キーがある v0.49 以降では、OLD_MB_API_KEY / NEW_MB_API_KEY でも動きます）
 - 詳しい使い方は docs/metabase-migration-runbook.md を見てください
 """
 
@@ -58,17 +60,28 @@ FIELD_KEYS = [
 # ---------------------------------------------------------------------------
 # API の呼び出し
 # ---------------------------------------------------------------------------
+_SESSIONS = []  # 終わるときにログアウトするセッション
+
+
 class Metabase:
     def __init__(self, url, api_key, label, user=None, password=None):
         if not url or not (api_key or (user and password)):
-            sys.exit(f"[エラー] {label} の URL か API キーが設定されていません（環境変数を確認してください）")
+            sys.exit(f"[エラー] {label} の URL か、ログインに使うメールアドレス・パスワードが設定されていません"
+                     "（環境変数を確認してください）")
         self.url = url.rstrip("/")
         self.label = label
         self.headers = {"x-api-key": api_key} if api_key else {}
         if not api_key:
-            # API キーがない古い版（v0.49 より前）向け：ユーザー名とパスワードでセッションを作る
+            # v0.48 には API キーがないので、管理者のメールアドレスとパスワードでログインしてセッションを作る
             res = self.call("POST", "/api/session", {"username": user, "password": password})
             self.headers = {"X-Metabase-Session": res["id"]}
+            _SESSIONS.append(self)
+
+    def logout(self):
+        try:
+            self.call("DELETE", "/api/session", retry=1)
+        except RuntimeError:
+            pass  # ログアウトできなくても、セッションは期限が来れば消える
 
     def call(self, method, path, body=None, retry=None):
         # 作成の POST は、サーバー側で成功したあとに通信が切れると二重に作られるので、やり直さない
@@ -210,12 +223,26 @@ def cmd_export(args):
     save(os.path.join(out, "snippets.json"), snippets)
     log(f"  SQL スニペット: {len(snippets)} 件")
 
+    # セグメントとメトリック（v0.48 ではテーブルに付く。v0.50 以降の版では /api/metric がない）
+    table_ids = set()
+    for d in dbs:
+        md = load(os.path.join(out, f"metadata_db{d['id']}.json"))
+        table_ids.update(t["id"] for t in md["tables"])
+    for kind in ("segment", "metric"):
+        try:
+            items = as_list(mb.get(f"/api/{kind}"))
+        except RuntimeError:
+            items = []
+        items = [x for x in items if not x.get("archived") and x.get("table_id") in table_ids]
+        save(os.path.join(out, f"{kind}s.json"), items)
+        log(f"  {'セグメント' if kind == 'segment' else 'メトリック（テーブルに付くもの）'}: {len(items)} 件")
+
     col_ids = {c["id"] for c in cols}
 
     def in_scope(collection_id):
         return collection_id is None or collection_id in col_ids
 
-    # 質問・モデル・メトリクス（カード）
+    # 質問・モデル（カード）
     cards, skipped = [], []
     for c in mb.get("/api/card?f=all"):
         if c.get("archived"):
@@ -225,7 +252,7 @@ def cmd_export(args):
             continue
         cards.append(mb.get(f"/api/card/{c['id']}"))
     save(os.path.join(out, "cards.json"), cards)
-    log(f"  質問・モデル・メトリクス: {len(cards)} 件（個人用コレクションなどで対象外: {len(skipped)} 件）")
+    log(f"  質問・モデル: {len(cards)} 件（個人用コレクションなどで対象外: {len(skipped)} 件）")
     for c in skipped:
         log(f"    対象外: カード {c['id']}「{c['name']}」")
 
@@ -274,7 +301,8 @@ def run_card(mb, card_id):
 # ID の付け替え
 # ---------------------------------------------------------------------------
 class IdMap:
-    KINDS = ["database", "table", "field", "group", "user", "collection", "snippet", "card", "dashboard"]
+    KINDS = ["database", "table", "field", "group", "user", "collection", "snippet", "segment", "metric",
+             "card", "dashboard"]
 
     def __init__(self, path):
         self.path = path
@@ -316,9 +344,13 @@ def remap(obj, ids, where):
                     out.append(remap(v, ids, where))
             return out
         if len(obj) == 3 and obj[0] == "metric" and isinstance(obj[2], int):
+            # v0.50 以降のメトリック（質問の一種）：["metric", {...}, カードの ID]
             return [obj[0], remap(obj[1], ids, where), ids.get("card", obj[2], where)]
-        if len(obj) >= 2 and obj[0] in ("segment", "measure"):
-            ids.warnings.append(f"{where}: セグメント／メジャーの参照は自動で移せません。手で作り直してください")
+        if len(obj) == 2 and obj[0] in ("segment", "metric") and isinstance(obj[1], int):
+            # v0.48 のセグメントとメトリック（テーブルに付くもの）：["segment", ID]、["metric", ID]
+            return [obj[0], ids.get(obj[0], obj[1], where)]
+        if len(obj) >= 2 and obj[0] == "measure":
+            ids.warnings.append(f"{where}: メジャーの参照は自動で移せません。手で作り直してください")
         return [remap(v, ids, where) for v in obj]
 
     if isinstance(obj, dict):
@@ -380,8 +412,12 @@ def remap_result_metadata(cols, ids, where):
     """モデルの列の情報（表示名や説明の編集）を、新環境の ID に付け替えて引き継ぐ"""
     out = []
     for col in cols or []:
+        ref = col.get("field_ref")
+        # 列の ID か（v0.48 では source が null のことがあるので、field_ref が同じ ID の列を指しているかでも判断する）
+        is_field = col.get("source") == "fields" or (
+            isinstance(ref, list) and len(ref) >= 2 and ref[0] == "field" and ref[1] == col.get("id"))
         col = remap(col, ids, where)
-        if isinstance(col.get("id"), int) and col.get("source") == "fields":
+        if isinstance(col.get("id"), int) and is_field:
             col["id"] = ids.get("field", col["id"], where)
         out.append(col)
     return out
@@ -628,6 +664,38 @@ def import_snippets(src, mb, ids):
     log(f"  SQL スニペット: {created} 件を作成しました")
 
 
+def import_segments_metrics(src, mb, ids):
+    """セグメントとメトリック（v0.48 の、テーブルに付くもの）を、テーブルと列の ID を付け替えて作る"""
+    for kind, label in (("segment", "セグメント"), ("metric", "メトリック")):
+        items = load(os.path.join(src, f"{kind}s.json"), [])
+        created = 0
+        for x in items:
+            if ids.has(kind, x["id"]):
+                continue
+            where = f"{label}「{x['name']}」"
+            table, miss = remap_tracked({"table_id": x["table_id"]}, ids, where)
+            definition, miss2 = remap_tracked(x.get("definition") or {}, ids, where)
+            if miss or miss2:
+                msg = f"{where}: 新環境に対応するテーブル・列がないため作成しませんでした（{', '.join(sorted(set(miss + miss2)))}）"
+                ids.warnings.append(msg)
+                log(f"    [対象外] {msg}")
+                continue
+            body = {"name": x["name"], "description": x.get("description"),
+                    "table_id": table["table_id"], "definition": definition}
+            for k in ("caveats", "points_of_interest", "how_is_this_calculated", "show_in_getting_started"):
+                if x.get(k) is not None:
+                    body[k] = x[k]
+            try:
+                nx = mb.post(f"/api/{kind}", body)
+            except RuntimeError as e:
+                ids.warnings.append(f"{where}: 作成に失敗しました: {e}")
+                log(f"    [失敗] {where}: {e}")
+                continue
+            ids.set(kind, x["id"], nx["id"])
+            created += 1
+        log(f"  {label}: {created} 件を作成しました")
+
+
 def col_id(ids, old, where):
     return None if old is None else ids.get("collection", old, where)
 
@@ -711,6 +779,8 @@ def import_cards(src, mb, ids, db_map):
         }
         if c.get("dashboard_id") and ids.has("dashboard", c["dashboard_id"]):
             body["dashboard_id"] = ids.m["dashboard"][c["dashboard_id"]]
+        if card_type == "model":
+            body["dataset"] = True  # v0.48 はモデルを dataset: true で表す（type は v0.49 以降）
         if card_type == "model" and c.get("result_metadata"):
             body["result_metadata"] = remap_result_metadata(c["result_metadata"], ids, where)
         if c.get("cache_ttl"):
@@ -723,7 +793,7 @@ def import_cards(src, mb, ids, db_map):
             continue
         ids.set("card", cid, nc["id"])
         created += 1
-    log(f"  質問・モデル・メトリクス: {created} 件を作成しました")
+    log(f"  質問・モデル: {created} 件を作成しました")
     by_db = {}
     for c in skipped:
         by_db.setdefault(card_db(c), []).append(c)
@@ -851,8 +921,10 @@ def import_permissions(src, mb, ids):
                 dbid = int(dbid)
                 if not ids.has("database", dbid):
                     continue
-                if "data" in perms:
-                    ids.warnings.append("データの権限が古い版の形式です（v0.50 より前）。管理 > 権限 で手で設定してください")
+                if "data" in perms or "view-data" not in perms and "create-queries" not in perms:
+                    # v0.49 以前の形式：data（native と schemas）、download、data-model、details
+                    new_dbs[str(ids.m["database"][dbid])] = old_format_perms(perms, ids, ids.m["database"][dbid],
+                                                                              new_tables)
                     continue
                 p = {}
                 for k in ("view-data", "create-queries"):
@@ -891,6 +963,34 @@ def import_permissions(src, mb, ids):
         log(f"  データの権限: {len(groups)} グループ分を反映しました")
 
 
+def old_format_perms(perms, ids, new_db, new_tables):
+    """v0.49 以前の形式のデータの権限を、新DBのテーブル ID に付け替える。
+    data = {"native": "write"|"none", "schemas": "all"|"none"|{スキーマ名: "all"|"none"|{テーブル ID: 値}}}。
+    data がないグループは「権限なし」。download・data-model・details は OSS 版では変えられない（有償版の機能）ので送らない"""
+    data = perms.get("data")
+    if not isinstance(data, dict):
+        return {"data": {"native": "none", "schemas": "none"}}
+    nd = dict(data)
+    schemas = data.get("schemas")
+    if isinstance(schemas, dict):
+        ns = {}
+        for schema, sv in schemas.items():
+            if not isinstance(sv, dict):
+                ns[schema] = sv
+                continue
+            # テーブル単位の指定では、書いていないテーブルが「なし」にならないので、新DBの全テーブルを並べる
+            tables = {str(t): "none" for t in new_tables.get((new_db, schema), [])}
+            for t, tv in sv.items():
+                if not ids.has("table", int(t)):
+                    ids.warnings.append(f"データの権限: テーブル {t} が新DBにないので、その権限は移していません")
+                    continue
+                tables[str(ids.m["table"][int(t)])] = tv
+            ns[schema] = tables
+        nd["schemas"] = ns
+    nd.setdefault("native", "none")
+    return {"data": nd}
+
+
 def cmd_import(args):
     mb = new_mb()
     src = args.src
@@ -903,26 +1003,28 @@ def cmd_import(args):
     log(f"新環境に接続しました（Metabase {(props.get('version') or {}).get('tag')}）")
     log(f"移行元の書き出し: {load(os.path.join(src, 'meta.json'))}")
 
-    log("[1/8] データベースの対応づけとメタデータ")
+    log("[1/9] データベースの対応づけとメタデータ")
     for old_md, new_md in build_metadata_maps(src, mb, ids, db_map):
         if not args.skip_metadata:
             apply_metadata(mb, ids, old_md, new_md)
-    log("[2/8] グループとユーザー")
+    log("[2/9] グループとユーザー")
     if args.skip_users:
         log("  --skip-users が指定されたので、ユーザーとグループは移しません")
     else:
         import_groups_users(src, mb, ids)
-    log("[3/8] 設定")
+    log("[3/9] 設定")
     import_settings(src, mb, ids)
-    log("[4/8] コレクション")
+    log("[4/9] コレクション")
     import_collections(src, mb, ids)
-    log("[5/8] SQL スニペット")
+    log("[5/9] SQL スニペット")
     import_snippets(src, mb, ids)
-    log("[6/8] ダッシュボードの枠")
+    log("[6/9] セグメントとメトリック")
+    import_segments_metrics(src, mb, ids)
+    log("[7/9] ダッシュボードの枠")
     import_dashboard_shells(src, mb, ids, db_map)
-    log("[7/8] 質問・モデル・メトリクス")
+    log("[8/9] 質問・モデル")
     import_cards(src, mb, ids, db_map)
-    log("[8/8] ダッシュボードの中身と権限")
+    log("[9/9] ダッシュボードの中身と権限")
     import_dashboards(src, mb, ids)
     if args.skip_users:
         log("  --skip-users が指定されたので、権限は移しません")
@@ -957,6 +1059,8 @@ def cmd_verify(args):
     log(f"  コレクション        : {len(cols)} → {len(ids.m['collection'])}")
     log(f"  質問・モデル等      : {len(cards)} → {len(ids.m['card'])}")
     log(f"  ダッシュボード      : {len(dashes)} → {len(ids.m['dashboard'])}")
+    for kind, label in (("segment", "セグメント"), ("metric", "メトリック")):
+        log(f"  {label:<14}: {len(load(os.path.join(src, f'{kind}s.json'), []))} → {len(ids.m[kind])}")
 
     log("■ 質問の実行（新環境）")
     ok = ng = diff = both = 0
@@ -1029,6 +1133,9 @@ def main():
         args.func(args)
     except RuntimeError as err:
         sys.exit(f"[エラー] {err}")
+    finally:
+        for mb in _SESSIONS:
+            mb.logout()
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ Metabase（OSS 版）を、旧環境から新環境へ移すための手順書�
 ## 使い方の要点（API 方式）
 
 ```bash
-source env.sh                                   # 接続先と API キー（手順書 6.2）
+source env.sh                                   # 接続先とログインする管理者（手順書 6.2）
 python3 scripts/mb_migrate.py export --run-queries
 python3 scripts/mb_migrate.py import --db-map <旧DBのID>:<新DBのID>
 python3 scripts/mb_migrate.py verify
@@ -40,6 +40,7 @@ bash scripts/build_html.sh docs/metabase-migration-runbook-appdb.md # 1 つだ�
 
 ## 動作を確かめた環境
 
-- Metabase OSS v0.65.7.4（旧・新とも）、データの DB は PostgreSQL 16
-- 架空のデータで、質問（クエリビルダー・SQL・フィールドフィルター・スニペット）、モデル（列の表示名の編集を含む）、モデルを元にした質問、ダッシュボード（タブ・フィルター・テキストカード・ダッシュボード専用の質問）、テーブルと列のメタデータ、設定、グループ・ユーザー、コレクションとデータの権限が移ることを確かめています
+- API 方式（手順書と `scripts/mb_migrate.py`）：Metabase OSS v0.48.5（旧・新とも）、データの DB は PostgreSQL 15
+- 架空のデータで、質問（クエリビルダー・SQL・フィールドフィルター・スニペット）、モデル（列の表示名の編集を含む）、モデルを元にした質問、セグメントとメトリック、ダッシュボード（タブ・フィルター・テキストカード・ダッシュボード専用の質問）、テーブルと列のメタデータ、設定、グループ・ユーザー、コレクションとデータの権限が移ることを確かめています
 - 新環境ではテーブルと列の ID が旧環境と違う状態にして、ID の付け替えを確かめています
+- 内部 DB の複製方式（appdb の手順書）とデータソース付け替えアプリは、Metabase OSS v0.65.7.4・PostgreSQL 16 で確かめたままです

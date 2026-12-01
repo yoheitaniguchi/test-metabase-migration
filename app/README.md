@@ -52,8 +52,6 @@ METABASE_URL=https://metabase.example.com npm run dev    # http://localhost:5173
 
 旧 Metabase の中身を、新 Metabase へ移す画面です。Python の移行スクリプト（`scripts/mb_migrate.py`）と同じことを画面で行います。設計書：<https://claude.ai/artifact/8rDTd7Vb7GWsr38cwgodQy>
 
-今できるのは、読むだけの部分（接続、旧環境の読み出し、棚卸しの一覧）です。新環境への登録（import）と確認（verify）は、次の段階で足します。
-
 旧と新の 2 台に中継でつなぐので、`OLD_METABASE_URL` と `NEW_METABASE_URL` を付けて起動します。
 
 ```bash
@@ -64,11 +62,18 @@ OLD_METABASE_URL=https://metabase-old.example.com NEW_METABASE_URL=https://metab
 
 | ステップ | すること | Metabase を変えるか |
 |---|---|---|
-| 0 接続 | 旧と新に、それぞれ管理者でログインする | 変えない |
+| 0 接続 | 旧と新に、それぞれ管理者でログインする。旧と新が同じ Metabase なら先へ進めない | 変えない |
 | 1 旧環境の読み出し | Python の export と同じ中身を読み出す。JSON で保存できる。前に保存した JSON や、Python で書き出したフォルダから始めることもできる | 変えない（「質問を実行して行数を数える」を選んだときだけ、旧環境で質問を実行する） |
 | 2 棚卸し | Python の inventory と同じ 6 つの一覧を出し、CSV で保存する | 変えない |
+| 3 データソースの対応 | 旧の DB ごとに、新のどの DB へ移すかを選ぶ（Python の `--db-map`）。名前とエンジンが同じ DB ははじめから選ぶ。選ぶと、テーブルと列がスキーマと名前で対応づけられるかを見せる | 変えない |
+| 4 移行内容の確認 | 9 段階ごとに、作る数・済んでいる数・移さないもの（DB を選んでいない質問、移せる質問がないダッシュボード、購読・アラートなど）を見せる。前の実行の記録を読み込んで、続きから実行することもできる | 変えない |
+| 5 実行 | Python の import と同じ 9 段階で新環境に作る。進み具合・ログ・注意を見せ、終わったとき・止めたとき・失敗したときに、移行の記録（JSON）を保存する | **変える**（新環境だけ） |
+| 6 確認 | Python の verify と同じ。件数を比べ、移した質問を新環境で実行して旧環境の行数と比べ、ダッシュボードのカードの数を比べる。結果は `verify_report.json` と同じ形で保存できる | 変えない（質問を実行する） |
 
-棚卸しの CSV は、Python で作ったものと 1 文字も違わないことを確かめています（`test/inventory.test.ts`。v0.48.5 の検証環境を Python で書き出したものを `test/fixtures/v048-export/` に置いています）。
+- **Python と同じ結果になります**。v0.48.5 の検証環境で、同じ読み出しを画面と Python（`--db-map 2:3`）でそれぞれまっさらな新環境へ移し、新環境の中身（コレクション・質問・ダッシュボード・セグメント・メトリック・スニペット・グループ・ユーザー・権限・設定・メタデータ）、ID の対応表、verify の結果が同じになることを確かめています（違ったのは、質問の実行時間など実行のたびに変わる値だけ）
+- **途中で止めても、続きから実行できます**。作ったものは移行の記録の ID の対応表に入り、対応表にあるものは作らずに飛ばします。「途中で止める」は、送っている途中の登録が終わってから止めます（止めた登録が Metabase 側でだけ作られて、記録に残らないことを防ぐため）。画面を閉じたあとは、ステップ 4 で記録の JSON を読み込みます。Python の `id_map.json` も読み込めます。質問を作っている途中で止めて続きから実行し、Python で移したものと同じになることも確かめています
+- 元に戻す機能はありません。やり直すときは、新環境を作り直します（手順書の 10.2）
+- 棚卸しの CSV は、Python で作ったものと 1 文字も違わないことを確かめています（`test/inventory.test.ts`。v0.48.5 の検証環境を Python で書き出したものを `test/fixtures/v048-export/` に置いています）
 
 ## 書き換えるもの
 
@@ -98,7 +103,8 @@ npm run lint && npm run typecheck && npm test && npm run build
 - `src/core/`：対応づけ・書き換え・計画・記録（画面に依存しない。`test/` にテスト）
 - `src/api/`：Metabase API の呼び出し、実行と元に戻す処理
 - `src/steps/`：ステップごとの画面
-- `src/core/migrate/`・`src/api/migrate/`・`src/steps/migrate/`：環境の移行（読み出しの中身の形、棚卸しの一覧、旧環境からの読み出し、画面）
+- `src/core/migrate/`・`src/api/migrate/`・`src/steps/migrate/`：環境の移行（読み出しの中身の形、棚卸しの一覧、ID の対応表と付け替え、移行の記録、旧環境からの読み出し、新環境への登録と確認、画面）
+- `test/importNew.test.ts`：環境の移行の登録と確認（ID の付け替え、権限、途中で止めて続きから実行しても重複しないこと）
 - `test/inventory.test.ts`：棚卸しの CSV を Python のものと突き合わせる
 - `test/fixtures/`：検証用の Metabase（v0.65.7.4、架空のデータ）から取り出した定義
 - `test/v048.test.ts`：v0.48.5 に合わせた点（古い形式の権限、`dataset: true` のモデル、テーブルに付くセグメント・メトリック、ログイン）の確認
@@ -110,6 +116,14 @@ npm run lint && npm run typecheck && npm test && npm run build
 ![環境の移行：旧と新につなぐ](docs/migrate-connect.png)
 
 ![環境の移行：棚卸しの一覧](docs/migrate-inventory.png)
+
+![環境の移行：データソースの対応](docs/migrate-dbmap.png)
+
+![環境の移行：移行内容の確認](docs/migrate-plan.png)
+
+![環境の移行：実行（途中で止めたところ）](docs/migrate-run.png)
+
+![環境の移行：確認](docs/migrate-verify.png)
 
 ![ステップ 0：v0.48.5 にメールアドレスとパスワードでつないだところ](docs/step0-connect-v048.png)
 

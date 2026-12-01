@@ -12,7 +12,7 @@ import type { Json, JsonObject } from '../../core/types';
 import { MetabaseError, type Metabase } from '../metabase';
 
 // 一覧の API は、版によって配列か { data: [...] } で返る
-const asList = (r: unknown): JsonObject[] => {
+export const asList = (r: unknown): JsonObject[] => {
   if (r && typeof r === 'object' && !Array.isArray(r) && Array.isArray((r as { data?: unknown }).data))
     return (r as { data: JsonObject[] }).data;
   return Array.isArray(r) ? (r as JsonObject[]) : [];

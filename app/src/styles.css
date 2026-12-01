@@ -133,3 +133,17 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
   .diff { grid-template-columns: 1fr; }
   .grid { display: block; overflow-x: auto; }
 }
+/* 最初の画面と、環境の移行 */
+.home { max-width: 760px; margin: 0 auto; padding: 48px 24px; }
+.home h1 { margin: 0 0 4px; font-size: 24px; }
+.choices { display: grid; gap: 12px; margin-top: 16px; }
+.choice { display: grid; gap: 4px; text-align: left; padding: 16px 18px; border-radius: 10px; background: var(--surface); }
+.choice strong { font-size: 16px; }
+.choice span { color: var(--muted); font-weight: 400; }
+.choice:hover { border-color: var(--accent); }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.two-col .box { margin: 0; }
+.two-col .form { max-width: none; }
+.scroll-x { overflow-x: auto; max-height: 70vh; overflow-y: auto; }
+.scroll-x th { white-space: nowrap; }
+.cell { white-space: pre-wrap; min-width: 6em; max-width: 420px; font-size: 12.5px; }

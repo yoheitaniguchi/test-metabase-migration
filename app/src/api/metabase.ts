@@ -94,6 +94,9 @@ export class Metabase {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        // Metabase がログインで返すクッキーは使わない（送らず、受け取らない）。
+        // 旧と新の 2 台に中継でつなぐと、同じ場所（localhost）のクッキーが上書きされ、もう一方の呼び出しが 401 になるため
+        credentials: 'omit',
         signal: ctrl.signal,
       });
       text = await res.text();
@@ -107,8 +110,8 @@ export class Metabase {
         );
       throw new MetabaseError(
         this.base !== this.url
-          ? `${this.url} に接続できません。開発サーバーを起動したときの METABASE_URL が正しいか、Metabase が動いているかを確かめてください`
-          : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 など、localhost からの呼び出しを許していない版では、METABASE_URL を付けて開発サーバーを起動します（README）`,
+          ? `${this.url} に接続できません。開発サーバーを起動したときの URL の環境変数（METABASE_URL など）が正しいか、Metabase が動いているかを確かめてください`
+          : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 など、localhost からの呼び出しを許していない版では、中継の URL の環境変数（付け替えは METABASE_URL、環境の移行は OLD_METABASE_URL・NEW_METABASE_URL）を付けて開発サーバーを起動します（README）`,
         0,
       );
     } finally {
@@ -138,6 +141,12 @@ export class Metabase {
 
   currentUser = () =>
     this.get<{ id: number; email: string; common_name?: string; is_superuser: boolean }>('/api/user/current');
+
+  // この Metabase に固有の ID（site-uuid）。旧と新が同じ Metabase かを見分けるのに使う
+  siteUuid = async () => {
+    const p = await this.get<{ 'site-uuid'?: string }>('/api/session/properties');
+    return p['site-uuid'] ?? '';
+  };
 
   version = async () => {
     const p = await this.get<{ version?: { tag?: string } }>('/api/session/properties');

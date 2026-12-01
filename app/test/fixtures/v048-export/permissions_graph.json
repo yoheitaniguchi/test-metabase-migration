@@ -1,0 +1,65 @@
+{
+  "revision": 1,
+  "groups": {
+    "2": {
+      "1": {
+        "data": {
+          "native": "write",
+          "schemas": "all"
+        },
+        "download": {
+          "native": "full",
+          "schemas": "full"
+        },
+        "data-model": {
+          "schemas": "all"
+        },
+        "details": "yes"
+      },
+      "2": {
+        "data": {
+          "native": "write",
+          "schemas": "all"
+        },
+        "download": {
+          "native": "full",
+          "schemas": "full"
+        },
+        "data-model": {
+          "schemas": "all"
+        },
+        "details": "yes"
+      }
+    },
+    "1": {
+      "2": {
+        "download": {
+          "native": "full",
+          "schemas": "full"
+        }
+      },
+      "1": {
+        "download": {
+          "native": "full",
+          "schemas": "full"
+        },
+        "data": {
+          "native": "write",
+          "schemas": "all"
+        }
+      }
+    },
+    "3": {
+      "2": {
+        "data": {
+          "schemas": {
+            "public": {
+              "9": "all",
+              "10": "all"
+            }
+          }
+        }
+      }
+    }
+  }
+}

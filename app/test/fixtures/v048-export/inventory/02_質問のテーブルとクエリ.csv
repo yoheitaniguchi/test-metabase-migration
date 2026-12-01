@@ -1,0 +1,15 @@
+﻿ID,名前,種類,コレクション,データソース,作り方,使うテーブル,使う列,元の質問・セグメントなど,載っているダッシュボード,表示の形,クエリ（SQL の本文か、クエリビルダーの定義）
+1,カテゴリ別注文数,質問,営業部,販売DB,クエリビルダー,"public.orders
+public.products","public.products.category
+public.orders.product_id",,営業ダッシュボード,bar,"{""source-table"": 9, ""aggregation"": [[""count""]], ""breakout"": [[""field"", 83, {""source-field"": 75}]]}"
+2,大口の注文の総数量,質問,営業部,販売DB,クエリビルダー,public.orders,,"集計: メトリック「総数量」
+絞り込み: セグメント「大口の注文」",営業ダッシュボード,scalar,"{""source-table"": 9, ""aggregation"": [[""metric"", 1]], ""filter"": [""segment"", 1]}"
+3,都道府県別の顧客（SQL）,質問,営業部 / 月次レポート,販売DB,SQL,"public.customers
+public.orders",public.customers.prefecture,スニペット「有効な注文」,営業ダッシュボード,table,"SELECT customers.name, customers.prefecture, sum(o.quantity) AS qty FROM customers JOIN orders o ON o.customer_id=customers.id WHERE {{pref}} AND {{snippet: 有効な注文}} GROUP BY 1,2"
+4,必須変数つきSQL,質問,営業部 / 月次レポート,販売DB,SQL,public.orders,,,,table,SELECT * FROM orders WHERE quantity > {{min_q}}
+5,注文モデル,モデル,営業部,販売DB,クエリビルダー,public.orders,,,,table,"{""source-table"": 9}"
+6,モデルからの合計数量,質問,営業部,販売DB,クエリビルダー,,,元の質問・モデル: 注文モデル（5）,,scalar,"{""source-table"": ""card__5"", ""aggregation"": [[""sum"", [""field"", ""quantity"", {""base-type"": ""type/Integer""}]]]}"
+7,リンク元の質問,質問,営業部,販売DB,クエリビルダー,public.products,,,,table,"{""source-table"": 11}"
+8,あとで作るリンク先,質問,営業部,販売DB,クエリビルダー,public.customers,,,,table,"{""source-table"": 10}"
+9,ダッシュボードの顧客一覧,質問,営業部,販売DB,クエリビルダー,public.customers,,,営業ダッシュボード,table,"{""source-table"": 10}"
+11,サンプルの商品,質問,（ルート）,Sample Database,クエリビルダー,PUBLIC.PRODUCTS,,,サンプルだけのダッシュボード,table,"{""source-table"": 1}"

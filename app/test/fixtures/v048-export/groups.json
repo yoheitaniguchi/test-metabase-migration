@@ -1,0 +1,17 @@
+[
+  {
+    "id": 2,
+    "name": "Administrators",
+    "member_count": 1
+  },
+  {
+    "id": 1,
+    "name": "All Users",
+    "member_count": 2
+  },
+  {
+    "id": 3,
+    "name": "営業チーム",
+    "member_count": 2
+  }
+]

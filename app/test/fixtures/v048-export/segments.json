@@ -1,0 +1,78 @@
+[
+  {
+    "description": "数量 5 以上",
+    "archived": false,
+    "table_id": 9,
+    "definition": {
+      "source-table": 9,
+      "filter": [
+        ">=",
+        [
+          "field",
+          77,
+          null
+        ],
+        5
+      ]
+    },
+    "creator": {
+      "email": "admin@example.com",
+      "first_name": "Admin",
+      "last_login": "2026-12-01T22:53:16.456242Z",
+      "is_qbnewb": true,
+      "is_superuser": true,
+      "id": 1,
+      "last_name": "User",
+      "date_joined": "2026-12-01T21:30:52.890072Z",
+      "common_name": "Admin User"
+    },
+    "definition_description": "Quantityは5以上であるでフィルタリング",
+    "show_in_getting_started": false,
+    "name": "大口の注文",
+    "caveats": "返品を含む",
+    "creator_id": 1,
+    "updated_at": "2026-12-01T21:31:25.842318Z",
+    "id": 1,
+    "entity_id": "I8FnmPxGvQk1EbtIAxzHv",
+    "created_at": "2026-12-01T21:31:25.714099Z",
+    "points_of_interest": "月末に増える"
+  },
+  {
+    "description": null,
+    "archived": false,
+    "table_id": 1,
+    "definition": {
+      "source-table": 1,
+      "filter": [
+        ">",
+        [
+          "field",
+          59,
+          null
+        ],
+        50
+      ]
+    },
+    "creator": {
+      "email": "admin@example.com",
+      "first_name": "Admin",
+      "last_login": "2026-12-01T22:53:16.456242Z",
+      "is_qbnewb": true,
+      "is_superuser": true,
+      "id": 1,
+      "last_name": "User",
+      "date_joined": "2026-12-01T21:30:52.890072Z",
+      "common_name": "Admin User"
+    },
+    "definition_description": "Priceは50より大きいでフィルタリング",
+    "show_in_getting_started": false,
+    "name": "高い商品",
+    "caveats": null,
+    "creator_id": 1,
+    "updated_at": "2026-12-01T22:53:11.323118Z",
+    "id": 2,
+    "entity_id": "ClRylhJ0OeEhB3teQZ6x9",
+    "created_at": "2026-12-01T22:53:11.323118Z",
+    "points_of_interest": null
+  }
+]

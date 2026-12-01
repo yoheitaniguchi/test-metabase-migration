@@ -1,5 +1,12 @@
 # データソース付け替えアプリ
 
+最初の画面で、次の 2 つのどちらをするかを選びます。
+
+- **データソースの付け替え**：同じ Metabase の中で、データソースを向け直す（この README の大部分）
+- **環境の移行**：旧 Metabase の中身を新 Metabase へ移す（Python の `scripts/mb_migrate.py` と同じこと。下の「環境の移行」）
+
+## データソースの付け替え
+
 同じ Metabase の中で、**旧データソース**を使っている質問・ダッシュボード・メタデータ・権限を、**新データソース**へ向け直す画面です。
 旧と新の両方を Metabase にデータソースとして登録してある状態から始めます。テーブルと列は名前で対応づけ、旧の ID を新の ID に付け替えます。
 
@@ -41,6 +48,28 @@ METABASE_URL=https://metabase.example.com npm run dev    # http://localhost:5173
 
 旧データソースの登録は消しません。
 
+## 環境の移行
+
+旧 Metabase の中身を、新 Metabase へ移す画面です。Python の移行スクリプト（`scripts/mb_migrate.py`）と同じことを画面で行います。設計書：<https://claude.ai/artifact/8rDTd7Vb7GWsr38cwgodQy>
+
+今できるのは、読むだけの部分（接続、旧環境の読み出し、棚卸しの一覧）です。新環境への登録（import）と確認（verify）は、次の段階で足します。
+
+旧と新の 2 台に中継でつなぐので、`OLD_METABASE_URL` と `NEW_METABASE_URL` を付けて起動します。
+
+```bash
+cd app
+npm ci
+OLD_METABASE_URL=https://metabase-old.example.com NEW_METABASE_URL=https://metabase-new.example.com npm run dev
+```
+
+| ステップ | すること | Metabase を変えるか |
+|---|---|---|
+| 0 接続 | 旧と新に、それぞれ管理者でログインする | 変えない |
+| 1 旧環境の読み出し | Python の export と同じ中身を読み出す。JSON で保存できる。前に保存した JSON や、Python で書き出したフォルダから始めることもできる | 変えない（「質問を実行して行数を数える」を選んだときだけ、旧環境で質問を実行する） |
+| 2 棚卸し | Python の inventory と同じ 6 つの一覧を出し、CSV で保存する | 変えない |
+
+棚卸しの CSV は、Python で作ったものと 1 文字も違わないことを確かめています（`test/inventory.test.ts`。v0.48.5 の検証環境を Python で書き出したものを `test/fixtures/v048-export/` に置いています）。
+
 ## 書き換えるもの
 
 - 質問とモデル：データソース、テーブル、列の参照（古い形と新しい形）、表示の設定の中の列、SQL の変数の列、モデルの列の情報
@@ -69,12 +98,18 @@ npm run lint && npm run typecheck && npm test && npm run build
 - `src/core/`：対応づけ・書き換え・計画・記録（画面に依存しない。`test/` にテスト）
 - `src/api/`：Metabase API の呼び出し、実行と元に戻す処理
 - `src/steps/`：ステップごとの画面
+- `src/core/migrate/`・`src/api/migrate/`・`src/steps/migrate/`：環境の移行（読み出しの中身の形、棚卸しの一覧、旧環境からの読み出し、画面）
+- `test/inventory.test.ts`：棚卸しの CSV を Python のものと突き合わせる
 - `test/fixtures/`：検証用の Metabase（v0.65.7.4、架空のデータ）から取り出した定義
 - `test/v048.test.ts`：v0.48.5 に合わせた点（古い形式の権限、`dataset: true` のモデル、テーブルに付くセグメント・メトリック、ログイン）の確認
 
 依存を入れるときは `npm ci` を使います（`.npmrc` の `legacy-peer-deps` は、npm 10.9 で依存の解決が止まる不具合を避けるためです）。
 
 ## 画面
+
+![環境の移行：旧と新につなぐ](docs/migrate-connect.png)
+
+![環境の移行：棚卸しの一覧](docs/migrate-inventory.png)
 
 ![ステップ 0：v0.48.5 にメールアドレスとパスワードでつないだところ](docs/step0-connect-v048.png)
 

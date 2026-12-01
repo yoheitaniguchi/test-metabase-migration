@@ -1,14 +1,15 @@
 // ステップ 0：Metabase につなぐ
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Metabase } from '../api/metabase';
-import { PROXY_PATH, PROXY_TARGET } from '../proxy';
+import { SWITCH_PROXY, type Proxy } from '../proxy';
 import { Notice } from '../ui';
 
 export interface Connection {
   mb: Metabase;
   user: { email: string; common_name?: string; is_superuser: boolean };
   version: string;
+  siteUuid: string; // この Metabase に固有の ID（取れなければ空）
 }
 
 // 確かめた版。v0.48.5（ログインでつなぐ）と v0.65.7.4（API キーでつなぐ）
@@ -20,11 +21,21 @@ export function Connect({
   conn,
   onConnected,
   onDisconnect,
+  proxy = SWITCH_PROXY,
+  title = 'Metabase につなぐ',
+  lead = '管理者のアカウントで Metabase につなぎます。パスワードと API キーはこの画面の中だけで使い、どこにも保存しません。',
+  headingLevel = 2,
 }: {
   conn: Connection | null;
   onConnected: (c: Connection) => void;
   onDisconnect: () => void;
+  proxy?: Proxy;
+  title?: string;
+  lead?: string;
+  headingLevel?: 2 | 3;
 }) {
+  const PROXY_TARGET = proxy.target;
+  const radioName = useId(); // 1 画面に 2 つ並ぶので、ラジオボタンの組を分ける
   const [url, setUrl] = useState(PROXY_TARGET || conn?.mb.url || 'http://localhost:3000');
   const [method, setMethod] = useState<Method>('password');
   const [email, setEmail] = useState('');
@@ -35,7 +46,7 @@ export function Connect({
 
   // 中継を使うときは、呼び出し先を画面と同じ場所にする（URL は中継の先に決まる）
   const target = (PROXY_TARGET || url).trim();
-  const base = PROXY_TARGET ? PROXY_PATH : null;
+  const base = PROXY_TARGET ? proxy.path : null;
   const ready = !!target && (method === 'password' ? !!email && !!password : !!key);
 
   const connect = async () => {
@@ -47,9 +58,10 @@ export function Connect({
           ? await Metabase.login(target, base, email.trim(), password)
           : new Metabase(target, { kind: 'api-key', key: key.trim() }, base);
       setPassword('');
+      setKey('');
       try {
-        const [user, version] = await Promise.all([mb.currentUser(), mb.version()]);
-        onConnected({ mb, user, version });
+        const [user, version, siteUuid] = await Promise.all([mb.currentUser(), mb.version(), mb.siteUuid().catch(() => '')]);
+        onConnected({ mb, user, version, siteUuid });
       } catch (e) {
         await mb.logout();
         throw e;
@@ -70,17 +82,15 @@ export function Connect({
 
   return (
     <section>
-      <h2>Metabase につなぐ</h2>
-      <p className="lead">
-        管理者のアカウントで Metabase につなぎます。パスワードと API キーはこの画面の中だけで使い、どこにも保存しません。
-      </p>
+      {headingLevel === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}
+      <p className="lead">{lead}</p>
       {PROXY_TARGET ? (
         <Notice tone="info">
-          開発サーバーの中継を通して {PROXY_TARGET} につなぎます（起動したときの METABASE_URL）。別の Metabase につなぐときは、METABASE_URL を変えて起動し直してください。
+          開発サーバーの中継を通して {PROXY_TARGET} につなぎます（起動したときの {proxy.envName}）。別の Metabase につなぐときは、{proxy.envName} を変えて起動し直してください。
         </Notice>
       ) : (
         <Notice tone="info">
-          v0.48 などの Metabase は、この画面（localhost）からの呼び出しを許していません。つながらないときは、METABASE_URL を付けて開発サーバーを起動し直してください（README）。
+          v0.48 などの Metabase は、この画面（localhost）からの呼び出しを許していません。つながらないときは、{proxy.envName} を付けて開発サーバーを起動し直してください（README）。
         </Notice>
       )}
       <div className="form">
@@ -96,11 +106,11 @@ export function Connect({
         <fieldset className="radio-row" disabled={!!conn}>
           <legend>つなぎ方</legend>
           <label>
-            <input type="radio" checked={method === 'password'} onChange={() => setMethod('password')} />
+            <input type="radio" name={radioName} checked={method === 'password'} onChange={() => setMethod('password')} />
             メールアドレスとパスワード（v0.48 など、API キーのない版）
           </label>
           <label>
-            <input type="radio" checked={method === 'api-key'} onChange={() => setMethod('api-key')} />
+            <input type="radio" name={radioName} checked={method === 'api-key'} onChange={() => setMethod('api-key')} />
             API キー（v0.49 以降）
           </label>
         </fieldset>

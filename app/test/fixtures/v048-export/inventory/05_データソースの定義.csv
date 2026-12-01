@@ -1,0 +1,3 @@
+﻿ID,名前,種類,DB の版,ホスト,ポート,DB 名,接続ユーザー,SSL,スキーマの絞り込み,絞り込むスキーマ,SSH トンネル,追加の接続オプション,タイムゾーン,質問を自動で実行,全部を同期,選んだときだけ値を読む,同期の予定（cron）,値の読み込みの予定（cron）,テーブル数,列数,Sample Database,接続設定（パスワードなどを除く）
+1,Sample Database,h2,2.1.214 (2022-06-13),,,file:/plugins/sample-database.db;USER=GUEST;PASSWORD=***,,,,,,,GMT,はい,はい,いいえ,0 14 * * * ? *,0 0 14 * * ? *,8,71,はい,"{""db"": ""file:/plugins/sample-database.db;USER=GUEST;PASSWORD=***""}"
+2,販売DB,postgres,15.20 (Debian 15.20-1.pgdg13+1),pg15,5432,old_sales,postgres,いいえ,,,,,GMT,はい,はい,いいえ,0 16 * * * ? *,0 0 7 * * ? *,3,12,,"{""host"": ""pg15"", ""port"": 5432, ""dbname"": ""old_sales"", ""user"": ""postgres"", ""ssl"": false}"

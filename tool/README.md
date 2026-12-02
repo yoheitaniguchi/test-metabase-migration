@@ -12,6 +12,8 @@
 
 サイトの中の複数の組は、`src/core/sitePlan.ts` の `buildSitePlan` で 1 つの計画にまとめ、1 回で送ります（#13、R1）。
 
+サイト間のずれ（データソースの種類・数・名前）の確かめと、サイトごとの棚卸しは `src/core/migrate/drift.ts` です（#14、K-8）。説明は [docs/tool/site-drift.md](../docs/tool/site-drift.md) にあります。
+
 | 移したもの | 移していないもの |
 | --- | --- |
 | `core/` の `types`・`mapping`・`remap`・`plan`・`backup`、`core/migrate/` の `bundle`・`inventory`・`idmap`・`record`・`same`、`api/` の `metabase`・`extract`（#11） | `core/migrate/importSteps.ts`（別の Metabase への登録。付け替えには使わない）、`api/execute.ts`（#11 で実行計画と実行器 `api/executor.ts` に作り直した） |

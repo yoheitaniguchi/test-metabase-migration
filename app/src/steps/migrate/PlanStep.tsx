@@ -44,12 +44,12 @@ export function PlanStep({
   const [error, setError] = useState('');
   const [warn, setWarn] = useState('');
   const plan = useMemo(
-    () => planImport(bundle, dbMap, ids, { skipUsers, dashboardsDone }),
+    () => planImport(bundle, dbMap, ids, { skipUsers, skipMetadata, dashboardsDone }),
     // ids は中身が変わる（実行で増える）ので、記録を読み込んだときに作り直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bundle, dbMap, ids, skipUsers, dashboardsDone, loaded],
+    [bundle, dbMap, ids, skipUsers, skipMetadata, dashboardsDone, loaded],
   );
-  const started = ids.count('collection') + ids.count('card') + ids.count('dashboard') > 0;
+  const started = ids.hasCreated();
 
   const load = async (input: HTMLInputElement) => {
     const file = input.files?.[0];

@@ -33,6 +33,7 @@ export function DbMapStep({
   const [newDbs, setNewDbs] = useState<Database[] | null>(null);
   const [error, setError] = useState('');
   const [matches, setMatches] = useState<Record<string, MetadataMatch | string>>({});
+  const [dropped, setDropped] = useState<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -41,7 +42,13 @@ export function DbMapStep({
         if (!alive) return;
         const dbs = list.filter((d) => !d.is_audit);
         setNewDbs(dbs);
-        if (dbMap.size === 0) onChange(guessDbMap(bundle, dbs));
+        // 記録から読み込んだ対応に、新環境にない DB があれば外す（画面では「移さない」に見えるのに、残ったままになるため）
+        const have = new Set(dbs.map((d) => d.id));
+        const gone = [...dbMap].filter(([, n]) => !have.has(n));
+        if (gone.length > 0) setDropped(gone.map(([o, n]) => `旧 DB ${o} → 新 DB ${n}`));
+        const kept = new Map([...dbMap].filter(([, n]) => have.has(n)));
+        if (kept.size === 0) onChange(guessDbMap(bundle, dbs));
+        else if (gone.length > 0) onChange(kept);
       })
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => {
@@ -94,6 +101,9 @@ export function DbMapStep({
         を使う質問は移しません。新環境の DB は、先に管理画面で登録しておきます（手順書）。
       </p>
       {error && <Notice tone="bad">{error}</Notice>}
+      {dropped.length > 0 && (
+        <Notice tone="warn">記録にあった DB の対応のうち、新環境にない DB への対応を外しました（{dropped.join('、')}）。移し先を選び直してください。</Notice>
+      )}
       {!newDbs && !error && <Notice tone="info">新環境のデータソースを読んでいます…</Notice>}
       {newDbs && (
         <table className="grid">

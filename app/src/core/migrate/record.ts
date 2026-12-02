@@ -3,7 +3,8 @@
 // Python の id_map.json（対応表だけ）も読み込める。
 
 import type { Json, JsonObject } from '../types';
-import { IdMap, KINDS, isObj, type Kind } from './idmap';
+import { IdMap, KINDS, isInt, isObj, type Kind } from './idmap';
+import { normalizeUrl } from './same';
 
 export const RECORD_FORMAT = 'metabase-migration-record';
 
@@ -49,6 +50,14 @@ function checkIdMap(j: JsonObject): Record<Kind, Record<string, number>> {
   return out;
 }
 
+function checkDbMap(v: Json | undefined): Record<string, number> {
+  if (v === undefined || v === null) return {};
+  if (!isObj(v)) throw new RecordError('記録の db_map の形が違います');
+  for (const [a, b] of Object.entries(v))
+    if (!/^\d+$/.test(a) || !isInt(b)) throw new RecordError(`記録の db_map に、ID でないものがあります（${a}）`);
+  return v as Record<string, number>;
+}
+
 // 読み込む。この画面で保存した記録か、Python の id_map.json
 export function recordFromJson(text: string): { record: Partial<MigrationRecord> & Pick<MigrationRecord, 'id_map' | 'dashboards_done' | 'runs'>; python: boolean } {
   let j: Json;
@@ -61,9 +70,8 @@ export function recordFromJson(text: string): { record: Partial<MigrationRecord>
   if (j['format'] === RECORD_FORMAT) {
     if (!isObj(j['id_map'])) throw new RecordError('記録に ID の対応表がありません');
     const done = j['dashboards_done'];
-    if (done !== undefined && !(Array.isArray(done) && done.every((x) => typeof x === 'number')))
-      throw new RecordError('記録の dashboards_done の形が違います');
-    const dbMap = isObj(j['db_map']) ? (j['db_map'] as Record<string, number>) : {};
+    if (done !== undefined && !(Array.isArray(done) && done.every(isInt))) throw new RecordError('記録の dashboards_done の形が違います');
+    const dbMap = checkDbMap(j['db_map']);
     return {
       record: {
         source_url: String(j['source_url'] ?? ''),
@@ -90,10 +98,10 @@ export function recordMismatch(
   let block: string | null = null;
   if (r.target_site_uuid && now.targetSiteUuid && r.target_site_uuid !== now.targetSiteUuid)
     block = `この記録は別の新環境（${r.target_url || '不明'}）のものです。今つないでいる新環境とは、Metabase に固有の ID が違います。`;
-  else if (!r.target_site_uuid && r.target_url && r.target_url !== now.targetUrl)
+  else if (!r.target_site_uuid && r.target_url && normalizeUrl(r.target_url) !== normalizeUrl(now.targetUrl))
     block = `この記録は別の新環境（${r.target_url}）のものです。`;
   let warn: string | null = null;
-  if (r.source_url && r.source_url !== now.sourceUrl) warn = `この記録は、別の旧環境（${r.source_url}）から読み出したものを移したときのものです。`;
+  if (r.source_url && normalizeUrl(r.source_url) !== normalizeUrl(now.sourceUrl)) warn = `この記録は、別の旧環境（${r.source_url}）から読み出したものを移したときのものです。`;
   else if (r.source_exported_at && r.source_exported_at !== now.sourceExportedAt)
     warn = `この記録は、別のときに読み出したもの（${r.source_exported_at.slice(0, 19).replace('T', ' ')}）を移したときのものです。読み出し直したあとに増えたものは新しく作り、対応表にあるものは作りません。`;
   return { block, warn };

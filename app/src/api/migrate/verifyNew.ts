@@ -29,19 +29,21 @@ export interface VerifyResult {
   cards: CardCheck[];
   dashboards: DashboardCheck[];
   summary: { ok: number; ng: number; bothFailed: number; diff: number; dashboardsDiff: number };
+  ranQueries: boolean; // 質問を実行して確かめたか（実行しなかったときは cards が空）
 }
 
 // Python の verify_report.json と同じ形（記録として保存する）
 export const verifyReport = (r: VerifyResult) =>
   r.cards.map((c) => ({ old_id: c.old_id, new_id: c.new_id, name: c.name, new: c.new, old: c.old }));
 
-// 新環境で質問を実行する（Python の run_card と同じ形）。止めたとき・ログインが切れたときは止める
+// 新環境で質問を実行する（Python の run_card と同じ形）。止めたとき・つながらないとき・ログインが切れたときは止める
+// （取り込みと同じ基準。質問ごとの失敗として続けると、全部の質問で同じ失敗を待つことになる）
 async function runCard(mb: Metabase, id: number, signal?: AbortSignal): Promise<JsonObject> {
   let r: { status?: string; row_count?: number; error?: unknown };
   try {
     r = await mb.post(`/api/card/${id}/query`, {});
   } catch (e) {
-    if (signal?.aborted || (e instanceof MetabaseError && (e.status === 401 || e.status === 403))) throw e;
+    if (signal?.aborted || (e instanceof MetabaseError && (e.status === 0 || e.status === 401 || e.status === 403))) throw e;
     return { status: 'error', error: (e instanceof Error ? e.message : String(e)).slice(0, 300) };
   }
   if (r.status !== 'completed') return { status: r.status || 'error', error: (r.error == null ? 'None' : String(r.error)).slice(0, 300) };
@@ -113,5 +115,6 @@ export async function verifyNew(
       diff: n('diff'),
       dashboardsDiff: dashboards.filter((d) => d.old_cards !== d.new_cards).length,
     },
+    ranQueries: o.runQueries,
   };
 }

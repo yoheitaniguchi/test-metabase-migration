@@ -62,14 +62,14 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
   // 読み出したものを、読み出した元の Metabase へ移そうとしていないか（ファイルから読み込んだときは URL で見る）
   const bundleIsNew = !!bundle && !!newConn && sameMetabase({ mb: { url: bundle.meta.source_url } }, newConn);
   const newOk = !!newConn?.user.is_superuser && !sameUrl && !bundleIsNew;
-  const ran = runs.length > 0 || session.ids.count('card') + session.ids.count('collection') > 0;
+  const ran = runs.length > 0 || session.ids.hasCreated();
   const doneUpTo = [
     !sameUrl && (oldOk || !!bundle),
     !!bundle,
     !!bundle,
     !!bundle && newOk && dbMap.size > 0,
     !!bundle && newOk && dbMap.size > 0 && planSeen,
-    runs.some((r) => r.result === 'done'),
+    runs[runs.length - 1]?.result === 'done',
     false,
   ];
   const canOpen = (i: number) => {
@@ -87,6 +87,37 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
   const go = (i: number) => {
     setView(i);
     if (i === 4) setPlanSeen(true);
+  };
+
+  // 移行の状態（対応表・DB の対応・実行の記録）を、はじめの状態に戻す。別の新環境につなぎ直したときに使う
+  const resetImport = () => {
+    setSession(newSession());
+    setDbMap(new Map());
+    setRuns([]);
+    setLoaded(null);
+    setPlanSeen(false);
+    setCurrent(null);
+    setStage(0);
+    setRecordSaved(true);
+  };
+  // 別の新環境につないだら、前の新環境の対応表や DB の対応は使わない。
+  // 同じ新環境にログインし直したとき（ログインが切れたときなど）は、そのまま続けられるように残す
+  // （記録は実行のたびに保存しているので、ここで消えても困らない。実行中は、この画面には戻れない）
+  const lastNew = useRef<Connection | null>(null);
+  const connectNew = (c: Connection) => {
+    if (lastNew.current && !sameMetabase(lastNew.current, c)) resetImport();
+    lastNew.current = c;
+    setNewConn(c);
+  };
+  // 読み出し直した・別のファイルを読み込んだときは、DB の対応を、今の中身にある旧 DB の分だけ残し、移行内容の確認を見直してもらう
+  const changeBundle = (b: ExportBundle | null, s: boolean) => {
+    if (b !== bundle) {
+      const oldDbs = new Set((b?.databases ?? []).map((d) => d['id'] as number));
+      setDbMap((m) => new Map([...m].filter(([a]) => oldDbs.has(a))));
+      setPlanSeen(false);
+    }
+    setBundle(b);
+    setSaved(s);
   };
 
   const buildRecord = (rs: RunLog[]): MigrationRecord => ({
@@ -158,6 +189,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
     if (r.record.db_map && Object.keys(r.record.db_map).length > 0)
       setDbMap(new Map(Object.entries(r.record.db_map).map(([a, b]) => [Number(a), b])));
     setLoaded(r);
+    setStage(0);
     setRecordSaved(true);
   };
   const clearRecord = () => {
@@ -165,6 +197,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
     setSession(newSession());
     setRuns([]);
     setLoaded(null);
+    setStage(0);
   };
 
   return (
@@ -238,7 +271,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
               <div className="box">
                 <Connect
                   conn={newConn}
-                  onConnected={setNewConn}
+                  onConnected={connectNew}
                   onDisconnect={() => setNewConn(null)}
                   proxy={NEW_PROXY}
                   title="新環境"
@@ -253,10 +286,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
           <ExportStep
             mb={oldOk ? oldConn!.mb : null}
             bundle={bundle}
-            onBundle={(b, s) => {
-              setBundle(b);
-              setSaved(s);
-            }}
+            onBundle={changeBundle}
             onBusy={setRunning}
           />
         )}

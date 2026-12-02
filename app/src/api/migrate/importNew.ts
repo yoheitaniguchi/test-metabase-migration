@@ -442,12 +442,12 @@ export async function importNew(mb: Metabase, b: ExportBundle, st: ImportState, 
     });
     const params: Json[] = [];
     for (const prm of arr(d['parameters'])) {
-      let [nprm, miss] = remapTracked(prm, ids, where);
+      const [mapped, miss] = remapTracked(prm, ids, where);
+      let nprm = mapped;
       if (miss.length) {
         // 選択肢の元にしていた質問などが移っていない：選択肢の設定だけ外してフィルターは残す
         const rest = Object.fromEntries(Object.entries(prm).filter(([k]) => k !== 'values_source_type' && k !== 'values_source_config'));
         nprm = remap(rest, ids, where);
-        miss = [];
         ids.warnings.push(`${where}: フィルター「${String(prm['name'] ?? 'None')}」の選択肢の元が新環境にないので、選択肢の設定を外しました`);
       }
       params.push(nprm);
@@ -483,26 +483,30 @@ async function importPermissions(
   log: (s: string) => void,
   check: () => void,
 ) {
+  const hasColl = !!b.collection_graph && Object.keys(b.collection_graph).length > 0;
+  const hasData = !!b.permissions_graph && Object.keys(b.permissions_graph).length > 0;
+  if (!hasColl && !hasData) return;
+  check();
+  // 新環境の管理者グループ（コレクションとデータの権限で同じものを使う）
+  const newAdmin = adminGroupIds(asList(await mb.get<unknown>('/api/permissions/group')));
   // コレクションの権限
-  if (b.collection_graph && Object.keys(b.collection_graph).length > 0) {
+  if (b.collection_graph && hasColl) {
     check();
     const cur = await mb.get<JsonObject>('/api/collection/graph');
-    const newAdmin = adminGroupIds(asList(await mb.get<unknown>('/api/permissions/group')));
     const body = collectionGraphBody(b.collection_graph, cur['revision'] ?? null, ids, newAdmin);
     if (body) await mb.put('/api/collection/graph', body);
     log(`  コレクションの権限: ${body ? Object.keys(body['groups'] as JsonObject).length : 0} グループ分を反映しました`);
   }
   // データの権限（移した DB の分だけ）
-  if (b.permissions_graph && Object.keys(b.permissions_graph).length > 0) {
+  if (b.permissions_graph && hasData) {
     check();
     const cur = await mb.get<JsonObject>('/api/permissions/graph');
     // テーブル単位の権限では、書いていないテーブルが「なし」にならないので、新DBの全テーブルを並べる
     const newTables = new Map<string, number[]>();
-    for (const newDb of ids.m.database.values()) {
+    for (const newDb of new Set(ids.m.database.values())) {
       const md = newMds.get(newDb) ?? (await mb.get<JsonObject>(`/api/database/${newDb}/metadata?include_hidden=true`));
       newTablesOf(newDb, md, newTables);
     }
-    const newAdmin = adminGroupIds(asList(await mb.get<unknown>('/api/permissions/group')));
     const r = dataGraphGroups(b.permissions_graph, cur, ids, newTables, newAdmin);
     if ('formatMismatch' in r) {
       const msg =

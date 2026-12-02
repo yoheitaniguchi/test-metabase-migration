@@ -74,7 +74,13 @@ export function VerifyStep({
           </button>
           {!!progress && <button onClick={() => stop.current?.abort()}>途中で止める</button>}
           {res && (
-            <button onClick={() => downloadJson(`verify_report-${stamp()}.json`, verifyReport(res))}>結果を JSON で保存（verify_report.json と同じ形）</button>
+            <button
+              onClick={() => downloadJson(`verify_report-${stamp()}.json`, verifyReport(res))}
+              disabled={!res.ranQueries}
+              title={res.ranQueries ? undefined : '質問を実行して確かめたときだけ保存できます（verify_report.json は質問ごとの結果です）'}
+            >
+              結果を JSON で保存（verify_report.json と同じ形）
+            </button>
           )}
         </div>
         {progress && <Notice tone="info">{progress}…</Notice>}
@@ -101,7 +107,8 @@ export function VerifyStep({
               ))}
             </tbody>
           </table>
-          {runQueries && (
+          {!res.ranQueries && <p className="small muted">今回は質問を実行していません。実行して確かめるときは、上の「移した質問を全部実行する」を選んで、もう一度確かめてください。</p>}
+          {res.ranQueries && (
             <>
               <h3>質問の実行（新環境）</h3>
               <Counts
@@ -112,8 +119,17 @@ export function VerifyStep({
                   ['行数の差', res.summary.diff],
                 ]}
               />
-              {res.summary.ng === 0 && res.summary.diff === 0 ? (
-                <Notice tone="ok">移した質問は、すべて新環境で実行できました{bundle.old_row_counts ? '（行数も旧環境と同じ）' : ''}。</Notice>
+              {res.cards.length === 0 ? (
+                <Notice tone="info">新環境に移した質問がありません。</Notice>
+              ) : res.summary.ng === 0 && res.summary.diff === 0 ? (
+                res.summary.bothFailed > 0 ? (
+                  <Notice tone="ok">
+                    新環境だけで失敗した質問はありません（旧環境でも実行できなかった {res.summary.bothFailed} 件を除く）
+                    {bundle.old_row_counts ? '。行数も旧環境と同じです' : ''}。
+                  </Notice>
+                ) : (
+                  <Notice tone="ok">移した質問は、すべて新環境で実行できました{bundle.old_row_counts ? '（行数も旧環境と同じ）' : ''}。</Notice>
+                )
               ) : (
                 <Notice tone={res.summary.ng ? 'bad' : 'warn'}>
                   {res.summary.ng ? `${res.summary.ng} 件が新環境で実行できませんでした。` : ''}

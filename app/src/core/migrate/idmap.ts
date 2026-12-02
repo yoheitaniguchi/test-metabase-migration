@@ -61,6 +61,9 @@ export class IdMap {
   }
 
   count = (kind: Kind) => this.m[kind].size;
+
+  // 新環境に作ったもの（対応づけただけの DB・テーブル・列・グループ・ユーザーは数えない）が 1 つでもあるか
+  hasCreated = () => (['collection', 'snippet', 'segment', 'metric', 'card', 'dashboard'] as const).some((k) => this.m[k].size > 0);
 }
 
 // 質問の定義や表示設定に含まれる ID を、新環境の ID に付け替える

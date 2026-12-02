@@ -57,13 +57,19 @@ export function matchMetadata(oldDb: number, newDb: number, oldMd: JsonObject, n
     const nt = newTables.get(tableKey(t));
     if (!nt) {
       missingTables.push(`${String(schemaOf(t))}.${String(t['name'])}`);
+      // 前の記録に残っている対応（新 DB から消えた、または別の新 DB を選び直した）は外す
+      ids.m.table.delete(t['id'] as number);
+      for (const f of fieldsOf(t)) ids.m.field.delete(f['id'] as number);
       continue;
     }
     ids.m.table.set(t['id'] as number, nt['id'] as number);
     for (const f of fieldsOf(t)) {
       const nf = newFields.get(fieldKey(t, f));
       if (nf) ids.m.field.set(f['id'] as number, nf['id'] as number);
-      else missingFields.push(`${String(t['name'])}.${String(f['name'])}`);
+      else {
+        missingFields.push(`${String(t['name'])}.${String(f['name'])}`);
+        ids.m.field.delete(f['id'] as number);
+      }
     }
   }
   ids.onChange?.();
@@ -101,13 +107,16 @@ export function metadataUpdates(oldMd: JsonObject, newMd: JsonObject, ids: IdMap
   const out: MetadataUpdate[] = [];
   for (const t of tablesOf(oldMd)) {
     if (!ids.has('table', t['id'] as number)) continue;
-    const nt = newTables.get(ids.m.table.get(t['id'] as number)!)!;
+    const nt = newTables.get(ids.m.table.get(t['id'] as number)!);
+    if (!nt) continue; // 対応表にあっても、新 DB に今はない
+
     const body: JsonObject = {};
     for (const k of TABLE_KEYS) if (k in t && t[k] !== null && !same(t[k], nt[k])) body[k] = t[k]!;
     if (Object.keys(body).length > 0) out.push({ kind: 'table', id: nt['id'] as number, label: String(t['name']), body });
     for (const f of fieldsOf(t)) {
       if (!ids.has('field', f['id'] as number)) continue;
-      const nf = newFields.get(ids.m.field.get(f['id'] as number)!)!;
+      const nf = newFields.get(ids.m.field.get(f['id'] as number)!);
+      if (!nf) continue;
       const fb: JsonObject = {};
       for (const k of FIELD_KEYS) {
         if (!(k in f)) continue;
@@ -326,7 +335,7 @@ export function dashboardMovable(d: JsonObject, movable: Set<number>): boolean {
 }
 const truthyId = (x: Json | undefined) => x !== null && x !== undefined && x !== 0;
 
-export function planImport(b: ExportBundle, dbMap: DbMap, ids: IdMap, o: { skipUsers: boolean; dashboardsDone: Set<number> }): ImportPlan {
+export function planImport(b: ExportBundle, dbMap: DbMap, ids: IdMap, o: { skipUsers: boolean; skipMetadata?: boolean; dashboardsDone: Set<number> }): ImportPlan {
   const movable = movableCardIds(b, dbMap);
   const row = (stage: string, kind: Parameters<IdMap['has']>[0] | null, items: JsonObject[], note: string, total = items.length): PlanRow => {
     const done = kind ? items.filter((x) => ids.has(kind, x['id'] as number)).length : 0;
@@ -346,7 +355,9 @@ export function planImport(b: ExportBundle, dbMap: DbMap, ids: IdMap, o: { skipU
   const tables = [...dbMap.keys()].reduce((n, db) => n + tablesOf(b.metadata[String(db)]).length, 0);
   const settings = Object.keys(b.settings).length;
   const rows: PlanRow[] = [
-    { stage: '1. メタデータ', total: tables, todo: tables, done: 0, note: '対応づけた DB のテーブル・列の表示名や説明などのうち、新環境と違うものを更新します' },
+    o.skipMetadata
+      ? { stage: '1. メタデータ', total: tables, todo: 0, done: 0, note: 'テーブルと列の対応づけだけをします。表示名や説明などは更新しません（メタデータを更新しない設定）' }
+      : { stage: '1. メタデータ', total: tables, todo: tables, done: 0, note: '対応づけた DB のテーブル・列の表示名や説明などのうち、新環境と違うものを更新します' },
     o.skipUsers
       ? { stage: '2. グループ', total: b.groups.length, todo: 0, done: 0, note: '移しません（ユーザーとグループを移さない設定）' }
       : row('2. グループ', 'group', b.groups, '最初からあるグループと、同じ名前のグループは、作らずに対応づけます'),

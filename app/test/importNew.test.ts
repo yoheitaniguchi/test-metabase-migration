@@ -7,7 +7,16 @@ import { importNew } from '../src/api/migrate/importNew';
 import { verifyNew } from '../src/api/migrate/verifyNew';
 import { bundleFromFiles, type ExportBundle } from '../src/core/migrate/bundle';
 import { IdMap, cardDeps, cardOrder, remap, remapTracked, stripBrokenLinks } from '../src/core/migrate/idmap';
-import { dataGraphGroups, graphIsNewFormat, groupKind, oldFormatPerms, planImport } from '../src/core/migrate/importSteps';
+import {
+  dataGraphGroups,
+  graphIsNewFormat,
+  groupKind,
+  matchMetadata,
+  metadataUpdates,
+  newTablesOf,
+  oldFormatPerms,
+  planImport,
+} from '../src/core/migrate/importSteps';
 import { RecordError, recordFromJson, recordMismatch, recordToJson } from '../src/core/migrate/record';
 import type { Json, JsonObject } from '../src/core/types';
 
@@ -125,6 +134,25 @@ describe('権限の付け替え', () => {
     expect(oldFormatPerms({}, ids, 3, newTables)).toEqual({ data: { native: 'none', schemas: 'none' } });
   });
 
+  it('新しい形式（v0.50 以降）では、view-data と create-queries のテーブルを付け替え、書いていないテーブルは作れないようにする', () => {
+    const ids = new IdMap({ group: { '1': 1, '2': 2, '5': 9 }, database: { '2': 3 }, table: { '10': 110 } });
+    const newTables = newTablesOf(3, { tables: [{ id: 110, schema: 'public' }, { id: 111, schema: 'public' }] });
+    const old = {
+      groups: {
+        '5': { '2': { 'view-data': 'unrestricted', 'create-queries': { public: { '10': 'query-builder', '99': 'query-builder' } } } },
+        '1': { '2': { 'view-data': 'unrestricted' } },
+      },
+    };
+    const cur = { revision: 4, groups: { '1': { '3': { 'view-data': 'unrestricted', 'create-queries': 'query-builder-and-native' } } } };
+    const r = dataGraphGroups(old, cur, ids, newTables, new Set([2]));
+    expect(r).toEqual({
+      groups: {
+        '9': { '3': { 'view-data': 'unrestricted', 'create-queries': { public: { '110': 'query-builder', '111': 'no' } } } },
+        '1': { '3': { 'view-data': 'unrestricted', 'create-queries': 'no' } },
+      },
+    });
+    expect(ids.warnings.some((w) => w.includes('テーブル 99'))).toBe(true);
+  });
   it('旧と新で権限の形式が違うときは移さない。管理者グループには送らない', () => {
     const ids = new IdMap({ database: { '2': 3 }, group: { '2': 2, '5': 15 } });
     const old = { groups: { '2': { '2': { data: { schemas: 'all' } } }, '5': { '2': { data: { schemas: 'all', native: 'write' } } } } };
@@ -323,6 +351,15 @@ describe('新環境への登録（9 段階）', () => {
     await expect(run(mb, b)).rejects.toThrow('ログインが切れました');
   });
 
+  it('移す前の見積もり：メタデータを更新しない設定では、メタデータの行を「今回 0」にする', () => {
+    const b = fixture();
+    const dbMap = new Map([[2, 3]]);
+    const on = planImport(b, dbMap, new IdMap(), { skipUsers: false, dashboardsDone: new Set() }).rows[0]!;
+    const off = planImport(b, dbMap, new IdMap(), { skipUsers: false, skipMetadata: true, dashboardsDone: new Set() }).rows[0]!;
+    expect(on.todo).toBeGreaterThan(0);
+    expect(off).toMatchObject({ total: on.total, todo: 0 });
+    expect(off.note).toContain('更新しません');
+  });
   it('移す前の見積もり：DB を対応づけていない質問と、移せる質問がないダッシュボードを分けて出す', () => {
     const b = fixture();
     const p = planImport(b, new Map([[2, 3]]), new IdMap(), { skipUsers: false, dashboardsDone: new Set() });
@@ -343,6 +380,24 @@ describe('移したあとの確認', () => {
     const diff = v.cards.filter((c) => c.old?.['status'] === 'completed' && c.old['row_count'] !== 3);
     expect(v.summary.diff).toBe(diff.length);
     expect(v.summary.dashboardsDiff).toBe(0);
+    expect(v.ranQueries).toBe(true);
+  });
+  it('質問を実行しないときは、実行しなかったことを結果に残す', async () => {
+    const b = fixture();
+    const f = fakeNew(b);
+    const { st } = await run(f.mb, b);
+    const v = await verifyNew(f.mb, b, st.ids, { onProgress: () => {}, runQueries: false });
+    expect(v).toMatchObject({ ranQueries: false, cards: [] });
+  });
+  it('新環境につながらないときは、質問ごとの失敗にせずに止める', async () => {
+    const b = fixture();
+    const f = fakeNew(b);
+    const { st } = await run(f.mb, b);
+    const down = new Proxy(f.mb, {
+      get: (t, k) =>
+        k === 'post' ? () => Promise.reject(new MetabaseError('つながりません', 0)) : (t as unknown as Record<string | symbol, unknown>)[k],
+    });
+    await expect(verifyNew(down, b, st.ids, { onProgress: () => {}, runQueries: true })).rejects.toThrow('つながりません');
   });
 });
 
@@ -362,5 +417,48 @@ describe('移行の記録', () => {
     expect(recordMismatch({ target_site_uuid: 'u1', source_url: 'http://old', source_exported_at: 't0' }, now)).toMatchObject({
       block: null,
     });
+  });
+  it('URL は、最後の / や localhost と 127.0.0.1 の違いを同じとみなして比べる', () => {
+    const now = { targetUrl: 'http://localhost:3002', targetSiteUuid: '', sourceUrl: 'http://localhost:3001', sourceExportedAt: 't1' };
+    expect(recordMismatch({ target_url: 'http://127.0.0.1:3002/', source_url: 'http://LOCALHOST:3001/' }, now)).toEqual({ block: null, warn: null });
+    expect(recordMismatch({ target_url: 'http://localhost:3003' }, now).block).toContain('別の新環境');
+  });
+  it('db_map と dashboards_done に ID でないものがあれば読み込まない', () => {
+    const base = { format: 'metabase-migration-record', id_map: {} };
+    expect(recordFromJson(JSON.stringify({ ...base, db_map: { '2': 3 }, dashboards_done: [1] })).record.db_map).toEqual({ '2': 3 });
+    expect(() => recordFromJson(JSON.stringify({ ...base, db_map: { x: 3 } }))).toThrow(RecordError);
+    expect(() => recordFromJson(JSON.stringify({ ...base, db_map: { '2': '3' } }))).toThrow(RecordError);
+    expect(() => recordFromJson(JSON.stringify({ ...base, db_map: [] }))).toThrow(RecordError);
+    expect(() => recordFromJson(JSON.stringify({ ...base, dashboards_done: [1.5] }))).toThrow(RecordError);
+  });
+});
+
+describe('メタデータ', () => {
+  const md = (tables: [number, string, [number, string][]][]): JsonObject => ({
+    tables: tables.map(([id, name, fields]) => ({
+      id,
+      name,
+      schema: 'public',
+      display_name: name,
+      fields: fields.map(([fid, fname]) => ({ id: fid, name: fname, display_name: fname })),
+    })),
+  });
+  it('記録にある対応の先が新 DB から消えていても、止まらずに飛ばす', () => {
+    const oldMd = md([[10, 'orders', [[5, 'id'], [6, 'total']]]]);
+    (oldMd['tables'] as JsonObject[])[0]!['display_name'] = '注文';
+    // 前の実行で対応づけた先（110・105・106）が、新 DB にはもうない
+    const ids = new IdMap({ table: { '10': 110 }, field: { '5': 105, '6': 106 } });
+    expect(metadataUpdates(oldMd, md([[120, 'orders', [[125, 'id']]]]), ids)).toEqual([]);
+  });
+  it('新 DB にないテーブルと列は、前の記録の対応を外す', () => {
+    const oldMd = md([
+      [10, 'orders', [[5, 'id'], [6, 'total']]],
+      [11, 'gone', [[7, 'x']]],
+    ]);
+    const ids = new IdMap({ table: { '10': 110, '11': 111 }, field: { '5': 105, '6': 106, '7': 107 } });
+    const r = matchMetadata(2, 3, oldMd, md([[120, 'orders', [[125, 'id']]]]), ids);
+    expect(r).toMatchObject({ matchedTables: 1, missingTables: ['public.gone'], missingFields: ['orders.total'] });
+    expect(ids.toJson().table).toEqual({ '10': 120 });
+    expect(ids.toJson().field).toEqual({ '5': 125 });
   });
 });

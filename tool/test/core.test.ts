@@ -310,9 +310,11 @@ describe('記録と比べ方', () => {
   it('記録を JSON にして読み戻せる', () => {
     const mm = autoMapping();
     const plan = { cards: [planCard(card(40), mm, false)], dashboards: [], meta: [], permissions: [] };
-    const b = makeBackup(plan, 'http://localhost:3000', { id: 2, name: '旧' }, { id: 3, name: '新' }, new Date(0));
+    const b = makeBackup([{ oldDb: { id: 2, name: '旧' }, newDb: { id: 3, name: '新' }, plan: plan }], { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0));
     const back = parseBackup(JSON.stringify(b));
-    expect(back.cards[0]?.before.dataset_query['database']).toBe(2);
+    expect(back.pairs[0]?.cards[0]?.before.dataset_query['database']).toBe(2);
+    expect(back.site.uuid).toBe('site-uuid-1');
+    expect(back.executor).toEqual({ via: 'session', email: 'admin@example.com' });
   });
 
   it('ほかの JSON は読み込まない', () => {

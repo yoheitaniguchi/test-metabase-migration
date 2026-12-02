@@ -149,7 +149,7 @@ describe('JSON の読み込み（中 #7）', () => {
     });
   });
 
-  it('記録の JSON：中身が欠けたものは受け付けない', () => {
+  it('記録の JSON（前の形 version 1）：中身が欠けたものは受け付けない', () => {
     const base = {
       kind: 'metabase-source-switch-backup',
       version: 1,
@@ -162,7 +162,7 @@ describe('JSON の読み込み（中 #7）', () => {
       meta: [],
       permissions: [],
     };
-    expect(parseBackup(JSON.stringify(base)).oldDb.id).toBe(2);
+    expect(parseBackup(JSON.stringify(base)).pairs[0]!.oldDb.id).toBe(2);
     expect(() => parseBackup(JSON.stringify({ ...base, dashboards: null }))).toThrow();
     expect(() => parseBackup(JSON.stringify({ ...base, newDb: null }))).toThrow();
     expect(() => parseBackup(JSON.stringify({ ...base, cards: [{ id: 1, before: null }] }))).toThrow();

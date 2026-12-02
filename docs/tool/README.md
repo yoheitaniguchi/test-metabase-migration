@@ -9,6 +9,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [operations.md](operations.md) | 1-2 運用の細部（フォルダ構成、Issue・PR・CI・レビューの決まり） |
 | [decisions.md](decisions.md) | 決定の記録（Q2〜Q6、R1〜R7、D1〜D6） |
 | [execution-plan.md](execution-plan.md) | 実行計画（Metabase に送る呼び出しの一覧）の形 |
+| [record-format.md](record-format.md) | 記録の形（書き換える前の記録と実行記録） |
 
 ## 企画書の所在
 

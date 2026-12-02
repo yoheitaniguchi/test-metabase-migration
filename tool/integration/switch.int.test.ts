@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execute, rollback, runCards } from '../src/api/executor';
 import { extractOld } from '../src/api/extract';
 import { Metabase } from '../src/api/metabase';
-import { makeBackup, parseBackup, type ExecutionLog } from '../src/core/backup';
+import { backupCards, makeBackup, parseBackup, type ExecutionLog } from '../src/core/backup';
+import { executorOf, siteInfo } from '../src/api/site';
 import { buildExecutionPlan, buildRollbackPlan } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
 import { buildSwitchPlan } from '../src/core/switchPlan';
@@ -147,7 +148,10 @@ async function switchAndBack(oldName: string, newName: string, made: number[]) {
   const plan = sp.plan;
   // 作った質問はすべて書き換えられる（止めるものがない）こと
   expect(plan.cards.map((p) => p.card.id).sort()).toEqual([...made].sort());
-  const backup = makeBackup(plan, URL, { id: oldId, name: oldName }, { id: newId, name: newName }, new Date());
+  const backup = makeBackup([{ oldDb: { id: oldId, name: oldName }, newDb: { id: newId, name: newName }, plan }], await siteInfo(mb, 'test-site-1'), await executorOf(mb), new Date());
+  // 記録に、サイト（site-uuid）と実行者（ログインした管理者のメールアドレス）が残る（F-8、R3）
+  expect(backup.executor).toEqual({ via: 'session', email: EMAIL });
+  expect(backup.site.uuid).toMatch(/^[0-9a-f-]{36}$/);
   const ids = plan.cards.map((p) => p.card.id);
   const before = await runCards(mb, ids, '書き換える前の実行', opts);
   // 新のメタデータと権限の、書き換える前の値（元に戻したあとに比べる）
@@ -186,7 +190,7 @@ async function switchAndBack(oldName: string, newName: string, made: number[]) {
   expect(back.items.filter((i) => !i.ok)).toEqual([]);
   expect(back.runs.every((r) => r.same && r.after?.status === 'completed')).toBe(true);
   // 定義が書き換える前と同じ
-  for (const c of saved.cards) expect((await mb.card(c.id)).dataset_query).toEqual(c.before.dataset_query);
+  for (const c of backupCards(saved)) expect((await mb.card(c.id)).dataset_query).toEqual(c.before.dataset_query);
   for (const d of saved.dashboards) {
     const now = await mb.dashboard(d.id);
     // 載せた順は応答で変わるので、質問の ID で並べて比べる

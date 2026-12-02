@@ -1,5 +1,6 @@
 // 書き換える前の定義の記録と、実行の前後の比べ方。
-// 記録は利用者が JSON で保存し、「元に戻す」で読み込む。
+// 記録は利用者が JSON で保存し、「元に戻す」で読み込む。実行の結果（results）を足したものが実行記録（F-8）になる。
+// 形の説明は docs/tool/record-format.md。
 
 import type { CardBody, CardPlan, DashboardBody, DashboardPlan, LegacyPlan, MetaChange, PermissionChange } from './plan';
 import type { JsonObject, LegacyKind, RunResult } from './types';
@@ -12,18 +13,45 @@ export interface MigrationPlan {
   legacy?: LegacyPlan[]; // 新のテーブルに作るセグメント・メトリック（v0.48 など）
 }
 
-export interface Backup {
-  kind: 'metabase-source-switch-backup';
-  version: 1;
-  createdAt: string;
-  metabaseUrl: string;
-  oldDb: { id: number; name: string };
-  newDb: { id: number; name: string };
+export interface DbRef {
+  id: number;
+  name: string;
+}
+
+// 記録を取った Metabase（サイト）。uuid は Metabase の site-uuid（前の形の記録にはないので null）
+export interface SiteInfo {
+  name: string; // サイト定義（sites.json）の名前
+  uuid: string | null;
+  url: string;
+}
+
+// 実行した人（R3：ログインした作業用管理者のメールアドレス）。
+// API キーでつないだときは、Metabase から見た実行者はキーになり、だれが実行したかは記録に残らない（R5）
+export type Executor =
+  | { via: 'session'; email: string }
+  | { via: 'api-key'; label: string } // キーに付けた名前（Metabase がキーのユーザーとして返す名前）
+  | { via: 'unknown' }; // 前の形（version 1）の記録
+
+// 旧新の組 1 つ分の、書き換える前の定義
+export interface PairBackup {
+  oldDb: DbRef;
+  newDb: DbRef;
   cards: { id: number; name: string; before: CardBody }[];
-  dashboards: { id: number; name: string; before: DashboardBody }[];
   meta: { kind: 'table' | 'field'; id: number; label: string; before: JsonObject }[];
   permissions: { groupId: string; groupName: string; before: JsonObject | null }[];
+}
+
+export interface Backup {
+  kind: 'metabase-source-switch-backup';
+  version: 2;
+  createdAt: string; // 記録を取った（書き換える前の）日時
+  site: SiteInfo;
+  executor: Executor;
+  pairs: PairBackup[]; // サイトの中の旧新の組（R1：1 回の実行で全部の組を送る）
+  // ダッシュボードはサイトで 1 回だけ送るので、組ではなくサイトに付ける（複数の組の質問を載せていても 1 つ）
+  dashboards: { id: number; name: string; before: DashboardBody }[];
   results?: ExecutionLog;
+  upgradedFrom?: 1; // 前の形の記録を読み込んで、この形に直したもの
 }
 
 export interface ExecutionLog {
@@ -32,29 +60,62 @@ export interface ExecutionLog {
   total?: number; // 送る予定だった件数
   stopped?: boolean; // 「途中で止める」で止めた
   created?: { kind: LegacyKind; id: number; name: string }[]; // 新のテーブルに作ったセグメント・メトリック（元に戻すときに外す）
+  startedAt?: string;
+  finishedAt?: string;
 }
 
-export function makeBackup(
-  plan: MigrationPlan,
-  metabaseUrl: string,
-  oldDb: { id: number; name: string },
-  newDb: { id: number; name: string },
-  now: Date,
-): Backup {
+// 組 1 つ分の計画
+export interface PairPlan {
+  oldDb: DbRef;
+  newDb: DbRef;
+  plan: MigrationPlan;
+}
+
+export function makeBackup(pairs: PairPlan[], site: SiteInfo, executor: Executor, now: Date): Backup {
+  const dashboards = new Map<number, Backup['dashboards'][number]>();
+  for (const { plan } of pairs)
+    for (const p of plan.dashboards)
+      if (!dashboards.has(p.dashboard.id)) dashboards.set(p.dashboard.id, { id: p.dashboard.id, name: p.dashboard.name, before: p.before });
   return {
     kind: 'metabase-source-switch-backup',
-    version: 1,
+    version: 2,
     createdAt: now.toISOString(),
-    metabaseUrl,
-    oldDb,
-    newDb,
-    cards: plan.cards.map((p) => ({ id: p.card.id, name: p.card.name, before: p.before })),
-    dashboards: plan.dashboards.map((p) => ({ id: p.dashboard.id, name: p.dashboard.name, before: p.before })),
-    meta: plan.meta.map((c) => ({ kind: c.kind, id: c.newId, label: c.label, before: c.before })),
-    permissions: plan.permissions.map((c) => ({ groupId: c.groupId, groupName: c.groupName, before: c.restore })),
+    site,
+    executor,
+    pairs: pairs.map(({ oldDb, newDb, plan }) => ({
+      oldDb,
+      newDb,
+      cards: plan.cards.map((p) => ({ id: p.card.id, name: p.card.name, before: p.before })),
+      meta: plan.meta.map((c) => ({ kind: c.kind, id: c.newId, label: c.label, before: c.before })),
+      permissions: plan.permissions.map((c) => ({ groupId: c.groupId, groupName: c.groupName, before: c.restore })),
+    })),
+    dashboards: [...dashboards.values()],
   };
 }
 
+// 記録の中の、全部の組の質問
+export const backupCards = (b: Backup) => b.pairs.flatMap((p) => p.cards);
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isDb = (x: unknown) => isObj(x) && typeof x['id'] === 'number' && typeof x['name'] === 'string';
+const listOf = (x: unknown, ok: (e: Record<string, unknown>) => boolean) => Array.isArray(x) && x.every((e) => isObj(e) && ok(e));
+const okCards = (x: unknown) => listOf(x, (e) => typeof e['id'] === 'number' && isObj(e['before']) && isObj(e['before']['dataset_query']));
+const okDashboards = (x: unknown) => listOf(x, (e) => typeof e['id'] === 'number' && isObj(e['before']) && Array.isArray(e['before']['dashcards']));
+const okMeta = (x: unknown) => listOf(x, (e) => (e['kind'] === 'table' || e['kind'] === 'field') && typeof e['id'] === 'number' && isObj(e['before']));
+const okPerms = (x: unknown) => listOf(x, (e) => typeof e['groupId'] === 'string' && (e['before'] === null || isObj(e['before'])));
+const okResults = (r: unknown) =>
+  r === undefined ||
+  (isObj(r) &&
+    Array.isArray(r['items']) &&
+    Array.isArray(r['runs']) &&
+    (r['created'] === undefined || listOf(r['created'], (e) => (e['kind'] === 'segment' || e['kind'] === 'metric') && typeof e['id'] === 'number')));
+const okExecutor = (x: unknown) =>
+  isObj(x) &&
+  ((x['via'] === 'session' && typeof x['email'] === 'string') || (x['via'] === 'api-key' && typeof x['label'] === 'string') || x['via'] === 'unknown');
+
+const BROKEN = '記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください';
+
+// 記録を読み込む。前の形（version 1：旧新の組が 1 つ、サイトと実行者なし）は、この形に直して読む
 export function parseBackup(text: string): Backup {
   let j: unknown;
   try {
@@ -62,29 +123,64 @@ export function parseBackup(text: string): Backup {
   } catch {
     throw new Error('JSON として読めません');
   }
-  const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-  const isDb = (x: unknown) => isObj(x) && typeof x['id'] === 'number' && typeof x['name'] === 'string';
-  const listOf = (x: unknown, ok: (e: Record<string, unknown>) => boolean) => Array.isArray(x) && x.every((e) => isObj(e) && ok(e));
-  if (!isObj(j) || j['kind'] !== 'metabase-source-switch-backup' || j['version'] !== 1) {
+  if (!isObj(j) || j['kind'] !== 'metabase-source-switch-backup') {
     throw new Error('この画面で保存した「書き換える前の記録」ではありません');
   }
+  if (j['version'] === 1) return upgradeV1(j);
+  if (j['version'] !== 2) {
+    throw new Error(`この記録の形（version ${String(j['version'])}）は、このツールでは読めません。記録を保存したときの版のツールで元に戻してください`);
+  }
+  const site = j['site'];
+  const ok =
+    typeof j['createdAt'] === 'string' &&
+    isObj(site) &&
+    typeof site['name'] === 'string' &&
+    typeof site['url'] === 'string' &&
+    (site['uuid'] === null || typeof site['uuid'] === 'string') &&
+    okExecutor(j['executor']) &&
+    Array.isArray(j['pairs']) &&
+    j['pairs'].length > 0 &&
+    listOf(j['pairs'], (p) => isDb(p['oldDb']) && isDb(p['newDb']) && okCards(p['cards']) && okMeta(p['meta']) && okPerms(p['permissions'])) &&
+    okDashboards(j['dashboards']) &&
+    okResults(j['results']);
+  if (!ok) throw new Error(BROKEN);
+  return j as unknown as Backup;
+}
+
+function upgradeV1(j: Record<string, unknown>): Backup {
   const ok =
     typeof j['metabaseUrl'] === 'string' &&
     typeof j['createdAt'] === 'string' &&
     isDb(j['oldDb']) &&
     isDb(j['newDb']) &&
-    listOf(j['cards'], (e) => typeof e['id'] === 'number' && isObj(e['before']) && isObj(e['before']['dataset_query'])) &&
-    listOf(j['dashboards'], (e) => typeof e['id'] === 'number' && isObj(e['before']) && Array.isArray(e['before']['dashcards'])) &&
-    listOf(j['meta'], (e) => (e['kind'] === 'table' || e['kind'] === 'field') && typeof e['id'] === 'number' && isObj(e['before'])) &&
-    listOf(j['permissions'], (e) => typeof e['groupId'] === 'string' && (e['before'] === null || isObj(e['before']))) &&
-    (j['results'] === undefined ||
-      (isObj(j['results']) &&
-        Array.isArray(j['results']['items']) &&
-        Array.isArray(j['results']['runs']) &&
-        (j['results']['created'] === undefined ||
-          listOf(j['results']['created'], (e) => (e['kind'] === 'segment' || e['kind'] === 'metric') && typeof e['id'] === 'number'))));
-  if (!ok) throw new Error('記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください');
-  return j as unknown as Backup;
+    okCards(j['cards']) &&
+    okDashboards(j['dashboards']) &&
+    okMeta(j['meta']) &&
+    okPerms(j['permissions']) &&
+    okResults(j['results']);
+  if (!ok) throw new Error(BROKEN);
+  const v1 = j as unknown as {
+    createdAt: string;
+    metabaseUrl: string;
+    oldDb: DbRef;
+    newDb: DbRef;
+    cards: PairBackup['cards'];
+    dashboards: Backup['dashboards'];
+    meta: PairBackup['meta'];
+    permissions: PairBackup['permissions'];
+    results?: ExecutionLog;
+  };
+  return {
+    kind: 'metabase-source-switch-backup',
+    version: 2,
+    createdAt: v1.createdAt,
+    site: { name: '', uuid: null, url: v1.metabaseUrl },
+    executor: { via: 'unknown' },
+    pairs: [{ oldDb: v1.oldDb, newDb: v1.newDb, cards: v1.cards, meta: v1.meta, permissions: v1.permissions }],
+    dashboards: v1.dashboards,
+    ...(v1.results ? { results: v1.results } : {}),
+    upgradedFrom: 1,
+  };
 }
 
 // ---------------------------------------------------------------------------

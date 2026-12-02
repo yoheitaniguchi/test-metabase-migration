@@ -45,6 +45,7 @@ export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, 
   const total = plan.steps.filter(counts).length;
   let done = 0;
   let stopped = false;
+  const startedAt = new Date().toISOString();
 
   for (const s of plan.steps) {
     if (o.shouldStop()) {
@@ -90,6 +91,8 @@ export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, 
     total,
     stopped,
     ...(created.length > 0 ? { created } : {}),
+    startedAt,
+    finishedAt: new Date().toISOString(),
   };
 }
 

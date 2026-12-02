@@ -5,6 +5,7 @@
 // 形の説明は docs/tool/execution-plan.md。
 
 import type { Backup, MigrationPlan } from './backup';
+import { backupCards } from './backup';
 import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
 import { legacyKey } from './remap';
 import type { Json, JsonObject, LegacyKind } from './types';
@@ -85,10 +86,11 @@ function legacyRefs(v: Json, ids: Map<string, Json>): Json {
   return v;
 }
 
-const permissionSteps = (count: number, dbId: number, groups: { groupId: string; value: JsonObject }[]): Step[] => {
+// 権限は、全部のグループ・データソースをまとめて 1 回で送る
+const permissionSteps = (count: number, groups: { groupId: string; dbId: number; value: JsonObject }[]): Step[] => {
   const item = { kind: '権限', id: '-', name: `${count} グループ` };
-  const body: JsonObject = {};
-  for (const g of groups) body[g.groupId] = { [String(dbId)]: g.value };
+  const body: Record<string, JsonObject> = {};
+  for (const g of groups) body[g.groupId] = { ...(body[g.groupId] ?? {}), [String(g.dbId)]: g.value };
   return [
     // 権限の revision は、送る直前に取る
     { key: 'permissions:graph', phase: 'データの権限', item, quiet: true, request: { method: 'GET', path: ['/api/permissions/graph'] } },
@@ -218,7 +220,7 @@ export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): Execut
   }
 
   if (plan.permissions.length > 0)
-    steps.push(...permissionSteps(plan.permissions.length, newDbId, plan.permissions.map((c) => ({ groupId: c.groupId, value: c.after }))));
+    steps.push(...permissionSteps(plan.permissions.length, plan.permissions.map((c) => ({ groupId: c.groupId, dbId: newDbId, value: c.after }))));
 
   return {
     kind: 'metabase-execution-plan',
@@ -230,10 +232,12 @@ export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): Execut
   };
 }
 
-// 書き換える前の記録から、元に戻す呼び出しの一覧を作る。順番は 質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限
+// 書き換える前の記録から、元に戻す呼び出しの一覧を作る。順番は 質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限。
+// 組が複数あるときは、組の順に並べる（質問・メタデータ・権限）
 export function buildRollbackPlan(b: Backup): ExecutionPlan {
   const steps: Step[] = [];
-  for (const c of b.cards)
+  const cards = backupCards(b);
+  for (const c of cards)
     steps.push({
       key: cardKey(c.id),
       phase: '質問',
@@ -247,7 +251,7 @@ export function buildRollbackPlan(b: Backup): ExecutionPlan {
       item: { kind: 'ダッシュボード', id: d.id, name: d.name },
       request: { method: 'PUT', path: [`/api/dashboard/${d.id}`], body: d.before as unknown as Json },
     });
-  for (const x of b.meta)
+  for (const x of b.pairs.flatMap((p) => p.meta))
     steps.push({
       key: metaKey(x.kind, x.id),
       phase: '列とテーブルのメタデータ',
@@ -256,7 +260,7 @@ export function buildRollbackPlan(b: Backup): ExecutionPlan {
     });
   // 付け替えで新のテーブルに作ったセグメント・メトリックを外す（質問を戻したあとなので、もう使われていない）。
   // 戻せなかった質問が 1 件でもあれば、それが使っているかもしれないので外さない
-  const cardsOn = Object.fromEntries(b.cards.map((c) => [cardKey(c.id), String(c.id)]));
+  const cardsOn = Object.fromEntries(cards.map((c) => [cardKey(c.id), String(c.id)]));
   for (const c of b.results?.created ?? [])
     steps.push({
       key: `archive:${legacyKey(c.kind, c.id)}`,
@@ -266,7 +270,7 @@ export function buildRollbackPlan(b: Backup): ExecutionPlan {
       // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
       request: { method: 'DELETE', path: [`/api/${c.kind}/${c.id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`] },
       skipIf:
-        b.cards.length > 0
+        cards.length > 0
           ? [
               {
                 on: cardsOn,
@@ -275,9 +279,10 @@ export function buildRollbackPlan(b: Backup): ExecutionPlan {
             ]
           : [],
     });
-  const perms = b.permissions.filter((p) => p.before !== null);
-  if (perms.length > 0)
-    steps.push(...permissionSteps(perms.length, b.newDb.id, perms.map((p) => ({ groupId: p.groupId, value: p.before as JsonObject }))));
+  const perms = b.pairs.flatMap((pair) =>
+    pair.permissions.flatMap((p) => (p.before !== null ? [{ groupId: p.groupId, dbId: pair.newDb.id, value: p.before }] : [])),
+  );
+  if (perms.length > 0) steps.push(...permissionSteps(new Set(perms.map((p) => p.groupId)).size, perms));
 
   return {
     kind: 'metabase-execution-plan',
@@ -285,7 +290,7 @@ export function buildRollbackPlan(b: Backup): ExecutionPlan {
     purpose: 'rollback',
     doneLabel: '元に戻す',
     steps: steps.map(dropEmpty),
-    runAfter: { label: '元に戻したあとの実行', cards: b.cards.map((c) => ({ id: c.id, name: c.name })) },
+    runAfter: { label: '元に戻したあとの実行', cards: cards.map((c) => ({ id: c.id, name: c.name })) },
   };
 }
 

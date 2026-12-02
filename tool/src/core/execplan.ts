@@ -6,6 +6,7 @@
 
 import type { Backup, MigrationPlan } from './backup';
 import { backupCards } from './backup';
+import { sitePlanOf, type SitePlan } from './sitePlan';
 import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
 import { legacyKey } from './remap';
 import type { Json, JsonObject, LegacyKind } from './types';
@@ -108,9 +109,22 @@ const permissionSteps = (count: number, groups: { groupId: string; dbId: number;
   ];
 };
 
-// 書き換えの計画から、送る呼び出しの一覧を作る。順番は メタデータ → セグメント・メトリック → 質問 → ダッシュボード → 権限
-export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): ExecutionPlan {
+// 組 1 つの計画から、送る呼び出しの一覧を作る
+export const buildExecutionPlan = (plan: MigrationPlan, newDbId: number): ExecutionPlan =>
+  buildSiteExecutionPlan(sitePlanOf({ oldDb: { id: 0, name: '' }, newDb: { id: newDbId, name: '' }, plan }));
+
+// サイトの計画（全部の組）から、送る呼び出しの一覧を作る。順番は メタデータ → セグメント・メトリック → 質問 → ダッシュボード → 権限。
+// どの段も全部の組をまとめて並べる（質問は組をまたいでも依存の順。ダッシュボードはサイトで 1 回。権限は 1 回でまとめて送る）
+export function buildSiteExecutionPlan(sp: SitePlan): ExecutionPlan {
+  if (sp.stops.length > 0) throw new Error(`この計画は実行できません：${sp.stops.join('／')}`);
   const steps: Step[] = [];
+  const plan = {
+    meta: sp.pairs.flatMap((p) => p.plan.meta),
+    legacy: sp.pairs.flatMap((p) => p.plan.legacy ?? []),
+    cards: sp.pairs.flatMap((p) => p.plan.cards),
+    dashboards: sp.dashboards,
+  };
+  const perms = sp.pairs.flatMap((p) => p.plan.permissions.map((c) => ({ groupId: c.groupId, dbId: p.newDb.id, value: c.after })));
 
   // 先にメタデータ（外部キーなど）を合わせてから、質問を向け直す
   for (const c of plan.meta) {
@@ -124,7 +138,7 @@ export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): Execut
 
   // テーブルに付くセグメント・メトリック（v0.48 など）を、新のテーブルに作る。旧の key → 新の ID（参照か数）
   const legacyIds = new Map<string, Json>();
-  for (const p of plan.legacy ?? []) {
+  for (const p of plan.legacy) {
     const key = legacyKey(p.kind, p.old.id);
     const kind = legacyLabel(p.kind);
     if (!p.body) {
@@ -219,8 +233,7 @@ export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): Execut
     });
   }
 
-  if (plan.permissions.length > 0)
-    steps.push(...permissionSteps(plan.permissions.length, plan.permissions.map((c) => ({ groupId: c.groupId, dbId: newDbId, value: c.after }))));
+  if (perms.length > 0) steps.push(...permissionSteps(new Set(perms.map((p) => p.groupId)).size, perms));
 
   return {
     kind: 'metabase-execution-plan',

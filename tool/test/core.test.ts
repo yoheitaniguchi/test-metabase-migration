@@ -2,6 +2,7 @@
 // 旧 = 販売DB（ID 2）、新 = 販売DB v2（ID 3）。新では customers.prefecture を pref に名前を変え、v2_only を足してある。
 
 import { describe, expect, it } from 'vitest';
+import { sitePlanOf } from '../src/core/sitePlan';
 import { compareRuns, makeBackup, parseBackup } from '../src/core/backup';
 import { buildMapping, emptyOverrides, type IdMapping } from '../src/core/mapping';
 import { chooseCards, planCard, planDashboard, planMetadata, planPermissions } from '../src/core/plan';
@@ -310,7 +311,7 @@ describe('記録と比べ方', () => {
   it('記録を JSON にして読み戻せる', () => {
     const mm = autoMapping();
     const plan = { cards: [planCard(card(40), mm, false)], dashboards: [], meta: [], permissions: [] };
-    const b = makeBackup([{ oldDb: { id: 2, name: '旧' }, newDb: { id: 3, name: '新' }, plan: plan }], { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0));
+    const b = makeBackup(sitePlanOf({ oldDb: { id: 2, name: '旧' }, newDb: { id: 3, name: '新' }, plan: plan }), { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0));
     const back = parseBackup(JSON.stringify(b));
     expect(back.pairs[0]?.cards[0]?.before.dataset_query['database']).toBe(2);
     expect(back.site.uuid).toBe('site-uuid-1');

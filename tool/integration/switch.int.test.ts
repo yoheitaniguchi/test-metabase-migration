@@ -4,14 +4,14 @@
 // 接続先と管理者は検証環境の架空の値。環境変数 MB_TEST_URL・MB_TEST_ADMIN_EMAIL・MB_TEST_ADMIN_PASSWORD で変えられる。
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { execute, rollback, runCards } from '../src/api/executor';
+import { buildSitePlan, type SitePairInput } from '../src/core/sitePlan';
+import { executeSite, rollback, runCards } from '../src/api/executor';
 import { extractOld } from '../src/api/extract';
 import { Metabase } from '../src/api/metabase';
-import { backupCards, makeBackup, parseBackup, type ExecutionLog } from '../src/core/backup';
+import { backupCards, makeBackup, parseBackup, rollbackAdvice, type ExecutionLog } from '../src/core/backup';
 import { executorOf, siteInfo } from '../src/api/site';
-import { buildExecutionPlan, buildRollbackPlan } from '../src/core/execplan';
+import { buildRollbackPlan, buildSiteExecutionPlan } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
-import { buildSwitchPlan } from '../src/core/switchPlan';
 import type { Card, DatabaseMetadata, Json, JsonObject } from '../src/core/types';
 
 // Node の型を入れずに環境変数を読む
@@ -132,54 +132,78 @@ const fmtRun = (r: { status: string; rowCount: number; error?: string } | null) 
 
 function writeLog(title: string, log: ExecutionLog, ms: number) {
   report.push(`#### ${title}（${(ms / 1000).toFixed(1)} 秒）`, '');
-  report.push(`送った呼び出し：${log.items.length} 件（失敗 ${log.items.filter((i) => !i.ok).length} 件）、止めた：${log.stopped ? 'はい' : 'いいえ'}`, '');
+  report.push(`記録：${log.items.length} 件（失敗 ${log.items.filter((i) => !i.ok).length} 件）、止めた：${log.stopped ? 'はい' : 'いいえ'}`, '');
   for (const i of log.items.filter((x) => !x.ok)) report.push(`- 失敗：${i.kind} ${i.id} ${i.name}：${i.error ?? ''}`);
   report.push('| 質問 | 前 | 後 | 同じ |', '|---|---|---|---|');
   for (const r of log.runs) report.push(`| ${r.id} ${r.name} | ${fmtRun(r.before)} | ${fmtRun(r.after)} | ${r.same ? '○' : '×'} |`);
   report.push('');
 }
 
-// 旧→新の 1 組を、付け替えて元に戻す
-async function switchAndBack(oldName: string, newName: string, made: number[]) {
-  const [oldId, newId] = [await dbId(oldName), await dbId(newName)];
-  const src = await extractOld(mb, oldId, () => {});
-  const newMd = await mb.metadata(newId);
-  const sp = buildSwitchPlan(src, newMd, emptyOverrides(), new Set());
-  const plan = sp.plan;
+// 旧→新の組（1 つ以上）を、サイトの 1 つの計画にまとめて付け替え、元に戻す（R1）
+async function switchAndBack(names: [string, string][], made: number[]) {
+  const inputs: SitePairInput[] = [];
+  for (const [oldName, newName] of names) {
+    const [oldId, newId] = [await dbId(oldName), await dbId(newName)];
+    inputs.push({
+      oldDb: { id: oldId, name: oldName }, newDb: { id: newId, name: newName },
+      source: await extractOld(mb, oldId, () => {}), newMd: await mb.metadata(newId),
+      overrides: emptyOverrides(), excluded: new Set(), include: true,
+    });
+  }
+  const site = buildSitePlan(inputs);
+  const sp = site.plan;
+  expect(sp.stops).toEqual([]);
+  const cards = sp.pairs.flatMap((p) => p.plan.cards);
+  const meta = sp.pairs.flatMap((p) => p.plan.meta);
+  const perms = sp.pairs.flatMap((p) => p.plan.permissions.map((c) => ({ ...c, newDb: p.newDb.id })));
   // 作った質問はすべて書き換えられる（止めるものがない）こと
-  expect(plan.cards.map((p) => p.card.id).sort()).toEqual([...made].sort());
-  const backup = makeBackup([{ oldDb: { id: oldId, name: oldName }, newDb: { id: newId, name: newName }, plan }], await siteInfo(mb, 'test-site-1'), await executorOf(mb), new Date());
+  expect(cards.map((p) => p.card.id).sort()).toEqual([...made].sort());
+  const backup = makeBackup(sp, await siteInfo(mb, 'test-site-1'), await executorOf(mb), new Date());
   // 記録に、サイト（site-uuid）と実行者（ログインした管理者のメールアドレス）が残る（F-8、R3）
   expect(backup.executor).toEqual({ via: 'session', email: EMAIL });
   expect(backup.site.uuid).toMatch(/^[0-9a-f-]{36}$/);
-  const ids = plan.cards.map((p) => p.card.id);
+  const ids = cards.map((p) => p.card.id);
   const before = await runCards(mb, ids, '書き換える前の実行', opts);
   // 新のメタデータと権限の、書き換える前の値（元に戻したあとに比べる）
   const metaNow = async () => {
-    const md = await mb.metadata(newId);
-    const byId = new Map<string, JsonObject>([
-      ...md.tables.map((t) => [`table:${t.id}`, t as unknown as JsonObject] as const),
-      ...md.tables.flatMap((t) => t.fields.map((f) => [`field:${f.id}`, f as unknown as JsonObject] as const)),
-    ]);
-    return plan.meta.map((c) => Object.fromEntries(Object.keys(c.after).map((k) => [k, byId.get(`${c.kind}:${c.newId}`)?.[k] ?? null])));
+    const byId = new Map<string, JsonObject>();
+    for (const p of sp.pairs) {
+      const md = await mb.metadata(p.newDb.id);
+      for (const t of md.tables) {
+        byId.set(`table:${t.id}`, t as unknown as JsonObject);
+        for (const f of t.fields) byId.set(`field:${f.id}`, f as unknown as JsonObject);
+      }
+    }
+    return meta.map((c) => Object.fromEntries(Object.keys(c.after).map((k) => [k, byId.get(`${c.kind}:${c.newId}`)?.[k] ?? null])));
   };
   const permsNow = async () => {
     const g = (await mb.permissionGraph()).groups as Record<string, Record<string, Json>>;
-    return plan.permissions.map((c) => g[c.groupId]?.[String(newId)] ?? null);
+    return perms.map((c) => g[c.groupId]?.[String(c.newDb)] ?? null);
   };
   const metaBefore = await metaNow();
   const permsBefore = await permsNow();
-  const ep = buildExecutionPlan(plan, newId);
-  report.push(`### ${oldName} → ${newName}`, '', `計画：質問 ${plan.cards.length}、ダッシュボード ${plan.dashboards.length}、メタデータ ${plan.meta.length}、権限 ${plan.permissions.length} グループ、セグメント・メトリック ${plan.legacy?.length ?? 0}。呼び出し ${ep.steps.length} 件`, '');
+  const ep = buildSiteExecutionPlan(sp);
+  report.push(
+    `### ${names.map(([o, n]) => `${o} → ${n}`).join('、')}`,
+    '',
+    `計画：組 ${sp.pairs.length}、質問 ${cards.length}、ダッシュボード ${sp.dashboards.length}、メタデータ ${meta.length}、権限 ${new Set(perms.map((p) => p.groupId)).size} グループ、セグメント・メトリック ${sp.pairs.flatMap((p) => p.plan.legacy ?? []).length}。呼び出し ${ep.steps.length} 件`,
+    '',
+  );
 
   let t = Date.now();
-  const log = await execute(mb, plan, newId, before, opts);
+  const log = await executeSite(mb, sp, before, opts);
   writeLog('付け替え', log, Date.now() - t);
   expect(log.items.filter((i) => !i.ok)).toEqual([]);
+  expect(rollbackAdvice(log)).toBeNull();
   expect(log.runs.every((r) => r.same && r.after?.status === 'completed')).toBe(true);
-  for (const id of ids) expect((await mb.card(id)).database_id).toBe(newId);
-  expect(await metaNow()).toEqual(plan.meta.map((c) => c.after));
-  expect(await permsNow()).toEqual(plan.permissions.map((c) => c.after));
+  for (const p of sp.pairs) for (const c of p.plan.cards) expect((await mb.card(c.card.id)).database_id).toBe(p.newDb.id);
+  expect(await metaNow()).toEqual(meta.map((c) => c.after));
+  expect(await permsNow()).toEqual(perms.map((c) => c.after));
+  // ダッシュボードは、全部の組の対応を合わせた値になっている（後の組が前の組の変更を上書きしていない）
+  for (const d of sp.dashboards) {
+    const now = await mb.dashboard(d.dashboard.id);
+    expect(pick(now.dashcards as never)).toEqual(pick(d.after.dashcards as never));
+  }
 
   // 記録を JSON にして読み込み直してから元に戻す（画面で保存・読み込みするのと同じ）
   const saved = parseBackup(JSON.stringify({ ...backup, results: log }));
@@ -193,9 +217,6 @@ async function switchAndBack(oldName: string, newName: string, made: number[]) {
   for (const c of backupCards(saved)) expect((await mb.card(c.id)).dataset_query).toEqual(c.before.dataset_query);
   for (const d of saved.dashboards) {
     const now = await mb.dashboard(d.id);
-    // 載せた順は応答で変わるので、質問の ID で並べて比べる
-    const pick = (x: { card_id?: unknown; parameter_mappings?: unknown }[]) =>
-      x.map((dc) => [dc.card_id, dc.parameter_mappings]).sort((a, b) => Number(a[0]) - Number(b[0]));
     expect(pick(now.dashcards as never)).toEqual(pick(d.before.dashcards as never));
   }
   expect(await metaNow()).toEqual(metaBefore);
@@ -203,8 +224,32 @@ async function switchAndBack(oldName: string, newName: string, made: number[]) {
   expect(await permsNow()).toEqual(permsBefore);
   // 付け替えで作ったセグメント・メトリックはアーカイブされた
   for (const c of log.created ?? []) expect((await mb.get<{ archived: boolean }>(`/api/${c.kind}/${c.id}`)).archived).toBe(true);
-  return { plan, log, back };
+  return { sp, log, back };
 }
+
+// 載せた順は応答で変わるので、質問の ID で並べて比べる
+const pick = (x: { card_id?: unknown; parameter_mappings?: unknown }[]) =>
+  x.map((dc) => [dc.card_id, dc.parameter_mappings]).sort((a, b) => Number(a[0]) - Number(b[0]));
+
+// 販売と在庫の両方の質問を載せたダッシュボード。1 つのフィルターを、それぞれの組の列に割り当てる
+async function makeShared(sales: number, stock: number, salesCard: number, stockCard: number) {
+  const [smd, kmd] = [await mb.metadata(sales), await mb.metadata(stock)];
+  const pref = fieldOf(smd, 'public', 'customers', 'prefecture');
+  const city = fieldOf(kmd, 'public', 'warehouses', 'city');
+  const dash = await mb.post<{ id: number }>('/api/dashboard', { name: `${TAG} 販売と在庫`, parameters: [] });
+  await mb.put(`/api/dashboard/${dash.id}`, {
+    parameters: [{ id: 'p-place', name: '場所', slug: 'place', type: 'string/=' }],
+    dashcards: [
+      { id: -1, card_id: salesCard, row: 0, col: 0, size_x: 8, size_y: 4, series: [], visualization_settings: {},
+        parameter_mappings: [{ parameter_id: 'p-place', card_id: salesCard, target: ['dimension', field(pref, { 'source-field': fieldOf(smd, 'public', 'orders', 'customer_id') })] }] },
+      { id: -2, card_id: stockCard, row: 0, col: 8, size_x: 8, size_y: 4, series: [], visualization_settings: {},
+        parameter_mappings: [{ parameter_id: 'p-place', card_id: stockCard, target: ['dimension', field(city, { 'source-field': fieldOf(kmd, 'inventory', 'stock', 'warehouse_id') })] }] },
+    ],
+  });
+  return dash.id;
+}
+
+const made: number[] = [];
 
 describe('検証環境での結合テスト（実行と元に戻す）', () => {
   beforeAll(async () => {
@@ -219,16 +264,26 @@ describe('検証環境での結合テスト（実行と元に戻す）', () => {
   });
 
   it('旧 1（販売）→ 新 1：セグメント・メトリックを作って ID を差し込み、元に戻すと外す', async () => {
-    const made = await makeSales(await dbId('旧1（販売）'));
-    const { plan, log } = await switchAndBack('旧1（販売）', '新1（販売）', made);
-    expect(plan.dashboards.length).toBe(1);
-    expect(plan.meta.length).toBe(2);
-    expect(plan.permissions.map((p) => p.groupName)).toEqual([`${TAG} 営業チーム`]);
+    made.push(...(await makeSales(await dbId('旧1（販売）'))));
+    const { sp, log } = await switchAndBack([['旧1（販売）', '新1（販売）']], made);
+    expect(sp.dashboards.length).toBe(1);
+    expect(sp.pairs[0]!.plan.meta.length).toBe(2);
+    expect(sp.pairs[0]!.plan.permissions.map((p) => p.groupName)).toEqual([`${TAG} 営業チーム`]);
     expect(log.created?.map((c) => c.kind).sort()).toEqual(['metric', 'segment']);
   });
 
   it('旧 2（在庫）→ 新 2：スキーマのあるテーブル', async () => {
-    const made = await makeStock(await dbId('旧2（在庫）'));
-    await switchAndBack('旧2（在庫）', '新2（在庫）', made);
+    const stock = await makeStock(await dbId('旧2（在庫）'));
+    await switchAndBack([['旧2（在庫）', '新2（在庫）']], stock);
+    made.push(...stock);
+  });
+
+  it('2 組を 1 つの計画で：両方の組の質問を載せたダッシュボードは、全部の組の対応を合わせて 1 回だけ送る', async () => {
+    const [sales, stock] = [await dbId('旧1（販売）'), await dbId('旧2（在庫）')];
+    const dash = await makeShared(sales, stock, made[0]!, made.at(-2)!);
+    const { sp } = await switchAndBack([['旧1（販売）', '新1（販売）'], ['旧2（在庫）', '新2（在庫）']], made);
+    expect(sp.pairs.length).toBe(2);
+    expect(sp.dashboards.map((d) => d.dashboard.id)).toContain(dash);
+    expect(buildSiteExecutionPlan(sp).steps.filter((s) => s.key === `dashboard:${dash}`)).toHaveLength(1);
   });
 });

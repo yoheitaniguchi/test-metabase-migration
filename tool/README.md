@@ -10,6 +10,8 @@
 
 書き換える前の記録と実行記録は、旧新の組を複数持ち、サイトと実行者を残す形です（#12。`src/core/backup.ts`、`src/api/site.ts`）。形は [docs/tool/record-format.md](../docs/tool/record-format.md) にあります。
 
+サイトの中の複数の組は、`src/core/sitePlan.ts` の `buildSitePlan` で 1 つの計画にまとめ、1 回で送ります（#13、R1）。
+
 | 移したもの | 移していないもの |
 | --- | --- |
 | `core/` の `types`・`mapping`・`remap`・`plan`・`backup`、`core/migrate/` の `bundle`・`inventory`・`idmap`・`record`・`same`、`api/` の `metabase`・`extract`（#11） | `core/migrate/importSteps.ts`（別の Metabase への登録。付け替えには使わない）、`api/execute.ts`（#11 で実行計画と実行器 `api/executor.ts` に作り直した） |

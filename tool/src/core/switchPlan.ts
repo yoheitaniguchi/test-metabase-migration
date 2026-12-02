@@ -1,6 +1,6 @@
 // 付け替えの計画を組み立てる（1 つの旧→新の組）。
 // app/src/App.tsx の useMemo（mapping と derived）にあった手順を、画面から切り離して core に移したもの。
-// 中身は同じ手順・同じ順番で呼ぶ。複数の組への拡張は #13 で行う
+// 中身は同じ手順・同じ順番で呼ぶ。サイト内の複数の組は core/sitePlan.ts の buildSitePlan でまとめる
 
 import type { MigrationPlan } from './backup';
 import { buildMapping, type IdMapping, type Overrides } from './mapping';

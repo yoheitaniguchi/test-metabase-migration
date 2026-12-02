@@ -1086,17 +1086,21 @@ CSV（Excel
 </tbody>
 </table>
 <blockquote>
-<p><strong>注意</strong> - SQL の質問が使うテーブルは、SQL の
+<p><strong>注意</strong></p>
+<ul>
+<li>SQL の質問が使うテーブルは、SQL の
 <code>FROM</code>・<code>JOIN</code>
 の後ろの名前から<strong>推定</strong>しています。<code>WITH</code>
 句やサブクエリの中の書き方によっては漏れることがあるので、<code>02</code>
-の SQL の本文も見てください - CSV
+の SQL の本文も見てください</li>
+<li>CSV
 には作成者の名前やメールアドレス、クエリの中身が入ります。<code>export</code>
-のフォルダと同じく、人に渡すときは中身を確かめてからにします -
-ここで出す一覧は、そのときの旧環境の状態です。移行の本番では、5.2
+のフォルダと同じく、人に渡すときは中身を確かめてからにします</li>
+<li>ここで出す一覧は、そのときの旧環境の状態です。移行の本番では、5.2
 で旧環境の編集を止めたあとに、6.4 でもう一度 <code>export</code>
 します（<code>inventory</code>
-もそのあとに実行し直せば、本番の中身の一覧になります）</p>
+もそのあとに実行し直せば、本番の中身の一覧になります）</li>
+</ul>
 </blockquote>
 <h2 id="旧環境の編集を止める凍結">5.2 旧環境の編集を止める（凍結）</h2>
 <p>移行の作業中に旧環境で質問が作られると、その質問は移りません。作業の開始前に利用者へ「この時間からは旧環境で新しく作ったり直したりしないでください」と案内します。</p>
@@ -1163,6 +1167,24 @@ ID</strong>）を控えます</li>
 <h1 id="移行手順">6. 移行手順</h1>
 <p>ここからが移行の本番です。<strong>作業用 PC
 のターミナル</strong>で、上から順に実行します。</p>
+<blockquote>
+<p><strong>画面でも移せます</strong>：6.4〜6.6（export・import・verify）は、付け替えアプリ（<code>app/</code>）の「<strong>環境の移行</strong>」でも、同じことを画面で行えます。結果は
+Python のスクリプトと同じになることを確かめています。開発サーバーを
+<code>OLD_METABASE_URL</code> と <code>NEW_METABASE_URL</code>
+を付けて起動し、旧と新に管理者でつないで、「旧環境の読み出し → 棚卸し →
+データソースの対応（<code>--db-map</code> にあたる）→ 移行内容の確認 →
+実行 → 確認」の順に進めます（使い方は <code>app/README.md</code>）。</p>
+<ul>
+<li>途中で止めたときや失敗したときは、画面が保存した<strong>移行の記録（JSON）</strong>を、「移行内容の確認」で読み込んでから実行すると、続きから進みます（重複して作りません）。Python
+の <code>export/id_map.json</code> も読み込めます</li>
+<li>どちらか一方で移します。画面とスクリプトを混ぜるときは、スクリプトの
+<code>id_map.json</code> を画面で読み込むか、画面で保存した記録の
+<code>id_map</code> を <code>export/id_map.json</code>
+に書き出してから続けます</li>
+<li>6.1〜6.3（スクリプトの用意）のうち、作業用の管理者アカウントで旧・新につながることの確認は、画面の「接続」で行えます。7
+章からあとは、どちらで移しても同じです</li>
+</ul>
+</blockquote>
 <h2 id="作業フォルダとスクリプトを用意する">6.1
 作業フォルダとスクリプトを用意する</h2>
 <div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> ~/metabase-migration</span>
@@ -1704,13 +1726,13 @@ URL</strong>」に<strong>新環境の URL</strong>
 <ul>
 <li><strong>途中で止まった</strong>：原因を直して、同じ
 <code>import</code>
-コマンドをもう一度実行します（続きから進みます）</li>
+コマンドをもう一度実行します（続きから進みます）。画面で移したときは、保存した移行の記録（JSON）を「移行内容の確認」で読み込んでから「実行」を押します</li>
 <li><strong>最初からやり直したい</strong>：新環境の「まっさらな状態」に戻す必要があります。新環境を作り直す（アプリケーション
 DB を空にして Metabase を立ち上げ直す）のがいちばん確実です。そのあと
 5.3（新環境の作業用の管理者）、5.5（新 DB
 の登録）からやり直し、<code>export/id_map.json</code> と
 <code>export/dashboards_done.json</code> を削除してから 6.5
-を実行します</li>
+を実行します（画面で移したときは、移行の記録を読み込まずに実行します）</li>
 <li>旧環境は何も変わっていないので、旧環境に影響はありません</li>
 </ul>
 <h2 id="旧新の版が-v0.48.5-でないとき">10.3 旧・新の版が v0.48.5

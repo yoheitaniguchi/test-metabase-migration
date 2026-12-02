@@ -147,3 +147,11 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .scroll-x { overflow-x: auto; max-height: 70vh; overflow-y: auto; }
 .scroll-x th { white-space: nowrap; }
 .cell { white-space: pre-wrap; min-width: 6em; max-width: 420px; font-size: 12.5px; }
+/* 環境の移行：実行の段階・ログ・注意 */
+.stages { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; }
+.stages li { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); background: var(--surface); }
+.stages .stage-done { color: var(--ok); border-color: var(--ok); background: var(--ok-soft); }
+.stages .stage-now { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.stages .stage-stopped { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.log { background: var(--code); padding: 10px; border-radius: 6px; font-size: 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; margin: 0; }
+.warnings { display: grid; gap: 4px; padding-left: 20px; }

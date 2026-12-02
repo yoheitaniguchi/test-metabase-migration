@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Metabase, MetabaseError } from '../src/api/metabase';
 import { exportOld } from '../src/api/migrate/exportOld';
 import { displayText, excelSafe } from '../src/core/migrate/inventory';
-import { normalizeUrl, sameMetabase } from '../src/core/migrate/same';
+import { normalizeUrl, sameMetabase, sameTarget } from '../src/core/migrate/same';
 
 // 決まった応答を返す Metabase の代わり。fail に書いた API は、その番号で失敗する
 const fakeMb = (fail: Record<string, number> = {}) =>
@@ -50,6 +50,12 @@ describe('旧と新が同じ Metabase か', () => {
   it('URL が違っても、固有の ID が同じなら同じとみなす', () => {
     expect(sameMetabase(c('http://localhost:3001', 'u1'), c('http://mb-alias:3000', 'u1'))).toBe(true);
     expect(sameMetabase(c('http://localhost:3001', 'u1'), c('http://localhost:3002', 'u2'))).toBe(false);
+  });
+  it('つなぎ直した先は、固有の ID があれば ID だけで比べる（中継では URL が同じでも別の Metabase がある）', () => {
+    expect(sameTarget(c('http://localhost:5173', 'u1'), c('http://localhost:5173', 'u2'))).toBe(false);
+    expect(sameTarget(c('http://localhost:5173', 'u1'), c('http://127.0.0.1:5173/', 'u1'))).toBe(true);
+    expect(sameTarget(c('http://localhost:3002'), c('http://127.0.0.1:3002/'))).toBe(true);
+    expect(sameTarget(c('http://localhost:3002'), c('http://localhost:3003'))).toBe(false);
   });
 });
 

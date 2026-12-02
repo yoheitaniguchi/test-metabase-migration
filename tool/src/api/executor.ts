@@ -5,7 +5,8 @@
 import type { Backup, ExecutionLog, MigrationPlan } from '../core/backup';
 import { compareRuns } from '../core/backup';
 import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
-import { buildExecutionPlan, buildRollbackPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import type { SitePlan } from '../core/sitePlan';
 import type { Json, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 
@@ -105,6 +106,10 @@ const resolveIdOr = (r: Ref, results: Map<string, StepState>, fallback: number |
     return fallback;
   }
 };
+
+// サイトの計画（全部の組）を 1 回で送る（R1）
+export const executeSite = (mb: Api, sp: SitePlan, before: Map<number, RunResult>, o: RunOptions) =>
+  runPlan(mb, buildSiteExecutionPlan(sp), before, o);
 
 export const execute = (mb: Api, plan: MigrationPlan, newDbId: number, before: Map<number, RunResult>, o: RunOptions) =>
   runPlan(mb, buildExecutionPlan(plan, newDbId), before, o);

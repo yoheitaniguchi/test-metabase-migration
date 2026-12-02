@@ -4,6 +4,7 @@
 // テーブルに付くセグメント・メトリック（["segment", 1]、["metric", 1]）。
 
 import { describe, expect, it } from 'vitest';
+import { sitePlanOf } from '../src/core/sitePlan';
 import { execute, rollback } from '../src/api/executor';
 import { Metabase } from '../src/api/metabase';
 import { fakeApi } from './fakeApi';
@@ -212,7 +213,7 @@ describe('テーブルに付くセグメント・メトリック（v0.48）', ()
     ]);
 
     // 記録と結果を JSON にして読み込み直し、元に戻す
-    const b = parseBackup(JSON.stringify({ ...makeBackup([{ oldDb: { id: 2, name: 'a' }, newDb: { id: 3, name: 'b' }, plan: plan }], { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0)), results: log }));
+    const b = parseBackup(JSON.stringify({ ...makeBackup(sitePlanOf({ oldDb: { id: 2, name: 'a' }, newDb: { id: 3, name: 'b' }, plan: plan }), { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0)), results: log }));
     calls.length = 0;
     await rollback(fake, b, o);
     expect(calls).toEqual(['card 2', 'archive segment 30', 'archive metric 31']);

@@ -6,6 +6,7 @@ import { rollback } from '../src/api/executor';
 import type { Metabase } from '../src/api/metabase';
 import { backupCards, makeBackup, parseBackup, type PairPlan } from '../src/core/backup';
 import { buildRollbackPlan } from '../src/core/execplan';
+import type { SitePlan } from '../src/core/sitePlan';
 import type { CardPlan, DashboardPlan, MetaChange, PermissionChange } from '../src/core/plan';
 import type { JsonObject } from '../src/core/types';
 import { fakeApi } from './fakeApi';
@@ -22,17 +23,18 @@ const perm = (groupId: string): PermissionChange => ({
   groupId, groupName: `G${groupId}`, before: null, after: { data: { schemas: 'all' } }, restore: { data: { native: 'none', schemas: 'none' } },
 });
 
-// 販売（旧 2 → 新 5）と在庫（旧 3 → 新 6）。ダッシュボード 9 は両方の組の質問を載せている
-const pairs: PairPlan[] = [
+// 販売（旧 2 → 新 5）と在庫（旧 3 → 新 6）。ダッシュボード 9 は両方の組の質問を載せていて、サイトで 1 つ
+const pairList: PairPlan[] = [
   {
     oldDb: { id: 2, name: '旧1（販売）' }, newDb: { id: 5, name: '新1（販売）' },
-    plan: { cards: [cardPlan(10, 2)], dashboards: [dashPlan(9, '最初の組の分')], meta: [meta(100)], permissions: [perm('3')] },
+    plan: { cards: [cardPlan(10, 2)], dashboards: [], meta: [meta(100)], permissions: [perm('3')] },
   },
   {
     oldDb: { id: 3, name: '旧2（在庫）' }, newDb: { id: 6, name: '新2（在庫）' },
-    plan: { cards: [cardPlan(20, 3)], dashboards: [dashPlan(9, 'あとの組の分')], meta: [meta(200)], permissions: [perm('3')] },
+    plan: { cards: [cardPlan(20, 3)], dashboards: [], meta: [meta(200)], permissions: [perm('3')] },
   },
 ];
+const pairs: SitePlan = { pairs: pairList, dashboards: [dashPlan(9, '全部の組を合わせたもの')], stops: [] };
 
 describe('記録の形（version 2）', () => {
   it('旧新の組を複数持ち、サイトと実行者を残す。JSON にして読み戻せる', () => {
@@ -49,9 +51,9 @@ describe('記録の形（version 2）', () => {
     expect(backupCards(back).map((c) => c.id)).toEqual([10, 20]);
   });
 
-  it('ダッシュボードはサイトで 1 回だけ持つ（組をまたいで載せていても 1 つ。前の値は最初の組のもの）', () => {
+  it('ダッシュボードはサイトで 1 回だけ持つ（組をまたいで載せていても 1 つ）', () => {
     const b = makeBackup(pairs, site, executor, new Date(0));
-    expect(b.dashboards).toEqual([{ id: 9, name: 'D9', before: { dashcards: [], note: '最初の組の分' } }]);
+    expect(b.dashboards).toEqual([{ id: 9, name: 'D9', before: { dashcards: [], note: '全部の組を合わせたもの' } }]);
   });
 
   it('元に戻すときは、全部の組を戻す。権限は 1 回でまとめて送る', () => {

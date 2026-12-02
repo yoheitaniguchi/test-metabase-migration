@@ -3,6 +3,7 @@
 // 形の説明は docs/tool/record-format.md。
 
 import type { CardBody, CardPlan, DashboardBody, DashboardPlan, LegacyPlan, MetaChange, PermissionChange } from './plan';
+import type { SitePlan } from './sitePlan';
 import type { JsonObject, LegacyKind, RunResult } from './types';
 
 export interface MigrationPlan {
@@ -64,6 +65,24 @@ export interface ExecutionLog {
   finishedAt?: string;
 }
 
+// 実行のあとに、元に戻すよう促すか（R2：自動では戻さない）。
+// 失敗が 1 件でもある、または途中で止めたときは、強く促す。送れたが前後で行数が違う質問があるときは、確かめるよう促す
+export function rollbackAdvice(log: ExecutionLog): { level: 'strong' | 'check'; message: string } | null {
+  const failed = log.items.filter((i) => !i.ok).length;
+  if (failed > 0 || log.stopped)
+    return {
+      level: 'strong',
+      message: `${log.stopped ? '途中で止めたので、送っていないものがあります。' : ''}${failed > 0 ? `${failed} 件を書き換えられませんでした。` : ''}サイトの中で、新に向いたものと旧のままのものが混ざっています。保存した記録で「元に戻す」を行ってから、原因を直して実行し直してください（自動では戻しません）`,
+    };
+  const differ = log.runs.filter((r) => !r.same);
+  if (differ.length > 0)
+    return {
+      level: 'check',
+      message: `書き換える前と後で、結果が違う質問が ${differ.length} 件あります（${differ.map((r) => r.id).join('、')}）。中身を確かめ、おかしければ「元に戻す」を行ってください`,
+    };
+  return null;
+}
+
 // 組 1 つ分の計画
 export interface PairPlan {
   oldDb: DbRef;
@@ -71,11 +90,9 @@ export interface PairPlan {
   plan: MigrationPlan;
 }
 
-export function makeBackup(pairs: PairPlan[], site: SiteInfo, executor: Executor, now: Date): Backup {
-  const dashboards = new Map<number, Backup['dashboards'][number]>();
-  for (const { plan } of pairs)
-    for (const p of plan.dashboards)
-      if (!dashboards.has(p.dashboard.id)) dashboards.set(p.dashboard.id, { id: p.dashboard.id, name: p.dashboard.name, before: p.before });
+// サイトの計画（core/sitePlan.ts）から、書き換える前の記録を作る。ダッシュボードはサイトで 1 回
+export function makeBackup(sp: SitePlan, site: SiteInfo, executor: Executor, now: Date): Backup {
+  const pairs = sp.pairs;
   return {
     kind: 'metabase-source-switch-backup',
     version: 2,
@@ -89,7 +106,7 @@ export function makeBackup(pairs: PairPlan[], site: SiteInfo, executor: Executor
       meta: plan.meta.map((c) => ({ kind: c.kind, id: c.newId, label: c.label, before: c.before })),
       permissions: plan.permissions.map((c) => ({ groupId: c.groupId, groupName: c.groupName, before: c.restore })),
     })),
-    dashboards: [...dashboards.values()],
+    dashboards: sp.dashboards.map((p) => ({ id: p.dashboard.id, name: p.dashboard.name, before: p.before })),
   };
 }
 

@@ -75,35 +75,49 @@ describe('計画の組み立て（App.tsx と同じ計画を作る）', () => {
   });
 
   it('画面で外した質問は、計画の質問に入らず、それを載せたダッシュボードも同じに扱う', () => {
+    // 47 はダッシュボード 2 に載っていて、フィルターの割り当てを持つ
+    const off = 47;
     const all = buildSwitchPlan(source(), newMd(), emptyOverrides(), new Set());
-    const off = all.plan.cards[0]!.card.id;
+    expect(all.plan.cards.map((p) => p.card.id)).toContain(off);
     const got = buildSwitchPlan(source(), newMd(), emptyOverrides(), new Set([off]));
     expect(got).toEqual(appPlan(source(), newMd(), emptyOverrides(), new Set([off])));
     expect(got.plan.cards.map((p) => p.card.id)).not.toContain(off);
     expect(got.cards.map((p) => p.card.id)).toContain(off); // 画面の一覧には残る
+    // 外した質問の分だけ、ダッシュボードの書き換えが変わる
+    const dash = (x: typeof all) => x.dashboards.find((d) => d.dashboard.id === 2)!;
+    expect(dash(got)).not.toEqual(dash(all));
   });
 
-  it('対応を手で変えたとき（テーブルを対応させない）', () => {
-    const ov: Overrides = { ...emptyOverrides(), tables: { '13': null } };
-    expect(buildSwitchPlan(source(), newMd(), ov, new Set())).toEqual(appPlan(source(), newMd(), ov, new Set()));
+  it('対応を手で変えたとき（質問・ダッシュボード・権限が使うテーブルを対応させない）', () => {
+    const ov: Overrides = { ...emptyOverrides(), tables: { '10': null } }; // orders
+    const got = buildSwitchPlan(source(), newMd(), ov, new Set());
+    expect(got).toEqual(appPlan(source(), newMd(), ov, new Set()));
+    // 計画の中身まで変わる
+    expect(got.plan).not.toEqual(buildSwitchPlan(source(), newMd(), emptyOverrides(), new Set()).plan);
+  });
+
+  it('旧と新でデータベースの種類が違うとき', () => {
+    const other = () => ({ ...newMd(), engine: 'mysql' }) as DatabaseMetadata;
+    expect(buildSwitchPlan(source(), other(), emptyOverrides(), new Set())).toEqual(appPlan(source(), other(), emptyOverrides(), new Set()));
   });
 
   it('セグメント・メトリックがあるとき：作れるものは計画に入り、作れないものを使う質問は送らない', () => {
-    // orders（10）のセグメントは作れる。zz_dummy（13）は対応させないので、そこのメトリックは作れない
+    // メトリックは orders（10）に付くが、定義が zz_dummy（13。対応させない）の列 89 を使うので、新のテーブルに作れない。
+    // それを使う質問は orders の質問なので、planCard では止まらず、blockOnLegacy で止まる
     const legacy = {
       supported: true,
       segments: [{ id: 1, name: '大口の注文', table_id: 10, definition: { 'source-table': 10 } }],
-      metrics: [{ id: 2, name: '件数', table_id: 13, definition: { 'source-table': 13, aggregation: [['count']] } }],
+      metrics: [{ id: 2, name: '件数', table_id: 10, definition: { 'source-table': 10, aggregation: [['sum', ['field', 89, null]]] } }],
     } as unknown as LegacyItems;
     const useMetric = {
       id: 900,
       name: 'メトリックを使う質問',
       database_id: 2,
-      table_id: 13,
+      table_id: 10,
       query_type: 'query',
       type: 'question',
       collection_id: null,
-      dataset_query: { type: 'query', database: 2, query: { 'source-table': 13, aggregation: [['metric', 2]] } },
+      dataset_query: { type: 'query', database: 2, query: { 'source-table': 10, aggregation: [['metric', 2]] } },
       visualization_settings: {},
       result_metadata: [],
     } as unknown as Card;
@@ -111,14 +125,19 @@ describe('計画の組み立て（App.tsx と同じ計画を作る）', () => {
     const got = buildSwitchPlan(source(legacy, [useMetric]), newMd(), ov, new Set());
     expect(got).toEqual(appPlan(source(legacy, [useMetric]), newMd(), ov, new Set()));
     expect(got.plan.legacy?.map((p) => p.old.name)).toEqual(['大口の注文']);
-    expect(got.cards.find((p) => p.card.id === 900)?.status).toBe('blocked');
+    const c = got.cards.find((p) => p.card.id === 900)!;
+    expect(c.status).toBe('blocked');
+    expect(c.reasons).toContain('メトリック「件数」を新のテーブルに作れないので、書き換えません');
     expect(got.plan.cards.map((p) => p.card.id)).not.toContain(900);
   });
 
   it('入力を書き換えない', () => {
     const src = source();
-    const before = structuredClone(src);
-    buildSwitchPlan(src, newMd(), emptyOverrides(), new Set());
-    expect(src).toEqual(before);
+    const md = newMd();
+    const ov: Overrides = { ...emptyOverrides(), tables: { '13': null } };
+    const excluded = new Set([47]);
+    const before = structuredClone({ src, md, ov, excluded });
+    buildSwitchPlan(src, md, ov, excluded);
+    expect({ src, md, ov, excluded }).toEqual(before);
   });
 });

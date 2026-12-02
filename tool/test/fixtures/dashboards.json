@@ -1,0 +1,124 @@
+[
+  {
+    "id": 2,
+    "name": "営業ダッシュボード",
+    "archived": false,
+    "parameters": [
+      {
+        "id": "p1",
+        "name": "都道府県",
+        "slug": "pref",
+        "type": "string/="
+      }
+    ],
+    "tabs": [
+      {
+        "id": 4,
+        "name": "概要"
+      },
+      {
+        "id": 5,
+        "name": "詳細"
+      }
+    ],
+    "dashcards": [
+      {
+        "id": 38,
+        "card_id": 40,
+        "row": 0,
+        "col": 0,
+        "size_x": 12,
+        "size_y": 6,
+        "dashboard_tab_id": 4,
+        "parameter_mappings": [],
+        "visualization_settings": {},
+        "series": [
+          {
+            "id": 44
+          }
+        ],
+        "inline_parameters": [],
+        "action_id": null
+      },
+      {
+        "id": 39,
+        "card_id": 41,
+        "row": 0,
+        "col": 12,
+        "size_x": 12,
+        "size_y": 6,
+        "dashboard_tab_id": 4,
+        "parameter_mappings": [
+          {
+            "parameter_id": "p1",
+            "card_id": 41,
+            "target": [
+              "dimension",
+              [
+                "template-tag",
+                "pref"
+              ]
+            ]
+          }
+        ],
+        "visualization_settings": {},
+        "series": [],
+        "inline_parameters": [],
+        "action_id": null
+      },
+      {
+        "id": 40,
+        "card_id": null,
+        "row": 0,
+        "col": 0,
+        "size_x": 24,
+        "size_y": 2,
+        "dashboard_tab_id": 5,
+        "parameter_mappings": [],
+        "visualization_settings": {
+          "virtual_card": {
+            "name": null,
+            "display": "text",
+            "visualization_settings": {},
+            "dataset_query": {},
+            "archived": false
+          },
+          "text": "## 説明\n架空のデータです"
+        },
+        "series": [],
+        "inline_parameters": [],
+        "action_id": null
+      },
+      {
+        "id": 41,
+        "card_id": 47,
+        "row": 2,
+        "col": 0,
+        "size_x": 12,
+        "size_y": 6,
+        "dashboard_tab_id": 5,
+        "parameter_mappings": [
+          {
+            "parameter_id": "p1",
+            "card_id": 47,
+            "target": [
+              "dimension",
+              [
+                "field",
+                74,
+                null
+              ],
+              {
+                "stage-number": 0
+              }
+            ]
+          }
+        ],
+        "visualization_settings": {},
+        "series": [],
+        "inline_parameters": [],
+        "action_id": null
+      }
+    ]
+  }
+]

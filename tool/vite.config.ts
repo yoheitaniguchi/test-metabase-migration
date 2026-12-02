@@ -7,6 +7,5 @@ export default defineConfig({
   // 作業する人の PC でだけ動かす
   server: { host: 'localhost', port: 5174, strictPort: true },
   preview: { host: 'localhost', port: 4174, strictPort: true },
-  // 芯のテストは段階 1 の #8 で移す。それまではテストがなくても通す
-  test: { include: ['test/**/*.test.ts'], passWithNoTests: true },
+  test: { include: ['test/**/*.test.ts'] },
 });

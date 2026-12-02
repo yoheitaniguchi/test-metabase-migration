@@ -1,0 +1,42 @@
+{
+  "8": {
+    "status": "completed",
+    "row_count": 3
+  },
+  "1": {
+    "status": "completed",
+    "row_count": 2
+  },
+  "11": {
+    "status": "completed",
+    "row_count": 200
+  },
+  "9": {
+    "status": "completed",
+    "row_count": 3
+  },
+  "6": {
+    "status": "completed",
+    "row_count": 1
+  },
+  "7": {
+    "status": "completed",
+    "row_count": 3
+  },
+  "2": {
+    "status": "completed",
+    "row_count": 1
+  },
+  "4": {
+    "status": "failed",
+    "error": "このクエリを実行できるようにするには、'最小数量'の値を選ぶ必要があります。"
+  },
+  "5": {
+    "status": "completed",
+    "row_count": 4
+  },
+  "3": {
+    "status": "completed",
+    "row_count": 3
+  }
+}

@@ -1,0 +1,339 @@
+{
+  "id": 3,
+  "name": "販売DB v2",
+  "engine": "postgres",
+  "tables": [
+    {
+      "id": 45,
+      "name": "aaa_extra",
+      "schema": "public",
+      "display_name": "Aaa Extra",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/GenericTable",
+      "fields": [
+        {
+          "id": 117,
+          "name": "a",
+          "display_name": "A",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 118,
+          "name": "b",
+          "display_name": "B",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 119,
+          "name": "c",
+          "display_name": "C",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 120,
+          "name": "d",
+          "display_name": "D",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 121,
+          "name": "e",
+          "display_name": "E",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "customers",
+      "schema": "public",
+      "display_name": "Customers",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/GenericTable",
+      "fields": [
+        {
+          "id": 122,
+          "name": "id",
+          "display_name": "ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/PK",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 123,
+          "name": "name",
+          "display_name": "Name",
+          "base_type": "type/Text",
+          "semantic_type": "type/Name",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 124,
+          "name": "pref",
+          "display_name": "Pref",
+          "base_type": "type/Text",
+          "semantic_type": "type/Category",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "orders",
+      "schema": "public",
+      "display_name": "Orders",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/TransactionTable",
+      "fields": [
+        {
+          "id": 125,
+          "name": "id",
+          "display_name": "ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/PK",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 126,
+          "name": "customer_id",
+          "display_name": "Customer ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/FK",
+          "fk_target_field_id": 122,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 127,
+          "name": "product_id",
+          "display_name": "Product ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/FK",
+          "fk_target_field_id": 130,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 128,
+          "name": "quantity",
+          "display_name": "Quantity",
+          "base_type": "type/Integer",
+          "semantic_type": "type/Quantity",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 129,
+          "name": "ordered_at",
+          "display_name": "Ordered At",
+          "base_type": "type/Date",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "products",
+      "schema": "public",
+      "display_name": "Products",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/ProductTable",
+      "fields": [
+        {
+          "id": 130,
+          "name": "id",
+          "display_name": "ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/PK",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "none",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 131,
+          "name": "name",
+          "display_name": "Name",
+          "base_type": "type/Text",
+          "semantic_type": "type/Name",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 132,
+          "name": "category",
+          "display_name": "Category",
+          "base_type": "type/Text",
+          "semantic_type": "type/Category",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        },
+        {
+          "id": 133,
+          "name": "price",
+          "display_name": "Price",
+          "base_type": "type/Integer",
+          "semantic_type": null,
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "v2_only",
+      "schema": "public",
+      "display_name": "V2 Only",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/GenericTable",
+      "fields": [
+        {
+          "id": 134,
+          "name": "id",
+          "display_name": "ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/PK",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "zz_dummy",
+      "schema": "public",
+      "display_name": "Zz Dummy",
+      "description": null,
+      "visibility_type": null,
+      "entity_type": "entity/GenericTable",
+      "fields": [
+        {
+          "id": 135,
+          "name": "id",
+          "display_name": "ID",
+          "base_type": "type/Integer",
+          "semantic_type": "type/PK",
+          "fk_target_field_id": null,
+          "nfc_path": null,
+          "description": null,
+          "visibility_type": "normal",
+          "has_field_values": "list",
+          "settings": null,
+          "coercion_strategy": null
+        }
+      ]
+    }
+  ]
+}

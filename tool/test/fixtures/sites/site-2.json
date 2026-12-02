@@ -1,0 +1,25 @@
+{
+  "note": "架空のサイト（検証用）。データソースの一覧だけを持つ",
+  "site": "site-2",
+  "version": "v0.48.5",
+  "databases": [
+    {
+      "id": 1,
+      "name": "Sample Database",
+      "engine": "h2",
+      "is_sample": true
+    },
+    {
+      "id": 2,
+      "name": "在庫DB",
+      "engine": "postgres",
+      "is_sample": false
+    },
+    {
+      "id": 5,
+      "name": "販売DB",
+      "engine": "postgres",
+      "is_sample": false
+    }
+  ]
+}

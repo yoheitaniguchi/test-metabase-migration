@@ -50,14 +50,81 @@ describe('サイト間のずれ（データソースの種類・数・名前）'
 
   it('同数で割れたときは、先に並んだサイトを基準にし、そのことを残す', () => {
     const r = checkDrift(pick('site-3', 'site-4'));
-    expect(r.baseline).toEqual({ sites: ['site-3'], databases: [{ name: '販売DB', engine: 'mysql' }], tie: true });
+    expect(r.baseline).toEqual({
+      sites: ['site-3'],
+      databases: [{ name: '販売DB', engine: 'mysql' }],
+      tie: true,
+      candidates: ['site-3', 'site-4'],
+      chosen: false,
+    });
     expect(r.individual.map((x) => x.site)).toEqual(['site-4']);
+    // CSV だけを見ても、仮の基準だと分かる
+    expect(driftTable(r).rows.map((x) => x[4])).toEqual(['まとめて進める（仮の基準：同数で割れたので確かめる）', '個別対応']);
   });
 
-  it('同じ名前のデータソースが基準より多いときもずれにする', () => {
-    const dup = { ...all[0]!, site: 'site-dup', bundle: { ...all[0]!.bundle, databases: [...all[0]!.bundle.databases, { id: 9, name: '販売DB', engine: 'postgres' }] } };
-    const r = checkDrift([...pick('site-1', 'site-2'), dup]);
-    expect(r.individual[0]!.reasons[0]).toBe('同じ名前のデータソースが 2 つあります');
+  it('2 対 2 で割れたときも、候補を全部残す', () => {
+    const r = checkDrift(pick('site-1', 'site-3', 'site-2', 'site-4').concat({ ...pick('site-3')[0]!, site: 'site-3b' }));
+    expect(r.baseline.tie).toBe(true);
+    expect(r.baseline.sites).toEqual(['site-1', 'site-2']);
+    expect(r.baseline.candidates).toEqual(['site-1', 'site-3']);
+  });
+
+  it('人が選んだサイトを基準にできる。同じ組み合わせのサイトも基準に入る', () => {
+    const r = checkDrift(all, { baselineSite: 'site-4' });
+    expect(r.baseline).toMatchObject({ sites: ['site-4'], chosen: true, tie: false });
+    expect(r.uniform).toEqual(['site-4']);
+    expect(r.individual.find((x) => x.site === 'site-1')!.reasons).toEqual([
+      '基準にある「人事DB」（postgres）がありません',
+      'データソースの数が違います（このサイト：2、基準：3）',
+    ]);
+    expect(driftTable(r).rows.find((x) => x[0] === 'site-4')![4]).toBe('まとめて進める（指定した基準）');
+    expect(checkDrift(all, { baselineSite: 'site-2' }).baseline.sites).toEqual(['site-1', 'site-2']);
+    expect(() => checkDrift(all, { baselineSite: 'site-9' })).toThrow('site-9');
+  });
+
+  it('サイトがないときは、基準もずれもない', () => {
+    expect(checkDrift([])).toEqual({
+      baseline: { sites: [], databases: [], tie: false, candidates: [], chosen: false },
+      sites: [],
+      uniform: [],
+      individual: [],
+    });
+  });
+
+  const withDbs = (site: string, extra: JsonObject[]) => ({
+    ...all[0]!,
+    site,
+    bundle: { ...all[0]!.bundle, databases: [...all[0]!.bundle.databases, ...extra] },
+  });
+
+  it('同じ名前のデータソースが基準より多いときは duplicate。種類が同じなら種類のずれにはしない', () => {
+    const r = checkDrift([...pick('site-1', 'site-2'), withDbs('site-dup', [{ id: 9, name: '販売DB', engine: 'postgres' }])]);
+    expect(r.sites[2]!.drifts.map((d) => d.kind)).toEqual(['duplicate', 'count']);
+    expect(r.individual[0]!.reasons).toEqual([
+      '同じ名前のデータソース「販売DB」が 2 つあります（基準：1）',
+      'データソースの数が違います（このサイト：3、基準：2）',
+    ]);
+  });
+
+  it('基準に同じ名前が 2 つあり、このサイトに 1 つしかないときは、足りない（missing）にする', () => {
+    const two = [{ id: 9, name: '販売DB', engine: 'postgres' }];
+    const r = checkDrift([withDbs('site-a', two), withDbs('site-b', two), pick('site-1')[0]!]);
+    expect(r.baseline.sites).toEqual(['site-a', 'site-b']);
+    expect(r.individual).toEqual([
+      {
+        site: 'site-1',
+        reasons: ['「販売DB」が基準より少ないです（このサイト：1、基準：2）', 'データソースの数が違います（このサイト：2、基準：3）'],
+      },
+    ]);
+  });
+
+  it('同じ名前が重なり、種類も違うときは、両方を出す', () => {
+    const r = checkDrift([...pick('site-1', 'site-2'), withDbs('site-mix', [{ id: 9, name: '販売DB', engine: 'mysql' }])]);
+    expect(r.sites[2]!.drifts.map((d) => [d.kind, d.detail])).toEqual([
+      ['duplicate', '同じ名前のデータソース「販売DB」が 2 つあります（基準：1）'],
+      ['engine', '「販売DB」の種類が違います（このサイト：mysql、postgres、基準：postgres）'],
+      ['count', 'データソースの数が違います（このサイト：3、基準：2）'],
+    ]);
   });
 
   it('一覧は棚卸しと同じ表の形で、CSV にできる', () => {
@@ -69,6 +136,16 @@ describe('サイト間のずれ（データソースの種類・数・名前）'
       ['site-3', '個別対応'],
       ['site-4', '個別対応'],
     ]);
+    expect(t.rows[2]).toEqual([
+      'site-3',
+      t.rows[2]![1],
+      1,
+      '販売DB：mysql',
+      '個別対応',
+      '基準にある「在庫DB」（postgres）がありません / 「販売DB」の種類が違います（このサイト：mysql、基準：postgres） / データソースの数が違います（このサイト：1、基準：2）',
+    ]);
+    expect(t.rows[0]!.slice(2, 4)).toEqual([2, '在庫DB：postgres / 販売DB：postgres']);
+    expect(t.rows[0]![5]).toBe('');
     expect(toCsv(t).split('\r\n')[0]).toContain('サイト');
   });
 });

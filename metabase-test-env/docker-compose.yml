@@ -1,0 +1,221 @@
+# Metabase DB 移行支援ツール 検証環境
+# Metabase 0.48.5 + PostgreSQL 14、2 サイト構成（サイト切り替えの確認用）
+#
+# 構成（PostgreSQL は計 8 つ）
+#   - metabase-db / metabase-db-2 : Metabase の内部 DB 用 × 2（サイトごとに 1 つ）
+#   - data-old-1〜3 : 移行元（旧）のデータ用 × 3
+#   - data-new-1〜3 : 移行先（新）のデータ用 × 3
+#
+# イメージの取得元は IMAGE_PREFIX で切り替える（既定は Docker Hub）。
+#   Docker Hub の回数制限に当たるときは IMAGE_PREFIX=mirror.gcr.io docker compose up -d
+#
+# 起動： docker compose up -d
+# 停止： docker compose down（データは volume に残る。消すときは docker compose down -v）
+# Metabase（サイト1）： http://localhost:3000（初回は管理者アカウントの作成から）
+# Metabase（サイト2）： http://localhost:3001
+#
+# データソース登録時の接続先（Metabase は同じ Compose ネットワーク内にあるため、
+# ホスト名はサービス名、ポートは 5432 を指定する）
+#   旧1： host=data-old-1 port=5432 db=data_old_1 user=dbuser pass=dbpass
+#   旧2： host=data-old-2 port=5432 db=data_old_2 user=dbuser pass=dbpass
+#   旧3： host=data-old-3 port=5432 db=data_old_3 user=dbuser pass=dbpass
+#   新1： host=data-new-1 port=5432 db=data_new_1 user=dbuser pass=dbpass
+#   新2： host=data-new-2 port=5432 db=data_new_2 user=dbuser pass=dbpass
+#   新3： host=data-new-3 port=5432 db=data_new_3 user=dbuser pass=dbpass
+#
+# 作業用 PC から直接つなぐ場合のポート（localhost。127.0.0.1 にだけ開く）
+#   内部 DB：15400（サイト1）・15401（サイト2） / 旧：15411・15412・15413 / 新：15421・15422・15423
+
+services:
+  metabase:
+    image: ${IMAGE_PREFIX:-docker.io}/metabase/metabase:v0.48.5
+    container_name: mb-test-metabase
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: metabase-db
+      MB_DB_PORT: "5432"
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: metabase
+      MB_DB_PASS: metabase-app-pass
+      JAVA_TIMEZONE: Asia/Tokyo
+    depends_on:
+      metabase-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # サイト2 の Metabase
+  metabase-2:
+    image: ${IMAGE_PREFIX:-docker.io}/metabase/metabase:v0.48.5
+    container_name: mb-test-metabase-2
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: metabase-db-2
+      MB_DB_PORT: "5432"
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: metabase
+      MB_DB_PASS: metabase-app-pass
+      JAVA_TIMEZONE: Asia/Tokyo
+    depends_on:
+      metabase-db-2:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Metabase の内部 DB（サイト1）
+  metabase-db:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-appdb
+    ports:
+      - "127.0.0.1:15400:5432"
+    environment:
+      POSTGRES_DB: metabase
+      POSTGRES_USER: metabase
+      POSTGRES_PASSWORD: metabase-app-pass
+    volumes:
+      - appdb-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U metabase -d metabase"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Metabase の内部 DB（サイト2）
+  metabase-db-2:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-appdb-2
+    ports:
+      - "127.0.0.1:15401:5432"
+    environment:
+      POSTGRES_DB: metabase
+      POSTGRES_USER: metabase
+      POSTGRES_PASSWORD: metabase-app-pass
+    volumes:
+      - appdb2-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U metabase -d metabase"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # データ用（旧）
+  data-old-1:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-old-1
+    ports:
+      - "127.0.0.1:15411:5432"
+    environment:
+      POSTGRES_DB: data_old_1
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - old1-data:/var/lib/postgresql/data
+      - ./seed/data-1.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_old_1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  data-old-2:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-old-2
+    ports:
+      - "127.0.0.1:15412:5432"
+    environment:
+      POSTGRES_DB: data_old_2
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - old2-data:/var/lib/postgresql/data
+      - ./seed/data-2.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_old_2"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  data-old-3:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-old-3
+    ports:
+      - "127.0.0.1:15413:5432"
+    environment:
+      POSTGRES_DB: data_old_3
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - old3-data:/var/lib/postgresql/data
+      - ./seed/data-3.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_old_3"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # データ用（新）
+  data-new-1:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-new-1
+    ports:
+      - "127.0.0.1:15421:5432"
+    environment:
+      POSTGRES_DB: data_new_1
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - new1-data:/var/lib/postgresql/data
+      - ./seed/data-1.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_new_1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  data-new-2:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-new-2
+    ports:
+      - "127.0.0.1:15422:5432"
+    environment:
+      POSTGRES_DB: data_new_2
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - new2-data:/var/lib/postgresql/data
+      - ./seed/data-2.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_new_2"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  data-new-3:
+    image: ${IMAGE_PREFIX:-docker.io}/library/postgres:14
+    container_name: mb-test-new-3
+    ports:
+      - "127.0.0.1:15423:5432"
+    environment:
+      POSTGRES_DB: data_new_3
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpass
+    volumes:
+      - new3-data:/var/lib/postgresql/data
+      - ./seed/data-3.sql:/docker-entrypoint-initdb.d/10-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d data_new_3"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  appdb-data:
+  appdb2-data:
+  old1-data:
+  old2-data:
+  old3-data:
+  new1-data:
+  new2-data:
+  new3-data:

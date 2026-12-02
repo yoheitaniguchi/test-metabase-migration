@@ -64,6 +64,14 @@ def setup_site(name, base):
         })
         print(f"{name}: 管理者アカウントを作りました")
     session = call(base, "POST", "/api/session", {"username": EMAIL, "password": PASSWORD})["id"]
+    try:
+        register_and_wait(name, base, session)
+    finally:
+        # 途中で失敗してもセッションを残さない
+        call(base, "DELETE", "/api/session", session=session)
+
+
+def register_and_wait(name, base, session):
     existing = {d["name"]: d["id"] for d in call(base, "GET", "/api/database", session=session)["data"]}
     for db_name, host, dbname, _ in DATABASES:
         if db_name in existing:
@@ -75,15 +83,17 @@ def setup_site(name, base):
             "is_full_sync": True,
         }, session=session)
         print(f"{name}: {db_name} を登録しました")
-    # 同期が終わる（テーブルの数がそろう）まで待つ
+    # 同期が終わる（テーブルの数がそろい、列まで読み終わる）まで待つ
     end = time.time() + 300
     while True:
         dbs = {d["name"]: d["id"] for d in call(base, "GET", "/api/database", session=session)["data"]}
         counts = {}
         for db_name, _, _, n in DATABASES:
             md = call(base, "GET", f"/api/database/{dbs[db_name]}/metadata", session=session)
-            counts[db_name] = (len(md.get("tables", [])), n)
-        if all(got >= want for got, want in counts.values()):
+            tables = md.get("tables", [])
+            # テーブルの数がそろい、どのテーブルも列まで同期が済んでいること
+            counts[db_name] = (len(tables), n, all(t.get("fields") for t in tables))
+        if all(got >= want and fields for got, want, fields in counts.values()):
             break
         if time.time() > end:
             sys.exit(f"{name}: 同期が終わりません {counts}")
@@ -92,7 +102,6 @@ def setup_site(name, base):
     print(f"{name}: 準備できました（{base}、site_uuid {uuid}）")
     for db_name, _, _, _ in DATABASES:
         print(f"  {db_name}: id {dbs[db_name]}、テーブル {counts[db_name][0]}")
-    call(base, "DELETE", "/api/session", session=session)
 
 
 if __name__ == "__main__":

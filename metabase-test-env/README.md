@@ -68,7 +68,7 @@ Metabase の中からデータ DB につなぐときは、同じ Compose のネ�
 
 1. 初期設定のあと、各データソースの `GET /api/database/<id>/metadata` を保存する
 2. テーブル名・スキーマ名・列名・`database_type`・`base_type`・`semantic_type` を、旧と新で比べる。同じ SQL から作ったので、すべて一致するはず
-3. PostgreSQL 15 で取った fixture（`metadata_db1.json`・`metadata_db2.json`）と、型の書き方（例：`int4`・`text`・`timestamp`）が変わっていないかを比べる
+3. PostgreSQL 15 で取った fixture（`metadata_db2.json`。`販売DB`、engine は postgres）と、型の書き方（例：`int4`・`text`・`timestamp`）が変わっていないかを比べる。`metadata_db1.json` は Metabase の Sample Database（H2）なので比べない
 4. 違いがあれば、名前での対応づけや型の比較に影響するかを Issue に書く
 
 ### 2. 付け替え後の質問の実行と元に戻す
@@ -86,7 +86,7 @@ Metabase の中からデータ DB につなぐときは、同じ Compose のネ�
 
 ### 4. fixture の取り直し
 
-1. この環境で `scripts/mb_migrate.py export` を実行し、`v048-export` と同じ形の出力を取る
+1. この環境で `scripts/mb_migrate.py export --run-queries` を実行し、続けて `scripts/mb_migrate.py inventory` を実行して、`v048-export` と同じ形の出力（`old_row_counts.json` と `inventory/` を含む）を取る
 2. 既存の fixture と比べ、ID や日時など毎回変わる項目を除いて、形と中身に差がないかを確かめる
 3. 差がなければ既存の fixture をそのまま使う。差があれば、取り直した fixture に入れ替える Issue を立てる（架空のデータであることを確かめてから入れる）
 

@@ -68,7 +68,11 @@ export function DbMapStep({
     };
   }, []);
   useEffect(() => {
+    // 新環境の DB の一覧を読んでから（記録にあった、新環境にない DB は確かめない）
+    if (!newDbs) return;
+    const have = new Set(newDbs.map((d) => d.id));
     for (const [oldDb, newDb] of dbMap) {
+      if (!have.has(newDb)) continue;
       const key = `${oldDb}:${newDb}`;
       if (requested.current.has(key)) continue;
       requested.current.add(key);
@@ -82,7 +86,7 @@ export function DbMapStep({
           if (mounted.current) setMatches((m) => ({ ...m, [key]: e instanceof Error ? e.message : String(e) }));
         });
     }
-  }, [dbMap, mb, bundle]);
+  }, [dbMap, mb, bundle, newDbs]);
 
   const cardsOf = (id: number) => bundle.cards.filter((c) => cardDb(c) === id).length;
   const set = (oldId: number, v: string) => {

@@ -8,7 +8,7 @@ import { IdMap } from './core/migrate/idmap';
 import type { DbMap } from './core/migrate/importSteps';
 import { recordToJson, type MigrationRecord, type RunLog } from './core/migrate/record';
 import { NEW_PROXY, OLD_PROXY } from './proxy';
-import { sameMetabase } from './core/migrate/same';
+import { sameMetabase, sameTarget } from './core/migrate/same';
 import { Connect, type Connection } from './steps/Connect';
 import { DbMapStep } from './steps/migrate/DbMapStep';
 import { ExportStep } from './steps/migrate/ExportStep';
@@ -105,7 +105,7 @@ export default function MigrateApp({ onHome }: { onHome: () => void }) {
   // （記録は実行のたびに保存しているので、ここで消えても困らない。実行中は、この画面には戻れない）
   const lastNew = useRef<Connection | null>(null);
   const connectNew = (c: Connection) => {
-    if (lastNew.current && !sameMetabase(lastNew.current, c)) resetImport();
+    if (lastNew.current && !sameTarget(lastNew.current, c)) resetImport();
     lastNew.current = c;
     setNewConn(c);
   };

@@ -23,3 +23,10 @@ export function sameMetabase(a: MetabaseIdentity, b: MetabaseIdentity): boolean 
   if (a.siteUuid && b.siteUuid && a.siteUuid === b.siteUuid) return true;
   return normalizeUrl(a.mb.url) === normalizeUrl(b.mb.url);
 }
+
+// つなぎ直した先が、前と同じ Metabase か（移行の状態を残してよいか）。
+// sameMetabase と違い、どちらにも固有の ID があれば ID だけで決める（中継を使うと、別の Metabase でも URL が同じになるため）
+export function sameTarget(a: MetabaseIdentity, b: MetabaseIdentity): boolean {
+  if (a.siteUuid && b.siteUuid) return a.siteUuid === b.siteUuid;
+  return normalizeUrl(a.mb.url) === normalizeUrl(b.mb.url);
+}

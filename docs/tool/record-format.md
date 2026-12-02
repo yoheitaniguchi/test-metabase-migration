@@ -1,0 +1,74 @@
+# 記録の形（書き換える前の記録と実行記録）
+
+付け替える前に、書き換えるものの今の定義を JSON で保存します。「元に戻す」は、この記録を読み込んで送り直します。実行の結果（`results`）を足したものが、企画書 F-8 の実行記録になります（サイト・日時・実行者・対象・結果）。#12 で決めました。
+
+- 型と読み込みは `tool/src/core/backup.ts`（`makeBackup`・`parseBackup`）です
+- サイトと実行者の読み取りは `tool/src/api/site.ts`（`siteInfo`・`executorOf`）です
+- 元に戻す呼び出しの一覧は、この記録から作ります（[execution-plan.md](execution-plan.md) の `buildRollbackPlan`）
+
+## 形（version 2）
+
+```jsonc
+{
+  "kind": "metabase-source-switch-backup",
+  "version": 2,
+  "createdAt": "2026-12-03T00:00:00.000Z",   // 記録を取った（書き換える前の）日時
+  "site": { "name": "test-site-1", "uuid": "…", "url": "http://localhost:3000" },
+  "executor": { "via": "session", "email": "admin@example.com" },
+  "pairs": [                                 // サイトの中の旧新の組（R1：1 回の実行で全部の組を送る）
+    {
+      "oldDb": { "id": 2, "name": "旧1（販売）" },
+      "newDb": { "id": 5, "name": "新1（販売）" },
+      "cards": [{ "id": 17, "name": "…", "before": { "dataset_query": { … }, "visualization_settings": { … } } }],
+      "meta": [{ "kind": "field", "id": 120, "label": "…", "before": { "description": null } }],
+      "permissions": [{ "groupId": "3", "groupName": "…", "before": { "data": { … } } }]
+    }
+  ],
+  "dashboards": [{ "id": 9, "name": "…", "before": { "dashcards": [ … ], … } }],
+  "results": {                               // 実行したあとに足す（実行記録）
+    "items": [{ "kind": "質問", "id": 17, "name": "…", "ok": true }],
+    "runs": [{ "id": 17, "name": "…", "before": { … }, "after": { … }, "same": true }],
+    "total": 14, "stopped": false,
+    "created": [{ "kind": "segment", "id": 30, "name": "…" }],
+    "startedAt": "…", "finishedAt": "…"
+  }
+}
+```
+
+| 項目 | 中身 |
+| --- | --- |
+| `site` | 記録を取った Metabase。`name` はサイト定義（`sites.json`）の名前、`uuid` は Metabase の site-uuid（同じ Metabase かを見分ける）、`url` は接続先 |
+| `executor` | 実行した人（下の「実行者」） |
+| `pairs` | 旧新の組ごとの、質問・メタデータ・権限の書き換える前の値。1 つ以上 |
+| `dashboards` | ダッシュボードの書き換える前の値。サイトで 1 回だけ送るので、組ではなくサイトに付ける。複数の組の質問を載せていても 1 つ |
+| `results` | 実行の結果。送ったものごとの成否（対象と結果）、前後の質問の実行結果、作ったセグメント・メトリック（元に戻すときに外す）、始めた時刻と終えた時刻 |
+| `upgradedFrom` | 前の形の記録を読み込んで直したときだけ `1` |
+
+権限の `before` は、書き換える前に権限がなかった項目を「なし」で埋めた値です（書いていない項目は送っても消えないため）。
+
+## 実行者（R3・R5）
+
+| つなぎ方 | `executor` |
+| --- | --- |
+| 管理者のメールアドレスとパスワードでログイン | `{ "via": "session", "email": "<ログインした作業用管理者のメールアドレス>" }`（R3） |
+| API キー（v0.49 以降） | `{ "via": "api-key", "label": "<キーの名前>" }` |
+| 前の形の記録 | `{ "via": "unknown" }` |
+
+**API キーでつないだときの注記（R5）**：Metabase から見た実行者はキー（キーに付いたユーザー）になります。記録に残るのはキーの名前だけで、だれが実行したかは分かりません。だれが実行したかを残したいときは、ログインしてつないでください。API キーでのつなぎ方は v0.49 以降でまだ確かめていません（R5：画面では「未検証」と出す。段階 2）。
+
+## 前の形の記録（version 1）
+
+既存の画面（`app/`）が保存した記録は version 1 です。旧新の組が 1 つで、サイトと実行者がありません。読み込むときに version 2 に直します。
+
+- `pairs` は、記録にあった組 1 つ
+- `site` は `{ "name": "", "uuid": null, "url": "<記録の metabaseUrl>" }`。site-uuid が分からないので、同じ Metabase かは確かめられない
+- `executor` は `{ "via": "unknown" }`
+- `upgradedFrom: 1` を付ける
+
+元に戻す呼び出しは、直す前と同じものになります（単体テストで確かめています）。
+
+知らない版（version 3 など）の記録は、「この記録の形（version 3）は、このツールでは読めません。記録を保存したときの版のツールで元に戻してください」と出して読みません。
+
+## 確かめ方
+
+単体テスト `tool/test/backup.test.ts`（組を複数持つ形、ダッシュボードを 1 つにまとめること、元に戻す呼び出し、欠けた記録、前の形、知らない版、実行者の読み取り）

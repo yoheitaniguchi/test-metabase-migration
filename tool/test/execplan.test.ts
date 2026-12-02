@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { execute, rollback, runPlan } from '../src/api/executor';
-import { makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
+import { backupCards, makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
 import { buildExecutionPlan, buildRollbackPlan, counts, ref, skipReason, type ExecutionPlan, type Step, type StepState } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
 import { buildSwitchPlan } from '../src/core/switchPlan';
@@ -162,7 +162,7 @@ describe('元に戻す計画', () => {
     // 書き換える前の実行結果（記録に残り、元に戻したあとに比べる相手になる）
     const before = new Map(plan.cards.map((p) => [p.card.id, { status: 'completed', rowCount: p.card.id === 900 ? 3 : 1 }]));
     const log = await execute(okApi(), plan, NEW_DB, before, opts);
-    return parseBackup(JSON.stringify({ ...makeBackup(plan, 'http://mb.example.com', { id: 2, name: 'a' }, { id: NEW_DB, name: 'b' }, new Date(0)), results: log }));
+    return parseBackup(JSON.stringify({ ...makeBackup([{ oldDb: { id: 2, name: 'a' }, newDb: { id: NEW_DB, name: 'b' }, plan: plan }], { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' }, { via: 'session' as const, email: 'admin@example.com' }, new Date(0)), results: log }));
   };
 
   it('質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限 の順', async () => {
@@ -196,7 +196,7 @@ describe('元に戻す計画', () => {
     expect(row.after).toEqual({ status: 'completed', rowCount: 1 });
     expect(row.same).toBe(false);
     expect(log.runs.filter((r) => r.id !== 900).every((r) => r.same)).toBe(true);
-    expect(log.runs.length).toBe(b.cards.length);
+    expect(log.runs.length).toBe(backupCards(b).length);
   });
 });
 

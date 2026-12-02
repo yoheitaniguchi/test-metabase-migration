@@ -111,5 +111,5 @@
 
 ## 確かめ方
 
-- 単体テスト：`tool/test/execplan.test.ts`（形と実行器）、`v048.test.ts`・`review2.test.ts`（既存の実行と元に戻すのテストを新しい形にしたもの）
-- 結合テスト：検証環境（`metabase-test-env/`）を起動して `setup.py` を済ませ、`cd tool && npm run test:integration -- --silent=false` を実行する。旧 1→新 1、旧 2→新 2 を付け替えて元に戻し、質問の行数と定義、メタデータ、権限、作ったセグメント・メトリックのアーカイブを確かめる。結果は `<<<結果` と `結果>>>` の間に Markdown で出る
+- 単体テスト：`tool/test/execplan.test.ts`（形と実行器）、`sitePlan.test.ts`（複数の組と R2）、`v048.test.ts`・`review2.test.ts`（既存の実行と元に戻すのテストを新しい形にしたもの）
+- 結合テスト：検証環境（`metabase-test-env/`）を起動して `setup.py` を済ませ、`cd tool && npm run test:integration -- --silent=false` を実行する。旧 1→新 1、旧 2→新 2 をそれぞれ、続けて 2 組を 1 つの計画で付け替えて元に戻し（2 組の計画では両方の組の質問を載せたダッシュボードを 1 回だけ送る）、質問の行数と定義、メタデータ、権限、作ったセグメント・メトリックのアーカイブを確かめる。結果は `<<<結果` と `結果>>>` の間に Markdown で出る

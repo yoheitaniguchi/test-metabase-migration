@@ -54,7 +54,7 @@ export function pairStops(pairs: { oldDb: DbRef; newDb: DbRef }[]): string[] {
     if (byOld.has(p.newDb.id) && p.oldDb.id !== p.newDb.id)
       stops.push(`${dbLabel(p.newDb)} が、ある組では新、別の組では旧になっています。付け替える順番で結果が変わるので、組を分けて実行してください`);
   }
-  return stops;
+  return [...new Set(stops)];
 }
 
 // SQL の {{#123}}（保存した質問を参照する変数）が指す質問の ID
@@ -90,23 +90,21 @@ function crossPairSql(p: CardPlan, own: number, owner: Map<number, number>, sent
   return `SQL が、別の組（${where}）の質問 ${refs.join('、')} を {{#}} で参照しています。その質問は今回書き換えないので、付け替えたあとに SQL が通るか確かめてください`;
 }
 
+type DashStep = { m: SwitchPlan['mapping']; ids: Set<number>; oldIds: Set<number> };
+
 // ダッシュボードを、全部の組の対応を順に当てて 1 つにする（後の組が前の組の変更を上書きしないように）。
 // 組ごとの対応は、その組の旧データソースの ID にしか触らないので、順に重ねても混ざらない
-function planSiteDashboard(d: Dashboard, steps: { m: SwitchPlan['mapping']; ids: Set<number>; oldIds: Set<number> }[]): DashboardPlan {
-  let cur: Dashboard = d;
-  let first: DashboardPlan | null = null;
-  let last: DashboardPlan | null = null;
-  let changed = 0;
-  const warnings: string[] = [];
-  for (const s of steps) {
-    const p = planDashboard(cur, s.m, s.ids, s.oldIds);
-    first ??= p;
-    last = p;
-    changed += p.changed;
-    warnings.push(...p.warnings);
-    cur = { ...cur, ...p.after } as unknown as Dashboard;
+function planSiteDashboard(d: Dashboard, steps: [DashStep, ...DashStep[]]): DashboardPlan {
+  const [head, ...rest] = steps;
+  const first = planDashboard(d, head.m, head.ids, head.oldIds);
+  let last = first;
+  let changed = first.changed;
+  const warnings = [...first.warnings];
+  for (const s of rest) {
+    last = planDashboard({ ...d, ...last.after } as unknown as Dashboard, s.m, s.ids, s.oldIds);
+    changed += last.changed;
+    warnings.push(...last.warnings);
   }
-  if (!first || !last) return planDashboard(d, steps[0]!.m, new Set());
   return { dashboard: d, changed, warnings: [...new Set(warnings)], before: first.before, after: last.after };
 }
 
@@ -143,7 +141,10 @@ export function buildSitePlan(inputs: SitePairInput[]): SitePlanResult {
     ids: new Set(b.sp.plan.cards.map((c) => c.card.id)),
     oldIds: new Set(b.input.source.cards.map((c) => c.id)),
   }));
-  const dashboards = steps.length === 0 ? [] : [...all.values()].map((d) => planSiteDashboard(d, steps)).filter((d) => d.changed > 0 || d.warnings.length > 0);
+  const [head, ...rest] = steps;
+  const dashboards = !head
+    ? []
+    : [...all.values()].map((d) => planSiteDashboard(d, [head, ...rest])).filter((d) => d.changed > 0 || d.warnings.length > 0);
 
   return {
     pairs,

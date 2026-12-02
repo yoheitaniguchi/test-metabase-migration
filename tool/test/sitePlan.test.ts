@@ -17,6 +17,8 @@ const fid = (t: Table, name: string) => t.fields.find((f) => f.name === name)!.i
 
 // 販売
 const oOrders = tbl('orders', ['id', 'quantity', 'prefecture']);
+// 旧にだけ説明がある列（新に移すメタデータ）
+Object.assign(oOrders.fields[1]!, { description: '注文した数' });
 const nOrders = tbl('orders', ['id', 'quantity', 'prefecture']);
 // 在庫
 const oStock = tbl('stock', ['id', 'city']);
@@ -72,8 +74,14 @@ describe('サイト内の全部の組を 1 つの計画にまとめる（R1）',
       [2, 5, [10, 11]],
       [3, 6, [20]],
     ]);
+    expect(r.plan.pairs[0]!.plan.meta.map((c) => [c.newId, c.after])).toEqual([[fid(nOrders, 'quantity'), { description: '注文した数' }]]);
     const ep = buildSiteExecutionPlan(r.plan);
-    expect(ep.steps.filter((s) => s.phase === '質問').map((s) => s.key).sort()).toEqual(['card:10', 'card:11', 'card:20']);
+    expect(ep.steps.filter((s) => s.phase === '列とテーブルのメタデータ').map((s) => s.key)).toEqual([`field:${fid(nOrders, 'quantity')}`]);
+    // 質問は組をまたいでも依存の順（11 は {{#20}} で在庫の 20 を参照する）。20 を送れなければ 11 も送らない
+    expect(ep.steps.filter((s) => s.phase === '質問').map((s) => s.key)).toEqual(['card:10', 'card:20', 'card:11']);
+    expect(ep.steps.find((s) => s.key === 'card:11')!.skipIf).toEqual([
+      { on: { 'card:20': '20' }, message: '元にしている質問 {failed} を書き換えられなかったので、送りませんでした' },
+    ]);
     // 権限は 1 回でまとめて送る（営業チームの 新 5・新 6）
     const put = ep.steps.find((s) => s.key === 'permissions')!;
     expect(Object.keys(((put.request!.body as JsonObject)['groups'] as JsonObject)['3'] as JsonObject).sort()).toEqual(['5', '6']);
@@ -148,6 +156,10 @@ describe('組をまたぐ多重割り当て', () => {
     expect(pairStops([{ oldDb: db(2), newDb: db(5) }, { oldDb: db(5), newDb: db(6) }])[0]).toContain('ある組では新、別の組では旧');
     expect(pairStops([{ oldDb: db(2), newDb: db(2) }])[0]).toContain('旧と新が同じ');
     expect(pairStops([{ oldDb: db(2), newDb: db(5) }, { oldDb: db(3), newDb: db(6) }])).toEqual([]);
+    // 同じ理由は 1 回だけ（同じ DbRef を 2 つの組に渡したとき、複数の組の新が別の組の旧になるとき）
+    const same = db(5);
+    expect(pairStops([{ oldDb: db(2), newDb: same }, { oldDb: db(3), newDb: same }])).toHaveLength(1);
+    expect(pairStops([{ oldDb: db(2), newDb: db(5) }, { oldDb: db(3), newDb: db(5) }, { oldDb: db(5), newDb: db(6) }]).filter((x) => x.includes('ある組では新'))).toHaveLength(1);
   });
 
   it('計画に入れない組は、割り当ての確かめに含めない', () => {

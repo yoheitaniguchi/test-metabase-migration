@@ -1,0 +1,14 @@
+﻿質問のID,質問の名前,データソース,テーブル,列,列の表示名,使い方
+1,カテゴリ別注文数,販売DB,public.orders,,,元のテーブル
+1,カテゴリ別注文数,販売DB,public.orders,product_id,Product ID,外部キーで結合
+1,カテゴリ別注文数,販売DB,public.products,category,Category,グループ化
+2,大口の注文の総数量,販売DB,public.orders,,,元のテーブル
+3,都道府県別の顧客（SQL）,販売DB,public.customers,,,SQL の FROM・JOIN（推定）
+3,都道府県別の顧客（SQL）,販売DB,public.customers,prefecture,都道府県名,SQL の変数「pref」
+3,都道府県別の顧客（SQL）,販売DB,public.orders,,,SQL の FROM・JOIN（推定）
+4,必須変数つきSQL,販売DB,public.orders,,,SQL の FROM・JOIN（推定）
+5,注文モデル,販売DB,public.orders,,,元のテーブル
+7,リンク元の質問,販売DB,public.products,,,元のテーブル
+8,あとで作るリンク先,販売DB,public.customers,,,元のテーブル
+9,ダッシュボードの顧客一覧,販売DB,public.customers,,,元のテーブル
+11,サンプルの商品,Sample Database,PUBLIC.PRODUCTS,,,元のテーブル

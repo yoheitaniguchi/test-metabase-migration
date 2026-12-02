@@ -6,9 +6,11 @@
 
 計画の組み立ては `src/core/switchPlan.ts` の `buildSwitchPlan` です（#10。`app/src/App.tsx` の画面の中にあった手順を移したもの）。
 
+実行は、計画から Metabase に送る呼び出しの一覧（実行計画）を `src/core/execplan.ts` で作り、`src/api/executor.ts` の実行器で送ります（#11）。形は [docs/tool/execution-plan.md](../docs/tool/execution-plan.md) にあります。
+
 | 移したもの | 移していないもの |
 | --- | --- |
-| `core/` の `types`・`mapping`・`remap`・`plan`・`backup`、`core/migrate/` の `bundle`・`inventory`・`idmap`・`record`・`same` | `core/migrate/importSteps.ts`（別の Metabase への登録。付け替えには使わない）、`api/`（実行と通信。#11 で形を変えて移す） |
+| `core/` の `types`・`mapping`・`remap`・`plan`・`backup`、`core/migrate/` の `bundle`・`inventory`・`idmap`・`record`・`same`、`api/` の `metabase`・`extract`（#11） | `core/migrate/importSteps.ts`（別の Metabase への登録。付け替えには使わない）、`api/execute.ts`（#11 で実行計画と実行器 `api/executor.ts` に作り直した） |
 
 ## 使い方（開発）
 
@@ -22,6 +24,12 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+```
+
+結合テスト（検証環境 `metabase-test-env/` を起動し、`setup.py` を済ませてから。CI では動かさない）：
+
+```sh
+npm run test:integration -- --silent=false
 ```
 
 ## リポジトリに入れないもの

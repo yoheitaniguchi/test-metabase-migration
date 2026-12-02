@@ -8,6 +8,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [k11-assessment.md](k11-assessment.md) | K-11 見極め報告（既存アプリの殻と芯の線引き、移植の可否） |
 | [operations.md](operations.md) | 1-2 運用の細部（フォルダ構成、Issue・PR・CI・レビューの決まり） |
 | [decisions.md](decisions.md) | 決定の記録（Q2〜Q6、R1〜R7、D1〜D6） |
+| [execution-plan.md](execution-plan.md) | 実行計画（Metabase に送る呼び出しの一覧）の形 |
 
 ## 企画書の所在
 

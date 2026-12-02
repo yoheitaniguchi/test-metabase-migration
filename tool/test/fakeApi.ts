@@ -1,0 +1,21 @@
+// 実行器のテストに使う、偽の Metabase。「メソッド パス」に当てる正規表現ごとに応答を決める
+import type { Api } from '../src/api/executor';
+import type { JsonObject, RunResult } from '../src/core/types';
+
+type Handler = (m: RegExpMatchArray, body: JsonObject) => unknown;
+
+export function fakeApi(routes: Record<string, Handler>, runCard?: (id: number) => Promise<RunResult>): Api & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    call: async <T,>(method: string, path: string, body?: unknown) => {
+      calls.push(`${method} ${path}`);
+      for (const [pat, f] of Object.entries(routes)) {
+        const hit = `${method} ${path}`.match(new RegExp(`^${pat}$`));
+        if (hit) return (await f(hit, body as JsonObject)) as T;
+      }
+      throw new Error(`想定していない呼び出し：${method} ${path}`);
+    },
+    runCard: runCard ?? (async () => ({ status: 'completed', rowCount: 1 })),
+  } as Api & { calls: string[] };
+}

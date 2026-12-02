@@ -1,0 +1,7 @@
+{
+  "_comment": "サイト定義の例（検証環境 metabase-test-env/ の 2 サイト）。本番の値は sites.json に書き、作業用 PC だけに置く（リポジトリには入れない）",
+  "sites": [
+    { "name": "test-site-1", "environment": "検証", "url": "http://localhost:3000" },
+    { "name": "test-site-2", "environment": "検証", "url": "http://localhost:3001" }
+  ]
+}

@@ -1,0 +1,111 @@
+// 実行器：実行計画（core/execplan.ts）の呼び出しを上から 1 件ずつ送る。
+// 失敗してもほかは続け、止める条件に当てはまるものは送らない。途中で止められる。
+// 送る順番や止める条件は計画の側で決まっているので、ここでは決めない。
+
+import type { Backup, ExecutionLog, MigrationPlan } from '../core/backup';
+import { compareRuns } from '../core/backup';
+import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import type { Json, RunResult } from '../core/types';
+import type { Metabase } from './metabase';
+
+export interface Progress {
+  phase: string;
+  done: number;
+  total: number;
+}
+
+export interface RunOptions {
+  onProgress: (p: Progress) => void;
+  shouldStop: () => boolean;
+}
+
+// 実行器が使う Metabase の口（テストでは偽物に差し替える）
+export type Api = Pick<Metabase, 'call' | 'runCard'>;
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export async function runCards(mb: Api, ids: number[], phase: string, o: RunOptions) {
+  const out = new Map<number, RunResult>();
+  for (const [i, id] of ids.entries()) {
+    if (o.shouldStop()) break;
+    o.onProgress({ phase, done: i, total: ids.length });
+    out.set(id, await mb.runCard(id));
+  }
+  o.onProgress({ phase, done: out.size, total: ids.length });
+  return out;
+}
+
+// 計画を送り、送り終えたら質問を実行して before と比べる
+export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, RunResult>, o: RunOptions): Promise<ExecutionLog> {
+  const items: ExecutionLog['items'] = [];
+  const created: NonNullable<ExecutionLog['created']> = [];
+  const results = new Map<string, StepState>();
+  const keys = new Set(plan.steps.map((s) => s.key));
+  const total = plan.steps.filter(counts).length;
+  let done = 0;
+  let stopped = false;
+
+  for (const s of plan.steps) {
+    if (o.shouldStop()) {
+      stopped = true;
+      break;
+    }
+    if (counts(s)) o.onProgress({ phase: s.phase, done: done++, total });
+    const item = s.item ? { ...s.item, id: isRef(s.item.id) ? resolveIdOr(s.item.id, results, '-') : s.item.id } : null;
+    const skip = skipReason(s, results, keys);
+    if (skip) {
+      results.set(s.key, { ok: false });
+      if (item && skip.message !== null) items.push({ ...item, ok: false, error: skip.message });
+      continue;
+    }
+    if (!s.request) {
+      const p = s.preset ?? { ok: false as const, error: '送る中身がありません' };
+      results.set(s.key, p.ok ? { ok: true, result: p.result } : { ok: false });
+      if (item && !s.quiet) items.push(p.ok ? { ...item, ok: true } : { ...item, ok: false, error: p.error });
+      continue;
+    }
+    try {
+      const path = resolvePath(s.request.path, results);
+      const body = s.request.body === undefined ? undefined : resolveRefs(s.request.body, results);
+      const res = (await mb.call<Json>(s.request.method, path, body)) ?? null;
+      results.set(s.key, { ok: true, result: res });
+      const id = s.created && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
+      if (s.created && id !== null) created.push({ kind: s.created.kind, id, name: s.created.name });
+      if (item && !s.quiet) items.push({ ...item, ...(id !== null ? { id } : {}), ...(s.okName ? { name: s.okName } : {}), ok: true });
+    } catch (e) {
+      results.set(s.key, { ok: false });
+      if (item) items.push({ ...item, ok: false, error: errText(e) });
+    }
+  }
+  stopped = stopped || o.shouldStop();
+  o.onProgress({ phase: plan.doneLabel, done: items.length, total });
+
+  const cards = plan.runAfter.cards;
+  const after = stopped ? new Map<number, RunResult>() : await runCards(mb, cards.map((c) => c.id), plan.runAfter.label, o);
+  stopped = stopped || o.shouldStop();
+  return {
+    items,
+    runs: stopped ? [] : compareRuns(cards, before, after),
+    total,
+    stopped,
+    ...(created.length > 0 ? { created } : {}),
+  };
+}
+
+// 呼び出し先の ID が参照のとき（付加項目の PUT など）、記録には埋めた ID を出す
+const resolveIdOr = (r: Ref, results: Map<string, StepState>, fallback: number | string) => {
+  try {
+    const v = resolveRefs(r, results);
+    return typeof v === 'number' || typeof v === 'string' ? v : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export const execute = (mb: Api, plan: MigrationPlan, newDbId: number, before: Map<number, RunResult>, o: RunOptions) =>
+  runPlan(mb, buildExecutionPlan(plan, newDbId), before, o);
+
+// 元に戻す。前と比べる相手は、記録にある書き換える前の実行結果
+export const rollback = (mb: Api, b: Backup, o: RunOptions) =>
+  runPlan(mb, buildRollbackPlan(b), new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : []))), o);

@@ -1,0 +1,348 @@
+// 実行計画：Metabase に送る呼び出しの一覧（K-7）。
+// 画面の実行と、あとで作る Python スクリプトの出力（段階 3）は、どちらもこの一覧を元にする。
+// 送る順番、依存先が失敗したときの送信止め、セグメント・メトリックの ID の差し込みは、ここ（純粋関数）で決める。
+// 実行器（api/executor.ts）は、一覧を上から送り、参照を結果で埋め、止める条件を当てはめるだけにする。
+// 形の説明は docs/tool/execution-plan.md。
+
+import type { Backup, MigrationPlan } from './backup';
+import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
+import { legacyKey } from './remap';
+import type { Json, JsonObject, LegacyKind } from './types';
+
+// 前の呼び出しの結果を参照する値。実行のときに、その呼び出しの応答の path の位置にある値に置き換える
+export interface Ref {
+  $ref: string; // 呼び出しの key
+  $path: (string | number)[];
+}
+
+export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+export interface StepRequest {
+  method: Method;
+  path: (string | Ref)[]; // つなげて 1 本の文字列にする
+  body?: Json; // Ref を含んでよい
+}
+
+export interface LogItem {
+  kind: string;
+  id: number | string | Ref; // Ref のときは、埋めた値を記録に出す（埋められなければ '-'）
+  name: string;
+}
+
+export interface Step {
+  key: string; // 一覧の中で重ならない名前（card:10、segment:1、segment:1:extra、permissions:graph など）
+  phase: string; // 進み具合に出す名前
+  // 実行の記録に残す 1 行。null なら残さない
+  item: LogItem | null;
+  okName?: string; // うまくいったときに item.name の代わりに出す名前
+  quiet?: true; // 送って失敗したときだけ記録に残し、進み具合にも数えない
+  request: StepRequest | null; // null なら送らない（preset の結果をそのまま使う）
+  preset?: { ok: true; result: Json } | { ok: false; error: string };
+  // 止める条件。on の呼び出しのどれかが、送ったが失敗した・止められた・一覧にないときは送らない。
+  // message の {failed} は、当てはまったものの名前（on の値）を「、」でつないだものに置き換える。message が null なら記録に残さない
+  skipIf?: { on: Record<string, string>; message: string | null }[];
+  // うまくいったら、作ったものとして記録する（元に戻すときに外す）。ID は応答の id
+  created?: { kind: LegacyKind; name: string };
+}
+
+export interface ExecutionPlan {
+  kind: 'metabase-execution-plan';
+  version: 1;
+  purpose: 'execute' | 'rollback';
+  doneLabel: string; // 送り終えたときの進み具合の名前
+  steps: Step[];
+  // 送り終えたあとに実行して、前と比べる質問
+  runAfter: { label: string; cards: { id: number; name: string }[] };
+}
+
+export const ref = (key: string, ...path: (string | number)[]): Ref => ({ $ref: key, $path: path });
+
+export const isRef = (x: unknown): x is Ref =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);
+
+// 進み具合に数える呼び出しか（記録に残し、quiet でないもの）
+export const counts = (s: Step) => s.item !== null && !s.quiet;
+
+const cardKey = (id: number) => `card:${id}`;
+const dashboardKey = (id: number) => `dashboard:${id}`;
+const metaKey = (kind: 'table' | 'field', id: number) => `${kind}:${id}`;
+const metaLabel = (kind: 'table' | 'field') => (kind === 'table' ? 'テーブル' : '列');
+
+// 質問の中の ["segment", 1]・["metric", 1] を、新のテーブルに作ったものの ID（参照）か、もうあるものの ID に変える
+function legacyRefs(v: Json, ids: Map<string, Json>): Json {
+  if (Array.isArray(v)) {
+    if (v.length === 2 && (v[0] === 'segment' || v[0] === 'metric') && typeof v[1] === 'number' && Number.isInteger(v[1])) {
+      const n = ids.get(legacyKey(v[0], v[1]));
+      return n === undefined ? v : [v[0], n];
+    }
+    return v.map((x) => legacyRefs(x, ids));
+  }
+  if (v !== null && typeof v === 'object') {
+    const out: JsonObject = {};
+    for (const [k, x] of Object.entries(v)) out[k] = legacyRefs(x, ids);
+    return out;
+  }
+  return v;
+}
+
+const permissionSteps = (count: number, dbId: number, groups: { groupId: string; value: JsonObject }[]): Step[] => {
+  const item = { kind: '権限', id: '-', name: `${count} グループ` };
+  const body: JsonObject = {};
+  for (const g of groups) body[g.groupId] = { [String(dbId)]: g.value };
+  return [
+    // 権限の revision は、送る直前に取る
+    { key: 'permissions:graph', phase: 'データの権限', item, quiet: true, request: { method: 'GET', path: ['/api/permissions/graph'] } },
+    {
+      key: 'permissions',
+      phase: 'データの権限',
+      item,
+      request: {
+        method: 'PUT',
+        path: ['/api/permissions/graph'],
+        body: { revision: ref('permissions:graph', 'revision') as unknown as Json, groups: body },
+      },
+      skipIf: [{ on: { 'permissions:graph': '' }, message: null }],
+    },
+  ];
+};
+
+// 書き換えの計画から、送る呼び出しの一覧を作る。順番は メタデータ → セグメント・メトリック → 質問 → ダッシュボード → 権限
+export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): ExecutionPlan {
+  const steps: Step[] = [];
+
+  // 先にメタデータ（外部キーなど）を合わせてから、質問を向け直す
+  for (const c of plan.meta) {
+    steps.push({
+      key: metaKey(c.kind, c.newId),
+      phase: '列とテーブルのメタデータ',
+      item: { kind: metaLabel(c.kind), id: c.newId, name: c.label },
+      request: { method: 'PUT', path: [`/api/${c.kind}/${c.newId}`], body: c.after },
+    });
+  }
+
+  // テーブルに付くセグメント・メトリック（v0.48 など）を、新のテーブルに作る。旧の key → 新の ID（参照か数）
+  const legacyIds = new Map<string, Json>();
+  for (const p of plan.legacy ?? []) {
+    const key = legacyKey(p.kind, p.old.id);
+    const kind = legacyLabel(p.kind);
+    if (!p.body) {
+      steps.push({
+        key,
+        phase: 'セグメントとメトリック',
+        item: { kind, id: p.old.id, name: p.old.name },
+        request: null,
+        preset: { ok: false, error: p.reasons.join('。') || '新のテーブルに作れません' },
+      });
+      continue;
+    }
+    if (p.existingId !== null) {
+      legacyIds.set(key, p.existingId);
+      steps.push({
+        key,
+        phase: 'セグメントとメトリック',
+        item: { kind, id: p.existingId, name: `${p.old.name}（新のテーブルにあるものを使いました）` },
+        request: null,
+        preset: { ok: true, result: { id: p.existingId } },
+      });
+      continue;
+    }
+    legacyIds.set(key, ref(key, 'id') as unknown as Json);
+    steps.push({
+      key,
+      phase: 'セグメントとメトリック',
+      item: { kind, id: p.old.id, name: p.old.name },
+      request: { method: 'POST', path: [`/api/${p.kind}`], body: p.body },
+      created: { kind: p.kind, name: p.old.name },
+    });
+    if (p.extra) {
+      // v0.48 の POST は付加項目を捨てるので、作ったあとに PUT で付ける。付けられなくても、本体は質問の書き換えに使う
+      steps.push({
+        key: `${key}:extra`,
+        phase: 'セグメントとメトリック',
+        item: { kind, id: ref(key, 'id'), name: `${p.old.name}（注意や計算方法などの付加項目）` },
+        quiet: true,
+        request: {
+          method: 'PUT',
+          path: [`/api/${p.kind}/`, ref(key, 'id')],
+          body: { ...p.extra, revision_message: '移行で付加項目を設定' },
+        },
+        skipIf: [{ on: { [key]: key }, message: null }],
+      });
+    }
+  }
+
+  // 書き換えられなかった質問。これを元にしている質問と、これを載せたダッシュボードは送らない
+  const inPlan = new Set(plan.cards.map((p) => p.card.id));
+  // 元にする質問を先に送る（止める条件は、まだ送っていないものでは止めないため。並んでいれば順は変わらない）
+  for (const p of orderByDependencies(plan.cards)) {
+    const deps = (p.deps ?? [...cardDependencies(p.card)]).filter((d) => inPlan.has(d));
+    const legacyOn = Object.fromEntries((p.legacy ?? []).map((k) => [k, k]));
+    const body = legacyIds.size > 0 ? legacyRefs(p.after as unknown as JsonObject, legacyIds) : (p.after as unknown as Json);
+    steps.push({
+      key: cardKey(p.card.id),
+      phase: '質問',
+      item: { kind: '質問', id: p.card.id, name: p.card.name },
+      request: { method: 'PUT', path: [`/api/card/${p.card.id}`], body },
+      skipIf: [
+        ...(Object.keys(legacyOn).length > 0
+          ? [{ on: legacyOn, message: '使っているセグメント・メトリック（{failed}）を新のテーブルに作れなかったので、送りませんでした' }]
+          : []),
+        ...(deps.length > 0
+          ? [{ on: Object.fromEntries(deps.map((d) => [cardKey(d), String(d)])), message: '元にしている質問 {failed} を書き換えられなかったので、送りませんでした' }]
+          : []),
+      ],
+    });
+  }
+
+  for (const p of plan.dashboards) {
+    const onIt = p.before.dashcards.flatMap((dc) => [
+      dc['card_id'],
+      ...(Array.isArray(dc['series']) ? dc['series'].map((x) => (x && typeof x === 'object' && !Array.isArray(x) ? x['id'] : null)) : []),
+    ]);
+    const cards = [...new Set(onIt.filter((id): id is number => typeof id === 'number' && inPlan.has(id)))];
+    steps.push({
+      key: dashboardKey(p.dashboard.id),
+      phase: 'ダッシュボード',
+      item: { kind: 'ダッシュボード', id: p.dashboard.id, name: p.dashboard.name },
+      request: { method: 'PUT', path: [`/api/dashboard/${p.dashboard.id}`], body: p.after as unknown as Json },
+      skipIf:
+        cards.length > 0
+          ? [
+              {
+                on: Object.fromEntries(cards.map((d) => [cardKey(d), String(d)])),
+                message: '載せている質問 {failed} を書き換えられなかったので、送りませんでした（フィルターが食い違わないように）',
+              },
+            ]
+          : [],
+    });
+  }
+
+  if (plan.permissions.length > 0)
+    steps.push(...permissionSteps(plan.permissions.length, newDbId, plan.permissions.map((c) => ({ groupId: c.groupId, value: c.after }))));
+
+  return {
+    kind: 'metabase-execution-plan',
+    version: 1,
+    purpose: 'execute',
+    doneLabel: '書き換え',
+    steps: steps.map(dropEmpty),
+    runAfter: { label: '書き換えたあとの実行', cards: plan.cards.map((p) => ({ id: p.card.id, name: p.card.name })) },
+  };
+}
+
+// 書き換える前の記録から、元に戻す呼び出しの一覧を作る。順番は 質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限
+export function buildRollbackPlan(b: Backup): ExecutionPlan {
+  const steps: Step[] = [];
+  for (const c of b.cards)
+    steps.push({
+      key: cardKey(c.id),
+      phase: '質問',
+      item: { kind: '質問', id: c.id, name: c.name },
+      request: { method: 'PUT', path: [`/api/card/${c.id}`], body: c.before as unknown as Json },
+    });
+  for (const d of b.dashboards)
+    steps.push({
+      key: dashboardKey(d.id),
+      phase: 'ダッシュボード',
+      item: { kind: 'ダッシュボード', id: d.id, name: d.name },
+      request: { method: 'PUT', path: [`/api/dashboard/${d.id}`], body: d.before as unknown as Json },
+    });
+  for (const x of b.meta)
+    steps.push({
+      key: metaKey(x.kind, x.id),
+      phase: '列とテーブルのメタデータ',
+      item: { kind: metaLabel(x.kind), id: x.id, name: x.label },
+      request: { method: 'PUT', path: [`/api/${x.kind}/${x.id}`], body: x.before },
+    });
+  // 付け替えで新のテーブルに作ったセグメント・メトリックを外す（質問を戻したあとなので、もう使われていない）。
+  // 戻せなかった質問が 1 件でもあれば、それが使っているかもしれないので外さない
+  const cardsOn = Object.fromEntries(b.cards.map((c) => [cardKey(c.id), String(c.id)]));
+  for (const c of b.results?.created ?? [])
+    steps.push({
+      key: `archive:${legacyKey(c.kind, c.id)}`,
+      phase: 'セグメントとメトリック',
+      item: { kind: legacyLabel(c.kind), id: c.id, name: c.name },
+      okName: `${c.name}（アーカイブしました）`,
+      // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
+      request: { method: 'DELETE', path: [`/api/${c.kind}/${c.id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`] },
+      skipIf:
+        b.cards.length > 0
+          ? [
+              {
+                on: cardsOn,
+                message: '戻せなかった質問がこれを使っているかもしれないので、外しませんでした。質問を直してから、管理 > テーブル・メタデータ で外してください',
+              },
+            ]
+          : [],
+    });
+  const perms = b.permissions.filter((p) => p.before !== null);
+  if (perms.length > 0)
+    steps.push(...permissionSteps(perms.length, b.newDb.id, perms.map((p) => ({ groupId: p.groupId, value: p.before as JsonObject }))));
+
+  return {
+    kind: 'metabase-execution-plan',
+    version: 1,
+    purpose: 'rollback',
+    doneLabel: '元に戻す',
+    steps: steps.map(dropEmpty),
+    runAfter: { label: '元に戻したあとの実行', cards: b.cards.map((c) => ({ id: c.id, name: c.name })) },
+  };
+}
+
+// 空の止める条件は書かない（JSON を読みやすくする）
+const dropEmpty = (s: Step): Step => {
+  if (s.skipIf && s.skipIf.length === 0) delete s.skipIf;
+  return s;
+};
+
+// ---------------------------------------------------------------------------
+// 実行器が使う、送らずに決められる部分（純粋関数）
+// ---------------------------------------------------------------------------
+
+export type StepState = { ok: true; result: Json } | { ok: false };
+
+// 参照を、前の呼び出しの結果で埋める。埋められなければ例外
+export function resolveRefs(v: Json | Ref, results: Map<string, StepState>): Json {
+  if (isRef(v)) {
+    const st = results.get(v.$ref);
+    if (!st?.ok) throw new Error(`${v.$ref} の結果がないので、送れません`);
+    let x: Json = st.result;
+    for (const k of v.$path) {
+      if (x === null || typeof x !== 'object') throw new Error(`${v.$ref} の結果に ${v.$path.join('.')} がありません`);
+      // 応答そのものの項目だけを見る（toString などを拾わない）
+      x = Object.hasOwn(x, k) ? ((x as Record<string, Json>)[k as string] ?? null) : null;
+    }
+    if (x === null) throw new Error(`${v.$ref} の結果に ${v.$path.join('.')} がありません`);
+    return x;
+  }
+  if (Array.isArray(v)) return v.map((e) => resolveRefs(e, results));
+  if (v !== null && typeof v === 'object') {
+    const out: JsonObject = {};
+    for (const [k, e] of Object.entries(v)) out[k] = resolveRefs(e, results);
+    return out;
+  }
+  return v;
+}
+
+// 宛先をつなげる。参照の値が文字列か数でなければ（オブジェクトなど）、壊れた宛先に送らないよう例外にする
+export const resolvePath = (path: (string | Ref)[], results: Map<string, StepState>) =>
+  path
+    .map((p) => {
+      if (typeof p === 'string') return p;
+      const v = resolveRefs(p, results);
+      if (typeof v !== 'string' && typeof v !== 'number') throw new Error(`${p.$ref} の結果の ${p.$path.join('.')} が宛先に使える値ではないので、送れません`);
+      return String(v);
+    })
+    .join('');
+
+// 止める条件に当てはまるか。当てはまれば、記録に残す文（null なら残さない）を返す。
+// 「失敗した」は、送ったが失敗した・止められた・一覧にないもの。まだ送っていない（一覧のあとのほうにある）ものでは止めない
+export function skipReason(s: Step, results: Map<string, StepState>, keys: Set<string>): { message: string | null } | null {
+  for (const g of s.skipIf ?? []) {
+    const failed = Object.entries(g.on)
+      .filter(([k]) => !keys.has(k) || results.get(k)?.ok === false)
+      .map(([, label]) => label);
+    if (failed.length > 0) return { message: g.message === null ? null : g.message.replace('{failed}', failed.join('、')) };
+  }
+  return null;
+}

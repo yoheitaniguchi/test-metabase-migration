@@ -2,10 +2,12 @@
 // 架空の小さな定義を組み立てて、スキーマ名の変更・手での対応・割り当ての重なり・失敗の連鎖などを確かめる。
 
 import { describe, expect, it } from 'vitest';
+import { execute } from '../src/api/executor';
 import { parseBackup } from '../src/core/backup';
 import { buildMapping, emptyOverrides, parseOverrides, type Overrides } from '../src/core/mapping';
-import { cardDependencies, mentions, planCard, planDashboard, planPermissions } from '../src/core/plan';
+import { cardDependencies, chooseCards, mentions, planCard, planDashboard, planPermissions } from '../src/core/plan';
 import type { Card, Dashboard, DatabaseMetadata, Field, JsonObject, PermissionGraph, Table } from '../src/core/types';
+import { fakeApi } from './fakeApi';
 
 let nextId = 1000;
 const fld = (name: string, base_type = 'type/Text'): Field => ({ id: nextId++, name, base_type }) as Field;
@@ -195,6 +197,58 @@ describe('質問の依存（高 #5）', () => {
     const q = { stages: [{ aggregation: [['metric', { 'lib/uuid': 'x' }, 77]], joins: [{ card_id: 78 }] }] };
     expect([...cardDependencies(card(1, q as unknown as JsonObject))].sort()).toEqual([77, 78]);
     expect([...cardDependencies(card(2, { query: { aggregation: [['metric', 79]] } } as unknown as JsonObject))]).toEqual([79]);
+  });
+  it('元にした質問の書き換えに失敗したら、それに依存する質問とそれを載せたダッシュボードは送らない', async () => {
+    const m = buildMapping(oldMd, newMd, renameOv());
+    const base = card(10, { database: 2, stages: [{ 'source-table': oCust.id }] } as unknown as JsonObject, { type: 'model' } as Partial<Card>);
+    const dep = card(11, { database: 2, stages: [{ 'source-card': 10 }] } as unknown as JsonObject);
+    const { chosen } = chooseCards([planCard(base, m, false), planCard(dep, m, false)], new Set());
+    const dash = {
+      id: 9, name: 'D', parameters: [], tabs: [],
+      dashcards: [{ id: 1, card_id: 11, parameter_mappings: [], series: [] }],
+    } as unknown as Dashboard;
+    const dplan = planDashboard(dash, m, new Set([10, 11]), new Set([10, 11]));
+    const puts: string[] = [];
+    const fake = fakeApi({
+      'PUT /api/card/(\\d+)': (x) => {
+        puts.push(`card ${x[1]}`);
+        if (x[1] === '10') throw new Error('保存できません');
+      },
+      'PUT /api/dashboard/(\\d+)': (x) => void puts.push(`dash ${x[1]}`),
+    });
+    const log = await execute(fake, { cards: chosen, dashboards: [dplan], meta: [], permissions: [] }, 3, new Map(), {
+      onProgress: () => {},
+      shouldStop: () => false,
+    });
+    expect(puts).toEqual(['card 10']);
+    expect(log.items.map((i) => [i.id, i.ok])).toEqual([[10, false], [11, false], [9, false]]);
+    expect(log.stopped).toBe(false);
+  });
+
+  it('止めたら stopped が立ち、あとの実行はしない', async () => {
+    const m = buildMapping(oldMd, newMd, renameOv());
+    const plans = [10, 11].map((id) => planCard(card(id, { database: 2, stages: [{ 'source-table': oCust.id }] } as unknown as JsonObject), m, false));
+    let stop = false;
+    let runs = 0;
+    const fake = fakeApi(
+      {
+        'PUT /api/card/\\d+': () => {
+          stop = true; // 1 件送ったところで止める
+        },
+      },
+      async () => {
+        runs++;
+        return { status: 'completed', rowCount: 1 };
+      },
+    );
+    const log = await execute(fake, { cards: plans, dashboards: [], meta: [], permissions: [] }, 3, new Map(), {
+      onProgress: () => {},
+      shouldStop: () => stop,
+    });
+    expect(log.stopped).toBe(true);
+    expect(log.items.length).toBe(1);
+    expect(log.total).toBe(2);
+    expect(runs).toBe(0);
   });
 });
 

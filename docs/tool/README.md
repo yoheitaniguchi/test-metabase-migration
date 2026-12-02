@@ -11,6 +11,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [execution-plan.md](execution-plan.md) | 実行計画（Metabase に送る呼び出しの一覧）の形 |
 | [record-format.md](record-format.md) | 記録の形（書き換える前の記録と実行記録） |
 | [site-drift.md](site-drift.md) | サイト間のずれの確かめと、サイトごとの棚卸し（K-8） |
+| [safety-measures.md](safety-measures.md) | 旧画面にあった安全策の一覧と、新しい形で芯と画面のどちらが担うか（F-8） |
 
 ## 企画書の所在
 

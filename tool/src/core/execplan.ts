@@ -5,7 +5,7 @@
 // 形の説明は docs/tool/execution-plan.md。
 
 import type { Backup, MigrationPlan } from './backup';
-import { cardDependencies, legacyLabel } from './plan';
+import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
 import { legacyKey } from './remap';
 import type { Json, JsonObject, LegacyKind } from './types';
 
@@ -173,7 +173,8 @@ export function buildExecutionPlan(plan: MigrationPlan, newDbId: number): Execut
 
   // 書き換えられなかった質問。これを元にしている質問と、これを載せたダッシュボードは送らない
   const inPlan = new Set(plan.cards.map((p) => p.card.id));
-  for (const p of plan.cards) {
+  // 元にする質問を先に送る（止める条件は、まだ送っていないものでは止めないため。並んでいれば順は変わらない）
+  for (const p of orderByDependencies(plan.cards)) {
     const deps = (p.deps ?? [...cardDependencies(p.card)]).filter((d) => inPlan.has(d));
     const legacyOn = Object.fromEntries((p.legacy ?? []).map((k) => [k, k]));
     const body = legacyIds.size > 0 ? legacyRefs(p.after as unknown as JsonObject, legacyIds) : (p.after as unknown as Json);
@@ -308,7 +309,8 @@ export function resolveRefs(v: Json | Ref, results: Map<string, StepState>): Jso
     let x: Json = st.result;
     for (const k of v.$path) {
       if (x === null || typeof x !== 'object') throw new Error(`${v.$ref} の結果に ${v.$path.join('.')} がありません`);
-      x = (x as Record<string, Json>)[k as string] ?? null;
+      // 応答そのものの項目だけを見る（toString などを拾わない）
+      x = Object.hasOwn(x, k) ? ((x as Record<string, Json>)[k as string] ?? null) : null;
     }
     if (x === null) throw new Error(`${v.$ref} の結果に ${v.$path.join('.')} がありません`);
     return x;
@@ -322,8 +324,16 @@ export function resolveRefs(v: Json | Ref, results: Map<string, StepState>): Jso
   return v;
 }
 
+// 宛先をつなげる。参照の値が文字列か数でなければ（オブジェクトなど）、壊れた宛先に送らないよう例外にする
 export const resolvePath = (path: (string | Ref)[], results: Map<string, StepState>) =>
-  path.map((p) => (typeof p === 'string' ? p : String(resolveRefs(p, results)))).join('');
+  path
+    .map((p) => {
+      if (typeof p === 'string') return p;
+      const v = resolveRefs(p, results);
+      if (typeof v !== 'string' && typeof v !== 'number') throw new Error(`${p.$ref} の結果の ${p.$path.join('.')} が宛先に使える値ではないので、送れません`);
+      return String(v);
+    })
+    .join('');
 
 // 止める条件に当てはまるか。当てはまれば、記録に残す文（null なら残さない）を返す。
 // 「失敗した」は、送ったが失敗した・止められた・一覧にないもの。まだ送っていない（一覧のあとのほうにある）ものでは止めない

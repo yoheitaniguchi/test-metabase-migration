@@ -5,7 +5,7 @@
 import type { Backup, ExecutionLog, MigrationPlan } from '../core/backup';
 import { compareRuns } from '../core/backup';
 import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
-import { buildExecutionPlan, buildRollbackPlan, counts, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import type { Json, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 
@@ -52,7 +52,7 @@ export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, 
       break;
     }
     if (counts(s)) o.onProgress({ phase: s.phase, done: done++, total });
-    const item = s.item ? { ...s.item, id: typeof s.item.id === 'object' ? resolveIdOr(s.item.id, results, '-') : s.item.id } : null;
+    const item = s.item ? { ...s.item, id: isRef(s.item.id) ? resolveIdOr(s.item.id, results, '-') : s.item.id } : null;
     const skip = skipReason(s, results, keys);
     if (skip) {
       results.set(s.key, { ok: false });

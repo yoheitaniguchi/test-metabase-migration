@@ -4,10 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { execute, rollback, runPlan } from '../src/api/executor';
 import { makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
-import { buildExecutionPlan, buildRollbackPlan, counts, type ExecutionPlan } from '../src/core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, counts, ref, skipReason, type ExecutionPlan, type Step, type StepState } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
 import { buildSwitchPlan } from '../src/core/switchPlan';
-import type { Card, Dashboard, DatabaseMetadata, JsonObject, LegacyItems, PermissionGraph, PermissionGroup } from '../src/core/types';
+import type { Card, Dashboard, DatabaseMetadata, Json, JsonObject, LegacyItems, PermissionGraph, PermissionGroup } from '../src/core/types';
 import { fakeApi } from './fakeApi';
 import cardsJson from './fixtures/cards_old.json';
 import dashboardsJson from './fixtures/dashboards.json';
@@ -148,12 +148,20 @@ describe('実行器', () => {
     const log = await execute(fakeApi({}), plan, NEW_DB, new Map(), opts);
     expect(log.items).toEqual([{ kind: 'セグメント', id: 3, name: 'S', ok: false, error: 'テーブルがありません' }]);
   });
+  it('質問を送れなかったら、それを載せたダッシュボードも送らない', async () => {
+    const api = okApi(/\/api\/card\/900$/);
+    const log = await execute(api, switchPlan(), NEW_DB, new Map(), opts);
+    expect(api.calls).not.toContain('PUT /api/dashboard/77');
+    expect(log.items.find((i) => i.id === 77)?.error).toBe('載せている質問 900 を書き換えられなかったので、送りませんでした（フィルターが食い違わないように）');
+  });
 });
 
 describe('元に戻す計画', () => {
   const plan = switchPlan();
   const backupWith = async () => {
-    const log = await execute(okApi(), plan, NEW_DB, new Map(), opts);
+    // 書き換える前の実行結果（記録に残り、元に戻したあとに比べる相手になる）
+    const before = new Map(plan.cards.map((p) => [p.card.id, { status: 'completed', rowCount: p.card.id === 900 ? 3 : 1 }]));
+    const log = await execute(okApi(), plan, NEW_DB, before, opts);
     return parseBackup(JSON.stringify({ ...makeBackup(plan, 'http://mb.example.com', { id: 2, name: 'a' }, { id: NEW_DB, name: 'b' }, new Date(0)), results: log }));
   };
 
@@ -175,13 +183,6 @@ describe('元に戻す計画', () => {
     expect(seg.error).toContain('外しませんでした');
   });
 
-  it('質問を送れなかったら、それを載せたダッシュボードも送らない', async () => {
-    const api = okApi(/\/api\/card\/900$/);
-    const log = await execute(api, switchPlan(), NEW_DB, new Map(), opts);
-    expect(api.calls).not.toContain('PUT /api/dashboard/77');
-    expect(log.items.find((i) => i.id === 77)?.error).toBe('載せている質問 900 を書き換えられなかったので、送りませんでした（フィルターが食い違わないように）');
-  });
-
   it('みな戻せたら外し、記録の前の実行結果と比べる', async () => {
     const b = await backupWith();
     const api = okApi();
@@ -189,5 +190,86 @@ describe('元に戻す計画', () => {
     expect(api.calls).toContain('DELETE /api/segment/500?revision_message=%E4%BB%98%E3%81%91%E6%9B%BF%E3%81%88%E3%82%92%E5%85%83%E3%81%AB%E6%88%BB%E3%81%97%E3%81%9F');
     expect(log.items.find((i) => i.kind === 'セグメント')).toEqual({ kind: 'セグメント', id: 500, name: '大口の注文（アーカイブしました）', ok: true });
     expect(log.items.every((i) => i.ok)).toBe(true);
+    // 前は記録の実行結果、後は元に戻したあとの実行結果（偽の Metabase はどれも 1 行を返す）
+    const row = log.runs.find((r) => r.id === 900)!;
+    expect(row.before).toEqual({ status: 'completed', rowCount: 3 });
+    expect(row.after).toEqual({ status: 'completed', rowCount: 1 });
+    expect(row.same).toBe(false);
+    expect(log.runs.filter((r) => r.id !== 900).every((r) => r.same)).toBe(true);
+    expect(log.runs.length).toBe(b.cards.length);
+  });
+});
+
+describe('参照と止める条件', () => {
+  const step = (key: string, extra: Partial<Step> = {}): Step => ({
+    key, phase: '質問', item: { kind: '質問', id: key, name: key }, request: { method: 'PUT', path: [`/api/${key}`], body: {} }, ...extra,
+  });
+  const plan = (steps: Step[]): ExecutionPlan => ({
+    kind: 'metabase-execution-plan', version: 1, purpose: 'execute', doneLabel: '書き換え', steps, runAfter: { label: '', cards: [] },
+  });
+
+  it('参照先が失敗していたら、送らずに失敗として残す', async () => {
+    const api = fakeApi({
+      'POST /api/segment': () => {
+        throw new Error('作れません');
+      },
+    });
+    const log = await runPlan(
+      api,
+      plan([
+        step('segment:1', { request: { method: 'POST', path: ['/api/segment'], body: {} } }),
+        step('extra', { request: { method: 'PUT', path: ['/api/segment/', ref('segment:1', 'id')], body: {} } }),
+      ]),
+      new Map(),
+      opts,
+    );
+    expect(api.calls).toEqual(['POST /api/segment']);
+    expect(log.items.map((i) => [i.id, i.ok, i.error])).toEqual([
+      ['segment:1', false, '作れません'],
+      ['extra', false, 'segment:1 の結果がないので、送れません'],
+    ]);
+  });
+
+  it('応答に参照する項目がない（null・プロトタイプの項目を含む）、または宛先に使えない値なら、送らない', async () => {
+    const api = fakeApi({ 'POST /api/segment': () => ({ id: null, obj: { a: 1 } }) });
+    const log = await runPlan(
+      api,
+      plan([
+        step('segment:1', { request: { method: 'POST', path: ['/api/segment'], body: {} } }),
+        step('a', { request: { method: 'PUT', path: ['/api/x/', ref('segment:1', 'id')], body: {} } }),
+        step('b', { request: { method: 'PUT', path: ['/api/x/', ref('segment:1', 'toString')], body: {} } }),
+        step('c', { request: { method: 'PUT', path: ['/api/x/', ref('segment:1', 'obj')], body: {} } }),
+        step('d', { request: { method: 'PUT', path: ['/api/x'], body: { v: ref('segment:1', 'missing') as unknown as Json } } }),
+      ]),
+      new Map(),
+      opts,
+    );
+    expect(api.calls).toEqual(['POST /api/segment']);
+    expect(log.items.map((i) => [i.id, i.ok])).toEqual([['segment:1', true], ['a', false], ['b', false], ['c', false], ['d', false]]);
+    expect(log.items.find((i) => i.id === 'c')!.error).toContain('宛先に使える値ではない');
+  });
+
+  it('一覧にない key では止め、一覧のあとのほうにある（まだ送っていない）key では止めない', () => {
+    const keys = new Set(['card:1', 'card:2']);
+    const results = new Map<string, StepState>();
+    const s = (on: Record<string, string>) => step('card:1', { skipIf: [{ on, message: '{failed} がだめ' }] });
+    expect(skipReason(s({ 'card:9': '9' }), results, keys)).toEqual({ message: '9 がだめ' });
+    expect(skipReason(s({ 'card:2': '2' }), results, keys)).toBeNull();
+    results.set('card:2', { ok: false });
+    expect(skipReason(s({ 'card:2': '2' }), results, keys)).toEqual({ message: '2 がだめ' });
+    results.set('card:2', { ok: true, result: {} });
+    expect(skipReason(s({ 'card:2': '2' }), results, keys)).toBeNull();
+  });
+
+  it('質問が依存の順に並んでいなくても、元にする質問を先に送る', () => {
+    const p = switchPlan();
+    const ordered = buildExecutionPlan(p, NEW_DB).steps.map((s) => s.key);
+    const reversed = buildExecutionPlan({ ...p, cards: [...p.cards].reverse() }, NEW_DB).steps.map((s) => s.key);
+    const pos = (keys: string[], k: string) => keys.indexOf(k);
+    for (const c of p.cards)
+      for (const d of c.deps.filter((d) => p.cards.some((x) => x.card.id === d)))
+        expect(pos(reversed, `card:${d}`)).toBeLessThan(pos(reversed, `card:${c.card.id}`));
+    expect(p.cards.some((c) => c.deps.length > 0)).toBe(true); // 確かめる意味があること
+    expect(ordered.length).toBe(reversed.length);
   });
 });

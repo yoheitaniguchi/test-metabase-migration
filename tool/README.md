@@ -4,6 +4,8 @@
 
 今は段階 1 です。芯（`src/core/`）は `app/src/core/` から中身を変えずに移しました（#8）。形の変更（計画の組み立て、実行計画、記録の形）は #10〜#13、画面は段階 2 で足します。
 
+計画の組み立ては `src/core/switchPlan.ts` の `buildSwitchPlan` です（#10。`app/src/App.tsx` の画面の中にあった手順を移したもの）。
+
 | 移したもの | 移していないもの |
 | --- | --- |
 | `core/` の `types`・`mapping`・`remap`・`plan`・`backup`、`core/migrate/` の `bundle`・`inventory`・`idmap`・`record`・`same` | `core/migrate/importSteps.ts`（別の Metabase への登録。付け替えには使わない）、`api/`（実行と通信。#11 で形を変えて移す） |

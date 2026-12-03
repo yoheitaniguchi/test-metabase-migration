@@ -4,6 +4,7 @@
 import type { SiteInfo } from '../core/backup';
 import { sameSite } from '../core/guards';
 import type { CardToRun } from '../api/queryRun';
+import type { DeliveryCheck, UserCheck } from '../core/accessCheck';
 import { cardRefs, paramText, refText, type CardRef } from '../core/queryParams';
 import { ROW_LIMIT, type CardCheck, type CheckKind, type CheckReport, type QueryResult, type QuerySnapshot } from '../core/queryCheck';
 import type { JsonObject } from '../core/types';
@@ -103,21 +104,26 @@ export function detailText(c: CardCheck): string {
   return parts.join('／');
 }
 
-// 結果のファイル。比べた結果と、移行後のスナップショットを入れる（移行前のスナップショットは別に保存してある）
+// 結果のファイル。比べた結果と、移行後のスナップショットを入れる（移行前のスナップショットは別に保存してある）。
+// 一般ユーザーでの確認（確かめたときだけ。パスワードは入れない）と、定期送信・警告の確かめも入れる（3-5a）
 export interface CheckFile {
   kind: 'metabase-post-migration-check';
   version: 1;
   checkedAt: string;
   report: CheckReport;
   after: QuerySnapshot;
+  user?: UserCheck;
+  deliveries?: DeliveryCheck;
 }
 
-export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date): CheckFile => ({
+export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date, extra: { user?: UserCheck | null; deliveries?: DeliveryCheck | null } = {}): CheckFile => ({
   kind: 'metabase-post-migration-check',
   version: 1,
   checkedAt: now.toISOString(),
   report: { ...report, cards: sortChecks(report.cards) },
   after,
+  ...(extra.user ? { user: extra.user } : {}),
+  ...(extra.deliveries ? { deliveries: extra.deliveries } : {}),
 });
 
 export const checkFileName = (site: string, at: string) => `check-${site}-${at}.json`;

@@ -20,6 +20,9 @@ export function fakeApi(
         const hit = `${method} ${path}`.match(new RegExp(`^${pat}$`));
         if (hit) return (await f(hit, body as JsonObject)) as T;
       }
+      // 作る呼び出しの「もう作ってあるか」の確かめ（#42）は、決めていなければ何もないサイトとして答える
+      if (method === 'GET' && /^\/api\/(segment|metric)$/.test(path)) return [] as T;
+      if (method === 'GET' && path === '/api/database') return { data: [] } as T;
       throw new Error(`想定していない呼び出し：${method} ${path}`);
     },
     runCard: runCard ?? (async () => ({ status: 'completed', rowCount: 1 })),

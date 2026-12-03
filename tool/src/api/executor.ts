@@ -78,7 +78,18 @@ export async function runPlan(
     }
     // もう済んでいれば送らない（#42。画面からでもスクリプトからでも同じに確かめる）。確かめられなければ送る
     const already = s.doneIf ? await checkDone(mb, s.doneIf, results) : null;
-    if (already) {
+    // 確かめの GET のあいだに「途中で止める」を押されていたら、送らずに止める
+    if (o.shouldStop()) {
+      stopped = true;
+      break;
+    }
+    // 作る呼び出し（POST）は、もう一度送ると二重に作るので、今の状態を読めなければ送らない（PUT・DELETE は送っても同じになる）
+    if (already && 'unknown' in already && s.request.method === 'POST') {
+      results.set(s.key, { ok: false });
+      if (item) items.push({ ...item, ok: false, error: `もう作ってあるかを確かめられなかったので、二重に作らないよう送りませんでした（${maskSecrets(already.unknown, secrets)}）` });
+      continue;
+    }
+    if (already && 'result' in already) {
       results.set(s.key, { ok: true, result: already.result });
       const id = idOf(s, already.result);
       if (s.created && id !== null) created.push({ kind: s.created.kind, id, name: s.created.name });
@@ -119,13 +130,14 @@ export async function runPlan(
 const idOf = (s: Step, res: Json): number | null =>
   (s.created || s.idFromResult) && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
 
-// もう済んでいるかを確かめる。済んでいれば、その呼び出しの結果にするものを返す。読めない・参照が埋まらないときは null（送る）
-async function checkDone(mb: Api, check: DoneCheck, results: Map<string, StepState>): Promise<{ result: Json } | null> {
+// もう済んでいるかを確かめる。済んでいれば、その呼び出しの結果にするものを返す。済んでいなければ null。
+// 読めない・参照が埋まらないときは { unknown: 理由 }
+async function checkDone(mb: Api, check: DoneCheck, results: Map<string, StepState>): Promise<{ result: Json } | { unknown: string } | null> {
   try {
     const res = (await mb.call<Json>('GET', resolvePath(check.path, results))) ?? null;
     return doneResult(check, res, resolveRefs(check.has, results));
-  } catch {
-    return null;
+  } catch (e) {
+    return { unknown: errText(e) };
   }
 }
 

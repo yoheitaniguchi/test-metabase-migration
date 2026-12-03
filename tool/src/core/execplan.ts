@@ -62,6 +62,8 @@ export interface DoneCheck {
   // Metabase が応答から省く値（権限の 'none'・'no'。権限がないグループ・データソースは、グラフに出てこない）。
   // has の項目が応答になくても、その下の値がみなこれなら「入っている」とみなす
   absent?: string[];
+  // 根から何段目までは、応答にある余分な項目を見ないか（省くと 1：応答のいちばん上だけ。比べ方は contains）
+  loose?: number;
 }
 
 export interface ExecutionPlan {
@@ -118,44 +120,79 @@ export function maskSecrets(text: string, secrets: Record<string, string>): stri
 export const isRef = (x: unknown): x is Ref =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);
 
-// actual が expected の中身を含むか（expected に書いた項目だけを比べる）。
-// 配列は長さをそろえ、要素がみな id を持つオブジェクトなら id で突き合わせ、そうでなければ順に比べる
-export function contains(actual: Json | undefined, expected: Json, absent: string[] = []): boolean {
-  if (actual === undefined && absent.length > 0 && onlyAbsent(expected, absent)) return true;
+// actual が expected の中身を含むか（#42）。
+// - オブジェクト：expected に書いた項目を比べる。根から loose 段目までは、actual にある余分な項目を見ない（Metabase が足す
+//   更新日時などのため）。それより深いところ（質問のクエリ、列の settings、セグメントの定義、権限の中身など値そのもの）は、
+//   actual に余分な項目があれば含まない（ただし値が absent だけでできている項目は、ないのと同じとみなす）
+// - 配列：長さをそろえる。要素がみな id を持つオブジェクトで id が重ならなければ id で突き合わせ、そうでなければ順に比べる。
+//   配列は段を数えない（要素は配列と同じ段）
+// - 比べ方の印：{ "$ci": "…" } は大文字と小文字を区別しない文字列、{ "$any": [ … ] } はどれかと同じ（null を入れると、ないときも同じ）
+// - absent：Metabase が応答から省く値（権限の 'none'・'no'）。expected の項目が actual になくても、その値がみな absent なら含むとみなす
+export interface ContainsOptions {
+  loose: number;
+  absent?: string[];
+}
+
+export function contains(actual: Json | undefined, expected: Json, o: ContainsOptions = { loose: 1 }, depth = 0): boolean {
+  const absent = o.absent ?? [];
+  if (isMatcher(expected, '$ci')) {
+    const want = expected['$ci'];
+    return typeof actual === 'string' && typeof want === 'string' && actual.toLowerCase() === want.toLowerCase();
+  }
+  if (isMatcher(expected, '$any')) {
+    const any = expected['$any'];
+    return Array.isArray(any) && any.some((x) => (actual === undefined ? x === null : x === actual));
+  }
+  if (actual === undefined) return absent.length > 0 && onlyAbsent(expected, absent);
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual) || actual.length !== expected.length) return false;
     const idOf = (x: Json | undefined) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x['id'] : undefined);
-    const byId = expected.length > 0 && expected.every((e) => ['number', 'string'].includes(typeof idOf(e)));
-    if (byId) return expected.every((e) => contains(actual.find((a) => idOf(a) === idOf(e)), e, absent));
-    return expected.every((e, i) => contains(actual[i], e, absent));
+    const ids = expected.map(idOf);
+    const byId = expected.length > 0 && ids.every((x) => typeof x === 'number' || typeof x === 'string') && new Set(ids).size === ids.length;
+    if (byId) return expected.every((e) => contains(actual.find((a) => idOf(a) === idOf(e)), e, o, depth));
+    return expected.every((e, i) => contains(actual[i], e, o, depth));
   }
   if (expected !== null && typeof expected === 'object') {
-    if (actual === null || actual === undefined || typeof actual !== 'object' || Array.isArray(actual)) return false;
-    return Object.entries(expected).every(([k, v]) => contains(Object.hasOwn(actual, k) ? actual[k] : undefined, v, absent));
+    if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return false;
+    const mine = Object.entries(expected as JsonObject).every(([k, v]) => contains(Object.hasOwn(actual, k) ? (actual as JsonObject)[k] : undefined, v, o, depth + 1));
+    if (!mine) return false;
+    if (depth < o.loose) return true;
+    return Object.entries(actual).every(([k, v]) => Object.hasOwn(expected, k) || (absent.length > 0 && onlyAbsent(v, absent)));
   }
   return actual === expected;
 }
 
-// 値がみな、省かれる値（absent）だけでできているか
-const onlyAbsent = (v: Json, absent: string[]): boolean =>
-  typeof v === 'string' ? absent.includes(v) : v !== null && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => onlyAbsent(x, absent));
+const isMatcher = (x: Json, key: '$ci' | '$any'): x is JsonObject =>
+  x !== null && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 1 && Object.hasOwn(x, key);
 
-// 読んだ状態が、確かめの has を含むか。含めば、その呼び出しの結果にするもの（list なら見つけた要素）を返す。has は参照を埋めたもの
+// 値がみな、省かれる値（absent）だけでできているか。空のオブジェクトは含めない
+const onlyAbsent = (v: Json, absent: string[]): boolean =>
+  typeof v === 'string'
+    ? absent.includes(v)
+    : v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.values(v as JsonObject).every((x) => onlyAbsent(x, absent));
+
+const optsOf = (check: DoneCheck): ContainsOptions => ({ loose: check.loose ?? 1, absent: check.absent ?? [] });
+
+// 読んだ状態が、確かめの has を含むか。含めば、その呼び出しの結果にするもの（list なら見つけた要素）を返す。has は参照を埋めたもの。
+// list の位置に配列がなく、応答そのものが配列なら、それを使う（GET /api/database は版によって { data: [...] } か配列）
 export function doneResult(check: DoneCheck, res: Json, has: Json): { result: Json } | null {
-  if (!check.list) return contains(res, has, check.absent) ? { result: res } : null;
+  if (!check.list) return contains(res, has, optsOf(check)) ? { result: res } : null;
   let x: Json = res;
   for (const k of check.list) {
-    if (x === null || typeof x !== 'object' || !Object.hasOwn(x, k)) return null;
+    if (x === null || typeof x !== 'object' || !Object.hasOwn(x, k)) {
+      x = Array.isArray(res) ? res : null;
+      break;
+    }
     x = (x as Record<string, Json>)[k as string] ?? null;
   }
   if (!Array.isArray(x)) return null;
-  const hit = x.find((e) => contains(e, has, check.absent));
+  const hit = x.find((e) => contains(e, has, optsOf(check)));
   return hit === undefined ? null : { result: hit };
 }
 
 // 呼び出しごとの確かめを作る
 const hasOf = (o: JsonObject, keys: string[]): JsonObject => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]!]));
-const sameAs = (path: (string | Ref)[], has: Json): DoneCheck => ({ path, has });
+const sameAs = (path: (string | Ref)[], has: Json, loose = 1): DoneCheck => ({ path, has, ...(loose !== 1 ? { loose } : {}) });
 
 // 進み具合に数える呼び出しか（記録に残し、quiet でないもの）
 export const counts = (s: Step) => s.item !== null && !s.quiet;
@@ -199,8 +236,9 @@ const permissionSteps = (count: number, groups: { groupId: string; dbId: number;
         path: ['/api/permissions/graph'],
         body: { revision: ref('permissions:graph', 'revision') as unknown as Json, groups: body },
       },
-      // 直前に読んだ権限に、送る値がもう入っていれば済んでいる
-      doneIf: { path: ['/api/permissions/graph'], has: { groups: body }, absent: ['none', 'no'] },
+      // 権限をもう一度読み、送る値がもう入っていれば済んでいる。グループ・データソースの下の項目（data・download など）は
+      // 送らなかったものが残るので見ず、送る項目（data など）の中身は余分なものがあれば済んでいない
+      doneIf: { path: ['/api/permissions/graph'], has: { groups: body }, absent: ['none', 'no'], loose: 4 },
       skipIf: [{ on: { 'permissions:graph': '' }, message: null }],
     },
   ];
@@ -327,7 +365,8 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
       phase: 'ダッシュボード',
       item: { kind: 'ダッシュボード', id: p.dashboard.id, name: p.dashboard.name },
       request: { method: 'PUT', path: [`/api/dashboard/${p.dashboard.id}`], body: p.after as unknown as Json },
-      doneIf: sameAs([`/api/dashboard/${p.dashboard.id}`], hasOf(p.after as unknown as JsonObject, ['dashcards', 'parameters'])),
+      // 区画とフィルターは id で突き合わせ、区画に Metabase が足す項目（card・作った日時など）は見ない
+      doneIf: sameAs([`/api/dashboard/${p.dashboard.id}`], hasOf(p.after as unknown as JsonObject, ['dashcards', 'parameters']), 2),
       skipIf:
         cards.length > 0
           ? [
@@ -374,7 +413,7 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
       phase: 'ダッシュボード',
       item: { kind: 'ダッシュボード', id: d.id, name: d.name },
       request: { method: 'PUT', path: [`/api/dashboard/${d.id}`], body: d.before as unknown as Json },
-      doneIf: sameAs([`/api/dashboard/${d.id}`], hasOf(d.before as unknown as JsonObject, ['dashcards', 'parameters'])),
+      doneIf: sameAs([`/api/dashboard/${d.id}`], hasOf(d.before as unknown as JsonObject, ['dashcards', 'parameters']), 2),
     });
   for (const x of b.pairs.flatMap((p) => p.meta))
     steps.push({

@@ -28,8 +28,19 @@ export function memApi(
     const bare = path.split('?')[0]!;
     if (bare === '/api/permissions/graph') {
       if (method === 'GET') return structuredClone(state.graph) as T;
-      const b = body as { groups: Record<string, Record<string, Json>> };
-      for (const [g, dbs] of Object.entries(b.groups)) state.graph.groups[g] = { ...(state.graph.groups[g] ?? {}), ...dbs };
+      // 実機と同じく、revision が違えば断り、項目ごとに上書きし、「なし」（none・no）はグラフから省く
+      const b = body as { revision: number; groups: Record<string, Record<string, JsonObject>> };
+      if (b.revision !== state.graph.revision) throw new Error('権限が読んだあとに変わりました（revision が違います）');
+      for (const [g, dbs] of Object.entries(b.groups)) {
+        const cur = (state.graph.groups[g] ?? {}) as Record<string, JsonObject>;
+        for (const [db, v] of Object.entries(dbs)) {
+          const merged = prune({ ...(cur[db] ?? {}), ...v });
+          if (merged === undefined) delete cur[db];
+          else cur[db] = merged as JsonObject;
+        }
+        if (Object.keys(cur).length > 0) state.graph.groups[g] = cur;
+        else delete state.graph.groups[g];
+      }
       state.graph.revision++;
       return structuredClone(state.graph) as T;
     }
@@ -38,7 +49,7 @@ export function memApi(
       if (method === 'GET') return { data: structuredClone(list), total: list.length } as T;
       const made = { id: next++, ...(body as JsonObject) };
       state.lists.set(bare, [...list, made]);
-      return made as T;
+      return structuredClone(made) as T;
     }
     const m = bare.match(/^\/api\/(segment|metric)(?:\/(\d+))?$/);
     if (m) {
@@ -75,6 +86,18 @@ export function memApi(
     call,
     runCard: async (): Promise<RunResult> => ({ status: 'completed', rowCount: 1 }),
   } as Api & { calls: string[]; state: MemState; url: string; siteUuid: () => Promise<string> };
+}
+
+// 権限の「なし」を省く。全部なしなら undefined
+function prune(v: Json): Json | undefined {
+  if (v === 'none' || v === 'no') return undefined;
+  if (!isObj(v)) return v;
+  const out: JsonObject = {};
+  for (const [k, x] of Object.entries(v)) {
+    const p = prune(x);
+    if (p !== undefined) out[k] = p;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 // 書き込み（GET でないもの）だけ

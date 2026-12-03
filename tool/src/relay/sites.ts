@@ -34,6 +34,7 @@ export function parseSites(json: unknown): Site[] {
   const list = isObject(json) ? json['sites'] : undefined;
   if (!Array.isArray(list)) throw new SitesError(['"sites" に、サイトの配列を書いてください']);
   const out: Site[] = [];
+  const seen = new Set<string>(); // 名前の重なり（ほかの項目に直すところがあっても見る）
   list.forEach((s, i) => {
     const at = `${i + 1} 番目のサイト`;
     if (!isObject(s)) {
@@ -45,20 +46,25 @@ export function parseSites(json: unknown): Site[] {
     const raw = typeof s['url'] === 'string' ? s['url'].trim() : '';
     const where = name ? `「${name}」` : at;
     if (!name) problems.push(`${at}に名前（name）がありません`);
-    else if (/[/\\?#%]/.test(name) || name === '.' || name === '..') problems.push(`${where}の名前に使えない文字（/ \\ ? # %）があります`);
+    else if (name === '.' || name === '..') problems.push(`${where}は名前に使えません（. と .. は使えない）`);
+    else if (/[/\\?#%]/.test(name)) problems.push(`${where}の名前に使えない文字（/ \\ ? # %）があります`);
     if (!ENVIRONMENTS.includes(environment as Environment))
       problems.push(`${where}の環境区分（environment）は「${ENVIRONMENTS.join('」か「')}」にしてください`);
     let url = '';
     try {
       const u = new URL(raw);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') problems.push(`${where}の URL は http か https にしてください`);
-      else if (u.username || u.password) problems.push(`${where}の URL に、ユーザー名やパスワードを書かないでください`);
-      else if (u.search || u.hash) problems.push(`${where}の URL に、? や # のあとを書かないでください`);
-      else url = `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+      const bad: string[] = [];
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') bad.push(`${where}の URL は http か https にしてください`);
+      if (u.username || u.password) bad.push(`${where}の URL に、ユーザー名やパスワードを書かないでください`);
+      // 空の ? や # も入力の誤りとして知らせる（URL として読むと消えるため、元の文字で見る）
+      if (raw.includes('?') || raw.includes('#')) bad.push(`${where}の URL に、? や # を書かないでください`);
+      problems.push(...bad);
+      if (bad.length === 0) url = `${u.origin}${u.pathname}`.replace(/\/+$/, '');
     } catch {
       problems.push(`${where}の URL（url）が正しくありません`);
     }
-    if (name && out.some((o) => o.name === name)) problems.push(`「${name}」が 2 回あります`);
+    if (name && seen.has(name)) problems.push(`「${name}」が 2 回あります`);
+    if (name) seen.add(name);
     if (name && url && ENVIRONMENTS.includes(environment as Environment)) out.push({ name, environment: environment as Environment, url });
   });
   if (problems.length > 0) throw new SitesError(problems);
@@ -84,7 +90,28 @@ export function routeOf(sites: Site[], requestUrl: string): Route | null {
   if (!site) return { ok: false, status: 404, error: `「${name}」はサイト定義にないので、中継しません` };
   const tail = cut < 0 ? '' : rest.slice(cut);
   const path = tail.startsWith('/') ? tail : `/${tail}`;
+  // サイトの URL にパスがあるとき、.. などでその外へ抜けないようにする（\ と、符号化を戻すと . か .. になる区切りは断る）
+  const q = path.indexOf('?');
+  const pathname = q < 0 ? path : path.slice(0, q);
+  if (pathname.includes('\\') || /%5c/i.test(pathname)) return { ok: false, status: 400, error: '宛先のパスに \\ は使えません' };
+  for (const seg of pathname.split('/')) {
+    let d: string;
+    try {
+      d = decodeURIComponent(seg);
+    } catch {
+      return { ok: false, status: 400, error: '宛先のパスが正しくありません' };
+    }
+    if (d === '.' || d === '..') return { ok: false, status: 400, error: '宛先のパスに . や .. は使えません' };
+  }
   return { ok: true, site, path };
+}
+
+// 中継する先が、サイトの URL（同じ origin で、パスがその下）に収まっているか。振り分けのあとにもう一度確かめる
+export function withinSite(site: Site, target: URL): boolean {
+  const base = new URL(site.url);
+  if (target.origin !== base.origin) return false;
+  const prefix = base.pathname.replace(/\/+$/, '');
+  return prefix === '' || target.pathname === prefix || target.pathname.startsWith(`${prefix}/`);
 }
 
 // 中継する先の URL。サイトの URL の後ろにつなぐだけにする（URL として解決しないので、別のホストには向かない）

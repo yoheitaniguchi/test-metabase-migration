@@ -1,7 +1,7 @@
 // サイト定義の確かめと、中継の宛先の振り分け（2-1）
 import { describe, expect, it } from 'vitest';
 import example from '../sites.example.json';
-import { parseSites, routeOf, siteBase, SitesError, targetUrl } from '../src/relay/sites';
+import { parseSites, routeOf, siteBase, SitesError, targetUrl, withinSite } from '../src/relay/sites';
 
 const sites = parseSites(example);
 
@@ -29,6 +29,11 @@ describe('サイト定義', () => {
         { name: 'd', environment: '本番', url: 'https://user:pass@example.com' },
         { name: 'e', environment: '本番', url: 'https://example.com/?x=1' },
         'f',
+        { name: 'g', environment: 'テスト', url: 'http://localhost:3002' },
+        { name: 'g', environment: '検証', url: 'http://localhost:3003' },
+        { name: '..', environment: '検証', url: 'http://localhost:3004' },
+        { name: 'h', environment: '検証', url: 'https://u:p@example.com/#' },
+        { name: 'i', environment: '検証', url: 'https://example.com/?' },
       ],
     };
     let e: unknown;
@@ -46,8 +51,15 @@ describe('サイト定義', () => {
       '4 番目のサイトに名前（name）がありません',
       '4 番目のサイトの URL（url）が正しくありません',
       '「d」の URL に、ユーザー名やパスワードを書かないでください',
-      '「e」の URL に、? や # のあとを書かないでください',
+      '「e」の URL に、? や # を書かないでください',
       '7 番目のサイトが { "name", "environment", "url" } の形ではありません',
+      '「g」の環境区分（environment）は「検証」か「本番」にしてください',
+      // 先の「g」に直すところがあっても、重なりは知らせる
+      '「g」が 2 回あります',
+      '「..」は名前に使えません（. と .. は使えない）',
+      '「h」の URL に、ユーザー名やパスワードを書かないでください',
+      '「h」の URL に、? や # を書かないでください',
+      '「i」の URL に、? や # を書かないでください',
     ]);
   });
 
@@ -80,6 +92,26 @@ describe('中継の宛先の振り分け', () => {
     const r = routeOf(sites, '/site/test-site-1//evil.example.com/api');
     expect(r?.ok && targetUrl(r.site, r.path)).toBe('http://localhost:3000//evil.example.com/api');
     expect(new URL(r?.ok ? targetUrl(r.site, r.path) : '').host).toBe('localhost:3000');
+  });
+
+  it('サイトの URL にパスがあるとき、.. などでその外へ抜けない', () => {
+    const sub = parseSites({ sites: [{ name: 'p', environment: '本番', url: 'https://mb.example.com/metabase' }] });
+    for (const bad of ['/site/p/../other-app', '/site/p/api/%2e%2e/%2E%2E/x', '/site/p/.', '/site/p/api\\..\\x', '/site/p/api/%5c..', '/site/p/api/%E0%A4%A'])
+      expect(routeOf(sub, bad)).toMatchObject({ ok: false, status: 400 });
+    // ? のあとは Metabase に渡す値なので、.. があってもよい
+    expect(routeOf(sub, '/site/p/api/search?q=..')).toMatchObject({ ok: true, path: '/api/search?q=..' });
+    const ok = routeOf(sub, '/site/p/api/session');
+    expect(ok?.ok && targetUrl(ok.site, ok.path)).toBe('https://mb.example.com/metabase/api/session');
+  });
+
+  it('中継する先がサイトの URL の下に収まっているかを、もう一度確かめる', () => {
+    const [s] = parseSites({ sites: [{ name: 'p', environment: '本番', url: 'https://mb.example.com/metabase' }] });
+    expect(withinSite(s!, new URL('https://mb.example.com/metabase/api/x'))).toBe(true);
+    expect(withinSite(s!, new URL('https://mb.example.com/metabase'))).toBe(true);
+    expect(withinSite(s!, new URL('https://mb.example.com/metabase-other/x'))).toBe(false);
+    expect(withinSite(s!, new URL('https://mb.example.com/metabase/../x'))).toBe(false);
+    expect(withinSite(s!, new URL('https://other.example.com/metabase/x'))).toBe(false);
+    expect(withinSite(sites[0]!, new URL('http://localhost:3000/anything'))).toBe(true);
   });
 
   it('/site/ で始まらないものは扱わない（開発サーバーのほかの処理に回す）', () => {

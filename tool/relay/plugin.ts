@@ -9,7 +9,7 @@ import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders,
 import { request as httpsRequest } from 'node:https';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { parseSites, routeOf, SITES_PATH, targetUrl, type Site } from '../src/relay/sites.ts';
+import { parseSites, routeOf, SITES_PATH, targetUrl, withinSite, type Site } from '../src/relay/sites.ts';
 
 // 送らない見出し。クッキーは使わない（2 台同時接続で上書きされる不具合の対策を引き継ぐ）。
 // host は中継先のものにする。origin・referer は作業用 PC の画面の場所なので送らない
@@ -22,13 +22,18 @@ const sendJson = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
-// サイト定義のファイルを読む。ファイルがないときは空（画面で「サイト定義がない」と出す）
-export function loadSites(file: string): { sites: Site[]; problem: string | null } {
+// サイト定義のファイルを読む。既定の場所（tool/sites.json）にファイルがないときは空（画面で「サイト定義がない」と出す）。
+// 場所を指定したのにない（打ち間違いなど）、読めない（権限・フォルダを指したなど）ときは、起動を止める
+export function loadSites(file: string, explicit = false): { sites: Site[]; problem: string | null } {
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
-  } catch {
-    return { sites: [], problem: `サイト定義（${file}）がありません。sites.example.json を元に作ってください` };
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' && !explicit) return { sites: [], problem: `サイト定義（${file}）がありません。sites.example.json を元に作ってください` };
+    throw new Error(
+      code === 'ENOENT' ? `SITES_FILE に指定したサイト定義（${file}）がありません` : `サイト定義（${file}）を読めません（${code ?? String(e)}）`,
+    );
   }
   let json: unknown;
   try {
@@ -41,6 +46,7 @@ export function loadSites(file: string): { sites: Site[]; problem: string | null
 
 function forward(req: IncomingMessage, res: ServerResponse, site: Site, path: string) {
   const url = new URL(targetUrl(site, path));
+  if (!withinSite(site, url)) return sendJson(res, 400, { message: `「${site.name}」の URL の外へは中継しません` });
   const headers: OutgoingHttpHeaders = {};
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !DROP_REQUEST.has(k)) headers[k] = v;
   headers['host'] = url.host;
@@ -49,6 +55,7 @@ function forward(req: IncomingMessage, res: ServerResponse, site: Site, path: st
     const out: OutgoingHttpHeaders = {};
     for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !DROP_RESPONSE.has(k)) out[k] = v;
     res.writeHead(r.statusCode ?? 502, out);
+    r.on('error', (e) => res.destroy(e)); // 返す途中で中継先が切れたとき
     r.pipe(res);
   });
   up.on('error', (e) => {
@@ -81,8 +88,9 @@ export function relayMiddleware(state: { sites: Site[]; problem: string | null }
 export function siteRelay(): Plugin {
   let state: { sites: Site[]; problem: string | null } = { sites: [], problem: null };
   const load = (root: string) => {
-    const file = resolve(root, process.env['SITES_FILE'] || 'sites.json');
-    state = loadSites(file);
+    const given = process.env['SITES_FILE'];
+    const file = resolve(root, given || 'sites.json');
+    state = loadSites(file, !!given);
     if (state.problem) console.warn(`[中継] ${state.problem}`);
     else console.info(`[中継] サイト定義を読みました：${state.sites.map((s) => `${s.name}（${s.environment}）`).join('、')}`);
   };

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // 開発サーバーの中継を、偽の Metabase（ローカルの HTTP サーバー）に向けて確かめる（2-1）
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,6 +38,7 @@ beforeAll(async () => {
     sites: [
       { name: 'site-1', environment: '検証', url: `http://127.0.0.1:${ports[0]}` },
       { name: 'site-2', environment: '本番', url: `http://127.0.0.1:${ports[1]}/` },
+      { name: '大阪 サイト', environment: '本番', url: `http://127.0.0.1:${ports[1]}` },
     ],
   });
   const mw = relayMiddleware({ sites, problem: null });
@@ -56,6 +57,7 @@ describe('開発サーバーの中継', () => {
     expect(j.sites.map((s) => [s.name, s.environment])).toEqual([
       ['site-1', '検証'],
       ['site-2', '本番'],
+      ['大阪 サイト', '本番'],
     ]);
     expect(j.problem).toBeNull();
     expect((await fetch(base + SITES_PATH, { method: 'POST' })).status).toBe(405);
@@ -65,19 +67,47 @@ describe('開発サーバーの中継', () => {
     seen = [];
     const r1 = await fetch(`${base}${siteBase('site-1')}/api/session`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: 'metabase.SESSION=leak', origin: 'http://localhost:5174', 'x-metabase-session': 's1' },
+      headers: {
+        'content-type': 'application/json',
+        cookie: 'metabase.SESSION=leak',
+        origin: 'http://localhost:5174',
+        referer: 'http://localhost:5174/',
+        'x-metabase-session': 's1',
+      },
       body: JSON.stringify({ username: 'admin@example.com' }),
     });
     expect(await r1.json()).toEqual({ site: 'one', path: '/api/session' });
     expect(r1.headers.get('set-cookie')).toBeNull();
-    const r2 = await fetch(`${base}${siteBase('site-2')}/api/user/current?x=1`);
+    const r2 = await fetch(`${base}${siteBase('site-2')}/api/user/current?x=1`, { headers: { 'x-metabase-session': 's2' } });
     expect(await r2.json()).toEqual({ site: 'two', path: '/api/user/current?x=1' });
 
     expect(seen[0]).toMatchObject({ method: 'POST', body: '{"username":"admin@example.com"}' });
     expect(seen[0]!.headers['x-metabase-session']).toBe('s1');
     expect(seen[0]!.headers['cookie']).toBeUndefined();
     expect(seen[0]!.headers['origin']).toBeUndefined();
+    expect(seen[0]!.headers['referer']).toBeUndefined();
+    // サイトごとのセッションは、そのサイトにだけ届く
+    expect(seen[1]!.headers['x-metabase-session']).toBe('s2');
     expect(seen[0]!.headers['host']).toBe(new URL(`http://127.0.0.1:${(upstreams[0]!.address() as AddressInfo).port}`).host);
+  });
+
+  it('日本語のサイト名でも中継する', async () => {
+    const r = await fetch(`${base}${siteBase('大阪 サイト')}/api/health`);
+    expect(await r.json()).toEqual({ site: 'two', path: '/api/health' });
+  });
+
+  it('.. でサイトの URL の外へ抜けようとしたら、中継しない', async () => {
+    seen = [];
+    // fetch は URL の .. を先に畳むので、パスをそのまま送る
+    const raw = (path: string) =>
+      new Promise<number>((ok, ng) =>
+        request({ host: '127.0.0.1', port: new URL(base).port, path }, (r) => (r.resume(), ok(r.statusCode ?? 0)))
+          .on('error', ng)
+          .end(),
+      );
+    expect(await raw('/site/site-1/api/%2e%2e/x')).toBe(400);
+    expect(await raw('/site/site-1/../../x')).toBe(400);
+    expect(seen).toEqual([]);
   });
 
   it('定義にないサイトには中継しない', async () => {
@@ -105,8 +135,14 @@ describe('開発サーバーの中継', () => {
 
 describe('サイト定義のファイル', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sites-'));
-  it('ないときは空にして、理由を返す（開発サーバーは起動する）', () => {
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  it('既定の場所にないときは空にして、理由を返す（開発サーバーは起動する）', () => {
     expect(loadSites(join(dir, 'none.json'))).toMatchObject({ sites: [], problem: expect.stringContaining('sites.example.json') });
+  });
+  it('SITES_FILE で指定したのにない、読めないときは起動を止める', () => {
+    expect(() => loadSites(join(dir, 'none.json'), true)).toThrow('SITES_FILE に指定したサイト定義');
+    mkdirSync(join(dir, 'folder.json'));
+    expect(() => loadSites(join(dir, 'folder.json'))).toThrow('を読めません（EISDIR）');
   });
   it('JSON として読めない・中身が正しくないときは起動を止める', () => {
     writeFileSync(join(dir, 'bad.json'), '{');

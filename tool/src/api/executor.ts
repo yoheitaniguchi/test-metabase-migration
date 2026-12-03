@@ -109,20 +109,25 @@ const resolveIdOr = (r: Ref, results: Map<string, StepState>, fallback: number |
 };
 
 // サイトの計画（全部の組）を 1 回で送る（R1）。history は、同じ計画を 2 回送らないための記録（S3）
-export const executeSite = (
+export const executeSite = async (
   mb: Api,
   sp: SitePlan,
   before: Map<number, RunResult>,
   o: RunOptions,
   history: { site: SiteInfo; records: Backup[] },
-) => runPlan(mb, buildSiteExecutionPlan(sp, history), before, o);
+) => {
+  // 作れないとき（止める理由、実行済み）は、送る前に失敗として返す
+  const plan = buildSiteExecutionPlan(sp, history);
+  return runPlan(mb, plan, before, o);
+};
 
 export const execute = (mb: Api, plan: MigrationPlan, newDbId: number, before: Map<number, RunResult>, o: RunOptions) =>
   runPlan(mb, buildExecutionPlan(plan, newDbId), before, o);
 
 // 元に戻す。前と比べる相手は、記録にある書き換える前の実行結果。
-// いまつないでいるサイト（site-uuid と URL）を取り、記録を取ったサイトと違えば送らない（S12）
-export async function rollback(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, b: Backup, o: RunOptions) {
-  const current = await siteInfo(mb, b.site.name);
+// いまつないでいるサイト（site-uuid と URL）を取り、記録を取ったサイトと違えば送らない（S12）。
+// siteName は、いまつないでいるサイトの名前（サイト定義の名前。知らせる文に使う）
+export async function rollback(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, b: Backup, o: RunOptions, siteName = '') {
+  const current = await siteInfo(mb, siteName);
   return runPlan(mb, buildRollbackPlan(b, current), new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : []))), o);
 }

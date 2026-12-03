@@ -55,6 +55,7 @@ export interface Backup {
   // 計画の指紋（core/guards.ts の planIdOf）。同じ計画を 2 回送らないために使う（S3）。この項目より前に保存した記録にはない
   planId?: string;
   results?: ExecutionLog;
+  rollback?: ExecutionLog; // 元に戻した結果（withRollback で足す）。元に戻し終えた記録は、同じ計画の再実行の確かめ（S3）で数えない
   upgradedFrom?: 1; // 前の形の記録を読み込んで、この形に直したもの
 }
 
@@ -124,6 +125,9 @@ export function makeBackup(sp: SitePlan, site: SiteInfo, executor: Executor, now
   };
 }
 
+// 元に戻した結果を記録に足す。画面はこれを保存し直す（同じ計画を作り直して実行できるようにするため）
+export const withRollback = (b: Backup, log: ExecutionLog): Backup => ({ ...b, rollback: log });
+
 // 記録の中の、全部の組の質問
 export const backupCards = (b: Backup) => b.pairs.flatMap((p) => p.cards);
 
@@ -174,7 +178,8 @@ export function parseBackup(text: string): Backup {
     listOf(j['pairs'], (p) => isDb(p['oldDb']) && isDb(p['newDb']) && okCards(p['cards']) && okMeta(p['meta']) && okPerms(p['permissions'])) &&
     okDashboards(j['dashboards']) &&
     (j['planId'] === undefined || typeof j['planId'] === 'string') &&
-    okResults(j['results']);
+    okResults(j['results']) &&
+    okResults(j['rollback']);
   if (!ok) throw new Error(BROKEN);
   return j as unknown as Backup;
 }

@@ -83,7 +83,7 @@
 サイトの中の旧→新の組を、1 つの計画にまとめて 1 回で送ります（R1）。#13 で決めました。
 
 - 組ごとの計画は `buildSwitchPlan` で作り、`tool/src/core/sitePlan.ts` の `buildSitePlan` で組をまたぐところを合わせます。組ごとに「計画に入れるか」（`include`）を選べます
-- 実行計画は `buildSiteExecutionPlan(sitePlan)` で作ります。どの段も全部の組をまとめて並べます。質問は組をまたいでも依存の順、ダッシュボードはサイトで 1 回、権限は全部のグループ・データソースをまとめて 1 回で送ります。組 1 つの `buildExecutionPlan(plan, newDbId)` は、組 1 つのサイトの計画として作るだけです
+- 実行計画は `buildSiteExecutionPlan(sitePlan, history)` で作ります（`history` は同じ計画を 2 回送らないための記録。S3）。どの段も全部の組をまとめて並べます。質問は組をまたいでも依存の順、ダッシュボードはサイトで 1 回、権限は全部のグループ・データソースをまとめて 1 回で送ります。組 1 つの `buildExecutionPlan(plan, newDbId)` は、組 1 つのサイトの計画として作るだけです
 - 実行器は `executeSite(mb, sitePlan, before, o, history)` です。`history`（サイトと記録）を渡し、同じ計画を同じサイトですでに送っていれば実行計画を作りません（S3、#27）。元に戻す `buildRollbackPlan(backup, current)` と `rollback` は、いまつないでいるサイトが記録のサイトと違えば作らず送りません（S12）。詳しくは [record-format.md](record-format.md) の「記録を使う前の確かめ」
 
 | 組をまたぐところ | 扱い |

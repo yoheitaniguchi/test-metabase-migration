@@ -10,7 +10,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execute, runPlan } from '../src/api/executor';
 import { makeBackup, parseBackup, sitePlanId, type ExecutionLog } from '../src/core/backup';
-import { buildExecutionPlan, buildRollbackPlan, contains, maskSecrets, type ExecutionPlan } from '../src/core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, contains, maskSecrets, type ExecutionPlan } from '../src/core/execplan';
+import { rollbackScript, switchScript } from '../src/app/scriptModel';
+import { mergeRecords } from '../src/app/switchModel';
+import type { Site } from '../src/relay/sites';
 import { buildRegistrationPlan, parseDefinitions, planRegistration } from '../src/core/register';
 import { buildScript, scriptLeak, scriptPayload, secretNamesOf } from '../src/core/script';
 import { sitePlanOf } from '../src/core/sitePlan';
@@ -98,11 +101,12 @@ const tmp = () => {
 let child: ChildProcess | null = null;
 async function runScript(
   plan: ExecutionPlan,
-  o: { dir?: string; args?: string[]; env?: Record<string, string | undefined>; planId?: string; before?: Map<number, RunResult>; input?: string } = {},
+  o: { dir?: string; args?: string[]; env?: Record<string, string | undefined>; planId?: string; before?: Map<number, RunResult>; input?: string; text?: string; environment?: string } = {},
 ) {
   const dir = o.dir ?? tmp();
   const file = join(dir, 'run.py');
-  writeFileSync(file, buildScript({ plan, site: { ...SITE_INFO, url: base }, createdAt: AT, ...(o.planId ? { planId: o.planId } : {}), ...(o.before ? { before: o.before } : {}) }));
+  const text = o.text ?? buildScript({ plan, site: { ...SITE_INFO, url: base, environment: o.environment ?? SITE_INFO.environment }, createdAt: AT, ...(o.planId ? { planId: o.planId } : {}), ...(o.before ? { before: o.before } : {}) });
+  writeFileSync(file, text);
   const env = Object.fromEntries(
     Object.entries({ PATH: process.env['PATH'] ?? '', MB_USER: 'admin@example.com', MB_PASSWORD: 'admin-pass', ...o.env }).filter((x): x is [string, string] => x[1] !== undefined),
   );
@@ -388,6 +392,56 @@ describe('スクリプトを流す：つなぎ方と止め方', () => {
     expect(r.record).toBeNull();
     expect(writes(current.api.calls)).toEqual([]);
     expect(sessions).toEqual([]);
+  });
+});
+
+describe('画面から保存したスクリプト（#44）', () => {
+  const pair = () => sitePlanOf({ oldDb: { id: 2, name: '旧' }, newDb: { id: NEW_DB, name: '新' }, plan: switchPlan() });
+  const SCREEN_SITE = (): Site => ({ name: SITE.name, environment: '検証', url: base });
+  const info = () => ({ ...SITE, url: base });
+  const EXEC = { via: 'session' as const, email: 'admin@example.com' };
+
+  it('付け替えの実行記録に、書き換える前の記録と結果が入り、画面の「元に戻す」と同じ計画の確かめ（S3）で読める', async () => {
+    const sp = pair();
+    const backup = makeBackup(sp, info(), EXEC, AT);
+    const plan = buildSiteExecutionPlan(sp, { site: info(), records: [] });
+    const s = switchScript(plan, SCREEN_SITE(), info(), backup, AT);
+    expect(s.name).toBe('metabase-execute-test-site-1-20261203T000000.py');
+    current = { api: site(), uuid: SITE.uuid };
+    const r = await runScript(plan, { text: s.text });
+    expect(r.code).toBe(0);
+    expect(r.record!['planId']).toBe(backup.planId);
+    // 実行記録をそのまま読み込める。中身は書き換える前の記録に結果を足したもの
+    const loaded = parseBackup(JSON.stringify(r.record));
+    expect(loaded).toEqual({ ...backup, results: r.record!.results });
+    expect(() => buildSiteExecutionPlan(sp, { site: info(), records: [loaded] })).toThrow('実行済み');
+
+    // その記録から、元に戻すスクリプトを作って流す。前は記録にある書き換える前の実行結果
+    const back = rollbackScript(loaded, SCREEN_SITE(), info(), AT);
+    const rb = await runScript(buildRollbackPlan(loaded, info()), { text: back.text, dir: r.dir });
+    expect(rb.err).toBe('');
+    expect(rb.code).toBe(0);
+    expect(rb.out).not.toContain('前の実行');
+    const undone = parseBackup(JSON.stringify(rb.record));
+    expect(undone.rollback).toEqual(rb.record!.results);
+    expect(undone.rollback!.runs.every((x) => x.same)).toBe(true);
+    // 元に戻し終えた記録を読み込めば（画面と同じく、同じ記録は先へ進んだものに置き換える）、同じ計画をもう一度送れる（S3）
+    expect(() => buildSiteExecutionPlan(sp, { site: info(), records: mergeRecords([loaded], [undone]) })).not.toThrow();
+  });
+
+  it('登録のスクリプトの記録は、元に戻すには読めない', () => {
+    expect(() => parseBackup(JSON.stringify({ kind: 'metabase-script-result', version: 1, purpose: 'register', results: { items: [], runs: [] } }))).toThrow('付け替えの記録が入っていません');
+  });
+
+  it('本番のサイトでは --site を使えない（打ってもらう）', async () => {
+    current = { api: site(), uuid: SITE.uuid };
+    const plan = buildExecutionPlan(switchPlan(), NEW_DB);
+    const r = await runScript(plan, { environment: '本番' });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('本番のサイトでは --site を使えません');
+    expect(current.api.calls).toEqual([]);
+    const typed = await runScript(plan, { environment: '本番', args: [], input: `${SITE.name}\n` });
+    expect(typed.code).toBe(0);
   });
 });
 

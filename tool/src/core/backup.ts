@@ -159,6 +159,11 @@ export function parseBackup(text: string): Backup {
   } catch {
     throw new Error('JSON として読めません');
   }
+  // スクリプト（#43・#44）の実行記録は、中の backup（書き換える前の記録に結果を足したもの）を読む
+  if (isObj(j) && j['kind'] === 'metabase-script-result') {
+    if (!isObj(j['backup'])) throw new Error('スクリプトの実行記録ですが、付け替えの記録が入っていません（データソースの登録の記録は、元に戻すには使えません）');
+    j = j['backup'];
+  }
   if (!isObj(j) || j['kind'] !== 'metabase-source-switch-backup') {
     throw new Error('この画面で保存した「書き換える前の記録」ではありません');
   }

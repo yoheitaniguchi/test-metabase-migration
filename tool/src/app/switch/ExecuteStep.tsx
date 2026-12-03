@@ -1,5 +1,6 @@
 // 段 5：実行する。書き込む先のサイトを確かめ、書き換える前の記録を保存し、「実行」と打ってから送る。
 // 安全策（safety-measures.md）：S1・S2・S3（芯の rerunStop）・S7・S8・S10（芯の stops）・S17、F-6（書き込む先の確かめ・site-uuid の取り直し）
+// 送る代わりに、同じ計画を Python スクリプトとして保存することもできる（F-5、#44。scriptModel.ts）
 
 import { useMemo, useRef, useState } from 'react';
 import { executeSite, runCards, type Progress } from '../../api/executor';
@@ -9,7 +10,8 @@ import { makeBackup, type Backup, type ExecutionLog } from '../../core/backup';
 import { buildSiteExecutionPlan } from '../../core/execplan';
 import type { SitePlan } from '../../core/sitePlan';
 import type { Site } from '../../relay/sites';
-import { Badge, Notice, downloadJson, stamp } from '../../ui/ui';
+import { Badge, Notice, downloadJson, downloadText, stamp } from '../../ui/ui';
+import { switchScript, switchScriptBlock } from '../scriptModel';
 import { useWork } from '../work';
 import { currentSite, fileName, liveSiteStop, planTotal, runBlock, saveBlock } from '../switchModel';
 import { DryRun, ProgressBar, ResultTables, SiteConfirm } from './parts';
@@ -54,7 +56,10 @@ export function ExecuteStep({
   const info = currentSite(site, siteUuid);
   const total = planTotal(sp);
   const cantSave = saveBlock(sp, info, records);
-  const block = runBlock(sp, site, info, records, { saved: !!backup, siteTyped, confirm });
+  const [scripted, setScripted] = useState('');
+  // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
+  const block = scripted ? 'スクリプトとして保存したので、画面からは実行しません' : runBlock(sp, site, info, records, { saved: !!backup, siteTyped, confirm });
+  const scriptBlock = switchScriptBlock(sp, site, info, records, { saved: !!backup, siteTyped });
   const dry = useMemo(() => {
     try {
       return { plan: buildSiteExecutionPlan(sp, { site: info, records }), error: '' };
@@ -78,6 +83,18 @@ export function ExecuteStep({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveScript = () => {
+    if (!backup || !dry.plan || scriptBlock) return;
+    setError('');
+    try {
+      const s = switchScript(dry.plan, site, info, backup, new Date());
+      downloadText(s.name, s.text, 'text/x-python');
+      setScripted(s.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -192,6 +209,22 @@ export function ExecuteStep({
           {!running && block && !cantSave && <div className="muted small">{block}</div>}
         </li>
       </ol>
+      <h3>または、スクリプトとして保存する</h3>
+      <p className="small">
+        ここで送る代わりに、同じ計画を Python スクリプトとして保存し、ターミナルで流せます（1 と 2 は同じく要ります）。流し方は docs/tool/script.md にあります。流したあとの実行記録（script-result-…json）は、「元に戻す」でそのまま読み込めます。
+      </p>
+      <div className="actions">
+        <button onClick={saveScript} disabled={!!scriptBlock || !!scripted || running || !dry.plan}>
+          スクリプトとして保存
+        </button>
+        {scripted && <Badge tone="ok">保存しました</Badge>}
+        {scripted && (
+          <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+            {scripted}
+          </span>
+        )}
+      </div>
+      {!running && !scripted && scriptBlock && !cantSave && <div className="muted small">{scriptBlock}</div>}
       <ProgressBar p={running ? progress : null} />
       {notice && <Notice tone="warn">{notice}</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}

@@ -249,6 +249,19 @@ describe('前の記録をまとめる', () => {
     expect(saveBlock(sitePlan(), info, mergeRecords([full], [failed]))).toBeNull();
   });
 
+  it('書き換える前の記録から元に戻した記録で置き換えても、実行の結果は残す（S3 で止め続ける）', () => {
+    const before = makeBackup(sitePlan(), info, executor, new Date(0));
+    const done = executed(before);
+    const failedFromBefore = withRollback(before, { items: [{ kind: '質問', id: 10, name: 'Q10', ok: false, error: 'x' }], runs: [] });
+    const merged = mergeRecords([done], [failedFromBefore]);
+    expect(merged[0]!.results).toEqual(done.results);
+    expect(merged[0]!.rollback).toEqual(failedFromBefore.rollback);
+    expect(saveBlock(sitePlan(), info, merged)).toContain('実行済みです');
+    // 戻し終えれば、作り直した計画を実行できる
+    const fullFromBefore = withRollback(before, { items: [{ kind: '質問', id: 10, name: 'Q10', ok: true }], runs: [] });
+    expect(saveBlock(sitePlan(), info, mergeRecords(merged, [fullFromBefore]))).toBeNull();
+  });
+
   it('サイトは芯と同じ見分け方で比べる（URL の末尾の / や中継の違いでは別の記録にしない）', () => {
     const done = executed(makeBackup(sitePlan(), info, executor, new Date(0)));
     const moved = { ...done, site: { ...done.site, url: 'http://localhost:3000/' } };

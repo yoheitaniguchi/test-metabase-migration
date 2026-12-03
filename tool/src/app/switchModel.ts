@@ -256,7 +256,13 @@ export function mergeRecords(rs: Backup[], add: Backup[]): Backup[] {
   for (const b of add) {
     const i = out.findIndex((r) => sameRecord(r, b));
     if (i < 0) out = [...out, b];
-    else if (stage(b) >= stage(out[i]!)) out = out.map((r, n) => (n === i ? b : r));
+    else {
+      const old = out[i]!;
+      // 実行の結果は残す（書き換える前の記録から元に戻した記録には results がない。消すと S3 で「書き換えた」と分からなくなる）
+      const keep = (x: Backup, y: Backup): Backup => (x.results || !y.results ? x : { ...x, results: y.results });
+      const next = stage(b) >= stage(old) ? keep(b, old) : keep(old, b);
+      out = out.map((r, n) => (n === i ? next : r));
+    }
   }
   return out;
 }

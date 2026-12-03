@@ -204,7 +204,7 @@ export function SwitchFlow({
         </div>
       )}
 
-      {step === 0 && <PairsStep site={site} dbs={dbs} rows={rows} locked={locked} onRows={changeRows} />}
+      {step === 0 && <PairsStep site={site} dbs={dbs} rows={rows} locked={locked || nav} onRows={changeRows} />}
 
       {step === 1 && current && (
         <section>

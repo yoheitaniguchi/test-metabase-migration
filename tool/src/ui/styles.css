@@ -196,3 +196,5 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .pairs th, .pairs .link { white-space: nowrap; }
 .confirm-site .badge { justify-self: start; }
 .dryrun td:nth-child(2) { white-space: nowrap; }
+.dryrun code { word-break: normal; overflow-wrap: anywhere; white-space: nowrap; }
+.dryrun .grid { display: block; overflow-x: auto; }

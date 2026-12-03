@@ -176,7 +176,8 @@ export function App() {
                 </p>
                 {loadError && <Notice tone="bad">{loadError}</Notice>}
                 {problem && <Notice tone="bad">{problem}</Notice>}
-                {blocked && <Notice tone="bad">{blocked}</Notice>}
+                {/* つないでいるときは、ログアウトのボタンの近くに出す（2 か所に出さない） */}
+                {blocked && !conn && <Notice tone="bad">{blocked}</Notice>}
                 <SiteList sites={sites} selected={site?.name ?? null} disabled={locked} onChoose={(n) => void choose(n)} />
                 {site && (
                   <ConnectPanel

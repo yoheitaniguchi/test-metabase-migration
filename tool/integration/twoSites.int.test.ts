@@ -64,6 +64,8 @@ async function cleanUp(mb: Metabase) {
   for (const kind of ['segment', 'metric'] as const)
     for (const x of (await mb.legacyItems(kind)).items) if (tagged(x.name)) await mb.call('DELETE', `/api/${kind}/${x.id}?revision_message=cleanup`);
   for (const d of await mb.databases()) if (d.name.startsWith(TAG)) await mb.call('DELETE', `/api/database/${d.id}`);
+  // 権限のグループも消す（残すと、旧に権限を持つグループが増え、switch.int.test.ts の権限の確かめが変わる）
+  for (const g of await mb.permissionGroups()) if (g.name.startsWith(TAG)) await mb.call('DELETE', `/api/permissions/group/${g.id}`);
 }
 
 // 登録したデータソースの同期（テーブルと列）が、旧と同じ数まで済むのを待つ
@@ -78,15 +80,17 @@ async function waitSynced(mb: Metabase, id: number, like: number) {
   }
 }
 
-const definitionsFor = (site: string) => ({
-  kind: 'metabase-database-definitions',
-  version: 1,
-  site,
-  databases: [
-    { name: `${TAG} 新1（販売）`, engine: 'postgres', host: 'mb-test-new-1', port: 5432, dbname: 'data_new_1', user: 'dbuser', passwordEnv: DB_PASSWORD_ENV },
-    { name: `${TAG} 新2（在庫）`, engine: 'postgres', host: 'mb-test-new-2', port: 5432, dbname: 'data_new_2', user: 'dbuser', passwordEnv: DB_PASSWORD_ENV },
-  ],
-});
+const NEW1 = `${TAG} 新1（販売）`;
+const NEW2 = `${TAG} 新2（在庫）`;
+// reversed を true にすると、新2 → 新1 の順に登録する。真っさらな検証環境では両サイトの ID の振り方が同じ（旧・新が 2〜7）なので、
+// サイト 2 では順番を入れ替えて、同じ名前のデータソースの ID をサイトごとに違わせる（ID がサイトごとに違う前提をテスト自身で作る）
+const definitionsFor = (site: string, reversed = false) => {
+  const dbs = [
+    { name: NEW1, engine: 'postgres', host: 'mb-test-new-1', port: 5432, dbname: 'data_new_1', user: 'dbuser', passwordEnv: DB_PASSWORD_ENV },
+    { name: NEW2, engine: 'postgres', host: 'mb-test-new-2', port: 5432, dbname: 'data_new_2', user: 'dbuser', passwordEnv: DB_PASSWORD_ENV },
+  ];
+  return { kind: 'metabase-database-definitions', version: 1, site, databases: reversed ? dbs.reverse() : dbs };
+};
 
 // サイトの中に、付け替える質問などを作る。ID はサイトごとに違う
 async function makeContent(mb: Metabase, old1: number, old2: number) {
@@ -143,7 +147,7 @@ async function makeContent(mb: Metabase, old1: number, old2: number) {
 interface SiteRun {
   site: Site;
   info: SiteInfo;
-  registered: { id: number; name: string }[];
+  registered: readonly { id: number; name: string }[];
   saved: Backup; // 付け替えの実行記録（JSON にして読み戻したもの）
   cards: number[];
 }
@@ -163,49 +167,65 @@ async function runSite(site: Site, other: SiteRun | null): Promise<SiteRun> {
       // サイト定義の URL が入れ違って、前のサイトの Metabase につないでいたら止まる
       expect(checkSiteIdentity({ ...info, uuid: other.info.uuid }, [other.info]).stops[0]).toContain(`前の記録ではサイト「${other.site.name}」でした`);
       // 前のサイトの記録では元に戻さない（S12）。何も送らずに止まる
-      await expect(rollback(mb, other.saved, opts, site.name)).rejects.toThrow();
-      // 前のサイトの定義ファイルでは登録しない
-      expect(planRegistration(parseDefinitions(definitionsFor(other.site.name)), site.name, await mb.databases()).stops[0]).toContain(`サイト「${other.site.name}」のものです`);
+      await expect(rollback(mb, other.saved, opts, site.name)).rejects.toThrow('site-uuid が違います');
+      // 前のサイトの定義ファイルでは登録しない（判定で止め、計画も作らない）
+      const wrong = planRegistration(parseDefinitions(definitionsFor(other.site.name)), site.name, await mb.databases());
+      expect(wrong.stops[0]).toContain(`サイト「${other.site.name}」のものです`);
+      expect(() => buildRegistrationPlan(wrong)).toThrow('登録できません');
       report.push(`- 前のサイト（${other.site.name}）の記録で元に戻す・前のサイトの定義ファイルで登録する：どちらも止まった。site-uuid の入れ違いも止まった`);
     }
 
     // 1. 登録（#30）
-    const file = parseDefinitions(definitionsFor(site.name));
+    const file = parseDefinitions(definitionsFor(site.name, other !== null));
     const shown = planRegistration(file, site.name, await mb.databases());
     expect(shown.rows.map((r) => r.action)).toEqual(['register', 'register']);
     const reg = await executeRegistration(mb, file, site.name, shown, { [DB_PASSWORD_ENV]: DB_PASSWORD }, opts);
     expect(reg.log.items.every((i) => i.ok)).toBe(true);
-    const registered = reg.log.items.map((i) => ({ id: i.id as number, name: i.name }));
+    // 登録の順番はサイトで違うので、名前で引く
+    const byName = (name: string) => {
+      const i = reg.log.items.find((x) => x.name === name);
+      if (!i) throw new Error(`${name} を登録していません`);
+      return { id: i.id as number, name };
+    };
+    const registered = [byName(NEW1), byName(NEW2)] as const;
     expect(planRegistration(file, site.name, await mb.databases()).rows.map((r) => r.action)).toEqual(['skip', 'skip']);
     expect(buildRegistrationPlan(planRegistration(file, site.name, await mb.databases())).steps).toEqual([]);
     const [old1, old2] = [await dbId(mb, '旧1（販売）'), await dbId(mb, '旧2（在庫）')];
-    const [new1, new2] = registered.map((r) => r.id) as [number, number];
+    const [new1, new2] = [registered[0].id, registered[1].id];
     const [newMd1, newMd2] = [await waitSynced(mb, new1, old1), await waitSynced(mb, new2, old2)];
     report.push(`- 登録：${registered.map((r) => `${r.name}（ID ${r.id}）`).join('、')}。2 回目は何も登録しない`);
 
     // 2. 付け替え
     const made = await makeContent(mb, old1, old2);
     const inputs: SitePairInput[] = [
-      { oldDb: { id: old1, name: '旧1（販売）' }, newDb: registered[0]!, source: await extractOld(mb, old1, () => {}), newMd: newMd1, overrides: emptyOverrides(), excluded: new Set(), include: true },
-      { oldDb: { id: old2, name: '旧2（在庫）' }, newDb: registered[1]!, source: await extractOld(mb, old2, () => {}), newMd: newMd2, overrides: emptyOverrides(), excluded: new Set(), include: true },
+      { oldDb: { id: old1, name: '旧1（販売）' }, newDb: registered[0], source: await extractOld(mb, old1, () => {}), newMd: newMd1, overrides: emptyOverrides(), excluded: new Set(), include: true },
+      { oldDb: { id: old2, name: '旧2（在庫）' }, newDb: registered[1], source: await extractOld(mb, old2, () => {}), newMd: newMd2, overrides: emptyOverrides(), excluded: new Set(), include: true },
     ];
     const sp = buildSitePlan(inputs).plan;
     expect(sp.stops).toEqual([]);
     const cards = sp.pairs.flatMap((p) => p.plan.cards);
     expect(cards.map((c) => c.card.id).sort((a, b) => a - b)).toEqual([...made.cards].sort((a, b) => a - b));
-    // 対応づけがサイトの中に閉じている：書き換えたあとの質問が指す DB・テーブル・列は、このサイトの新のものだけ
-    const newIds = new Set<number>([new1, new2, ...[newMd1, newMd2].flatMap((md) => [...md.tables.map((t) => t.id), ...md.tables.flatMap((t) => t.fields.map((f) => f.id))])]);
-    for (const c of cards) {
-      expect([new1, new2]).toContain((c.after as unknown as { dataset_query: { database: number } }).dataset_query.database);
-      const q = JSON.stringify(c.after.dataset_query);
-      for (const m of q.matchAll(/\["field",(\d+)/g)) expect(newIds.has(Number(m[1]))).toBe(true);
-      for (const m of q.matchAll(/"source-table":(\d+)/g)) expect(newIds.has(Number(m[1]))).toBe(true);
+    // 対応づけがサイトの中に閉じている：書き換えたあとの質問が指す DB・テーブル・列は、このサイトの、その組の新のものだけ
+    const newMds = new Map([[new1, newMd1], [new2, newMd2]]);
+    for (const p of sp.pairs) {
+      const md = newMds.get(p.newDb.id)!;
+      const tables = new Set(md.tables.map((t) => t.id));
+      const fields = new Set(md.tables.flatMap((t) => t.fields.map((f) => f.id)));
+      for (const c of p.plan.cards) {
+        expect((c.after as unknown as { dataset_query: { database: number } }).dataset_query.database).toBe(p.newDb.id);
+        const q = JSON.stringify(c.after.dataset_query);
+        for (const m of q.matchAll(/"source-table":(\d+)/g)) expect(tables.has(Number(m[1]))).toBe(true);
+        for (const m of q.matchAll(/\["field",(\d+)/g)) expect(fields.has(Number(m[1]))).toBe(true);
+        for (const m of q.matchAll(/"source-field":(\d+)/g)) expect(fields.has(Number(m[1]))).toBe(true);
+      }
     }
-    if (other) expect(registered.map((r) => r.id)).not.toEqual(other.registered.map((r) => r.id));
+    // 同じ名前のデータソースでも、サイトごとに ID が違う
+    if (other) for (const [i, r] of registered.entries()) expect(r.id).not.toBe(other.registered[i]!.id);
 
     // 書き込みの前の確かめ（F-6）：サイト名を打たなければ実行できない。別のサイトの名前では実行できない
     const backup = makeBackup(sp, info, await executorOf(mb), new Date());
     const otherName = SITES.find((s) => s.name !== site.name)!.name;
+    expect(runBlock(sp, site, info, [], { saved: true, siteTyped: '', confirm: '実行' })).toBe(`書き込む先のサイト名「${site.name}」を打ってください`);
     expect(runBlock(sp, site, info, [], { saved: true, siteTyped: otherName, confirm: '実行' })).toBe(`書き込む先のサイト名「${site.name}」を打ってください`);
     expect(runBlock(sp, site, info, [], { saved: true, siteTyped: site.name, confirm: '実行' })).toBeNull();
 
@@ -296,7 +316,7 @@ describe('2 サイトでの登録 → 付け替え → 元に戻す（K-12）', 
     const mb = await Metabase.login(SITES[0]!.url, null, EMAIL, PASSWORD);
     try {
       const before = await Promise.all(runs[0]!.cards.map(async (id) => (await mb.card(id)).dataset_query));
-      await expect(rollback(mb, runs[1]!.saved, opts, SITES[0]!.name)).rejects.toThrow();
+      await expect(rollback(mb, runs[1]!.saved, opts, SITES[0]!.name)).rejects.toThrow('site-uuid が違います');
       // 何も書き換えていない
       expect(await Promise.all(runs[0]!.cards.map(async (id) => (await mb.card(id)).dataset_query))).toEqual(before);
       report.push(`### ${SITES[0]!.name} に戻って`, '', `- ${SITES[1]!.name} の記録で元に戻す：止まった（何も書き換えていない）`, '');

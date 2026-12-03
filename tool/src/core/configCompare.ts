@@ -42,6 +42,7 @@ const ID_KEYS: Record<string, Kind> = {
   fk_target_field_id: 'fields',
   human_readable_field_id: 'fields',
   fk_field_id: 'fields',
+  'fk-field-id': 'fields',
   parent_id: 'fields', // 入れ子の列の親
   'source-field': 'fields',
   card_id: 'cards',
@@ -52,14 +53,25 @@ const ID_KEYS: Record<string, Kind> = {
 };
 // MBQL の句の先頭と、2 つ目に入る ID の種類（["field", 12, {…}] など）
 const CLAUSES: Record<string, Kind> = { field: 'fields', 'field-id': 'fields', segment: 'segments', metric: 'metrics' };
-// 中身ではなく、どこかに入れる番号（区画の ID、列の別名の ID など）。比べない
+// 中身ではなく、どこかに入れる番号（区画の ID、列の別名の ID など）。比べない。
+// 文字列の id（ダッシュボードの parameters[].id、template-tags の id など。画面や Metabase が作るときに振る UUID）も除く。
+// フィルターと区画のつながりは、区画の parameter_mappings[].parameter_id で比べる
 const DROP_KEYS = new Set(['id', 'entity_id']);
 // サーバーがサイトごとにばらばらに決める項目。データソースを登録したときに、同期の時刻を散らすために乱数で決まる。比べない
 export const SITE_CHOSEN_KEYS = ['metadata_sync_schedule', 'cache_field_values_schedule'] as const;
 const SITE_CHOSEN = new Set<string>(SITE_CHOSEN_KEYS);
 
 export function comparable(cfg: ConfigExport): ComparableConfig {
-  const names = cfg.names;
+  // セグメント・メトリックは、付いているテーブルの名前を添える。付け替えでは旧のテーブルのものを残したまま、
+  // 新のテーブルに同じ名前で作り直すので、名前だけでは旧のものと新のものを見分けられない
+  const legacyNames = (xs: JsonObject[], plain: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(plain).map(([id, n]) => {
+        const t = xs.find((x) => String(x['id']) === id)?.['table_id'];
+        return [id, `${n} @ ${t === undefined || t === null ? '?' : (cfg.names.tables[String(t as number)] ?? `?${String(t as number)}`)}`];
+      }),
+    );
+  const names = { ...cfg.names, segments: legacyNames(cfg.segments, cfg.names.segments), metrics: legacyNames(cfg.metrics, cfg.names.metrics) };
   const ref = (kind: Kind, id: number | string) => {
     const n = names[kind][String(id)];
     // 出力にない ID（対象外のもの、消したもの）は、番号のまま残して違いとして見えるようにする
@@ -84,6 +96,8 @@ export function comparable(cfg: ConfigExport): ComparableConfig {
     if (Array.isArray(v)) {
       const head = v[0];
       if (typeof head === 'string' && CLAUSES[head] && isId(v[1])) return [head, ref(CLAUSES[head]!, v[1]), ...v.slice(2).map((x) => walk(x, ''))];
+      // 列の参照の新しい形 ["field", {…}, 12]（remap.ts と同じく、2 つ目の位置の ID も置き換える）
+      if (head === 'field' && v.length >= 3 && isObj(v[1]) && isId(v[2])) return [head, walk(v[1], ''), ref('fields', v[2]), ...v.slice(3).map((x) => walk(x, ''))];
       // 結果の列（result_metadata）の id は列の ID
       if (parent === 'result_metadata') return v.map((x) => (isObj(x) ? walkObj(x, '', { id: 'fields' }) : walk(x, '')));
       if (parent === 'series') return v.map((x) => (isId(x) ? ref('cards', x) : walk(x, '')));
@@ -92,7 +106,8 @@ export function comparable(cfg: ConfigExport): ComparableConfig {
     if (isObj(v)) return walkObj(v, parent);
     return v;
   };
-  const walkObj = (o: JsonObject, _parent: string, extra: Record<string, Kind> = {}): JsonObject => {
+  // tag：SQL の template-tags の中の 1 つ（name・display-name の先頭の #N を質問の名前にするのは、ここだけ）
+  const walkObj = (o: JsonObject, _parent: string, extra: Record<string, Kind> = {}, tag = false): JsonObject => {
     const out: JsonObject = {};
     for (const [k, x] of Object.entries(o)) {
       if (SITE_CHOSEN.has(k)) continue;
@@ -102,7 +117,8 @@ export function comparable(cfg: ConfigExport): ComparableConfig {
       else if (DROP_KEYS.has(k) && (isId(x) || typeof x === 'string')) continue;
       else if (k === 'location' && typeof x === 'string') out[k] = x.split('/').map((p) => (isId(p) ? ref('collections', p) : p)).join('/');
       else if (typeof x === 'string' && k === 'query') out[k] = sqlRefs(x);
-      else if (typeof x === 'string' && (k === 'name' || k === 'display-name')) out[k] = cardRef(x);
+      else if (tag && typeof x === 'string' && (k === 'name' || k === 'display-name')) out[k] = cardRef(x);
+      else if (k === 'template-tags' && isObj(x)) out[k] = Object.fromEntries(Object.entries(x).map(([n, t]) => [key(n), isObj(t) ? walkObj(t, '', {}, true) : walk(t as Json, '')]));
       else out[key(k)] = walk(x as Json, k);
     }
     return out;
@@ -166,8 +182,9 @@ export function comparable(cfg: ConfigExport): ComparableConfig {
   };
 }
 
-// 比べる範囲を絞る。databases に名前を挙げたデータソース（とそのテーブル）と、名前が prefix で始まる質問・ダッシュボード・
-// セグメント・メトリック・データソース・グループの権限だけを残す。コレクションとその権限は比べない（付け替えで変えないため）
+// 比べる範囲を絞る。残すのは、databases に名前を挙げたデータソースと名前が prefix で始まるデータソース（とそのテーブル）、
+// 名前が prefix で始まる質問・ダッシュボード・セグメント・メトリック、それらのデータソースへのデータの権限（どのグループのものも）。
+// コレクションとその権限は比べない（付け替えで変えないため）
 export function scopeConfig(c: ComparableConfig, s: { databases: string[]; prefix: string }): ComparableConfig {
   const db = (name: string) => s.databases.includes(name) || name.startsWith(s.prefix);
   const pick = (xs: Record<string, Json>, ok: (n: string) => boolean) => Object.fromEntries(Object.entries(xs).filter(([n]) => ok(n)));

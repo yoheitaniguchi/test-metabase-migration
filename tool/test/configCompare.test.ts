@@ -99,7 +99,7 @@ describe('comparable：ID を名前に置き換える', () => {
     const q = (card['dataset_query'] as JsonObject)['query'] as JsonObject;
     expect(q['source-table']).toBe('tables:旧1/public.orders');
     expect(q['breakout']).toEqual([['field', 'fields:旧1/public.customers.pref', { 'source-field': 'fields:旧1/public.orders.customer_id' }]]);
-    expect(q['filter']).toEqual(['segment', 'segments:[比べる] 大口']);
+    expect(q['filter']).toEqual(['segment', 'segments:[比べる] 大口 @ 旧1/public.orders']);
     expect((card['result_metadata'] as JsonObject[])[0]!['id']).toBe('fields:旧1/public.customers.pref');
     expect(Object.keys((card['visualization_settings'] as JsonObject)['column_settings'] as JsonObject)).toEqual([JSON.stringify(['ref', ['field', 'fields:旧1/public.customers.pref', null]])]);
   });
@@ -141,8 +141,29 @@ describe('comparable：ID を名前に置き換える', () => {
   });
 
   it('出力にない ID は番号のまま残し、違いとして見えるようにする', () => {
-    const c = comparable(site(0, (x) => ((x.segments[0]!['table_id'] as number) = 999)));
-    expect((c.segments['[比べる] 大口'] as JsonObject)['table_id']).toBe('tables:?999');
+    const c = comparable(site(0, (x) => ((x.cards[0]!['table_id'] as number) = 999)));
+    expect((c.cards['[比べる] 都道府県ごと'] as JsonObject)['table_id']).toBe('tables:?999');
+  });
+
+  it('列の参照の新しい形 ["field", {…}, N] と fk-field-id も置き換える（remap.ts と同じ範囲）', () => {
+    const c = comparable(site(0, (x) => {
+      x.segments[0]!['definition'] = { 'source-table': x.tables[0]!['id'] as number, filter: ['=', ['field', { 'base-type': 'type/Integer' }, 1], 5], 'fk-field-id': 2 };
+    }));
+    expect((c.segments['[比べる] 大口 @ 旧1/public.orders'] as JsonObject)['definition']).toEqual({
+      'source-table': 'tables:旧1/public.orders',
+      filter: ['=', ['field', { 'base-type': 'type/Integer' }, 'fields:旧1/public.orders.id'], 5],
+      'fk-field-id': 'fields:旧1/public.orders.customer_id',
+    });
+  });
+
+  it('#N で始まる名前を質問の参照に置き換えるのは、SQL の template-tags の中だけ', () => {
+    const c = comparable(site(0, (x) => {
+      x.cards[3]!['name'] = '#1 関係ない質問';
+      x.names.cards['4'] = '#1 関係ない質問';
+      x.tables[2]!['display_name'] = '#1 x';
+    }));
+    expect((c.cards['#1 関係ない質問'] as JsonObject)['name']).toBe('#1 関係ない質問');
+    expect((c.tables['ほか/public.x'] as JsonObject)['display_name']).toBe('#1 x');
   });
 
   it('同じ名前のものは「名前 (2)」にして、両方を比べる', () => {
@@ -150,7 +171,7 @@ describe('comparable：ID を名前に置き換える', () => {
       x.metrics.push({ ...x.metrics[0]!, id: 61 });
       x.names.metrics['61'] = '[比べる] 件数';
     }));
-    expect(Object.keys(c.metrics)).toEqual(['[比べる] 件数', '[比べる] 件数 (2)']);
+    expect(Object.keys(c.metrics)).toEqual(['[比べる] 件数 @ 旧1/public.orders', '[比べる] 件数 @ 旧1/public.orders (2)']);
   });
 });
 
@@ -169,6 +190,24 @@ describe('diffConfigs：違いを見つける', () => {
     ]);
   });
 
+  it('旧と新のテーブルに同じ名前のセグメントがあっても、質問がどちらを使っているかの違いを挙げる', () => {
+    // 付け替えのあと：旧のテーブルのセグメントを残したまま、新のテーブルに同じ名前で作り直した状態
+    const after = (o: number, useNew: boolean) =>
+      site(o, (x) => {
+        x.tables.push({ id: 90 + o, db_id: 2 + o, schema: 'public', name: 'orders', fields: [] });
+        x.names.tables[String(90 + o)] = '新1/public.orders';
+        x.segments.push({ id: 70 + o, name: '[比べる] 大口', table_id: 90 + o, definition: { 'source-table': 90 + o } });
+        x.names.segments[String(70 + o)] = '[比べる] 大口';
+        if (useNew) (((x.cards[0]!['dataset_query'] as JsonObject)['query'] as JsonObject)['filter'] as unknown[])[1] = 70 + o;
+      });
+    const n = comparable(after(0, true));
+    expect(Object.keys(n.segments)).toEqual(['[比べる] 大口 @ 旧1/public.orders', '[比べる] 大口 @ 新1/public.orders']);
+    expect(diffConfigs(n, comparable(after(3, true)))).toEqual([]);
+    expect(diffConfigs(n, comparable(after(3, false)))).toEqual([
+      { path: 'cards["[比べる] 都道府県ごと"].dataset_query.query.filter[1]', a: 'segments:[比べる] 大口 @ 新1/public.orders', b: 'segments:[比べる] 大口 @ 旧1/public.orders' },
+    ]);
+  });
+
   it('片方にしかないもの・説明の違い・権限の違いを挙げる', () => {
     const b = comparable(site(3, (x) => {
       x.segments = [];
@@ -176,14 +215,14 @@ describe('diffConfigs：違いを見つける', () => {
       (x.permissions.data['23']!['4'] as JsonObject)['data'] = { schemas: 'all' };
     }));
     const paths = diffConfigs(a, b).map((d) => d.path);
-    expect(paths).toContain('segments["[比べる] 大口"]');
+    expect(paths).toContain('segments["[比べる] 大口 @ 旧1/public.orders"]');
     expect(paths).toContain('tables["旧1/public.orders"].description');
     expect(paths).toContain('permissions.data["groups:[比べる] 営業"]["databases:旧1"].data.schemas');
   });
 
   it('配列の長さが違えば、足りない側を（なし）として挙げる', () => {
     const b = comparable(site(3, (x) => (((x.metrics[0]!['definition'] as JsonObject)['aggregation'] as unknown[]).push(['sum', ['field', 301, null]]))));
-    expect(diffConfigs(a, b)).toEqual([{ path: 'metrics["[比べる] 件数"].definition.aggregation[1]', a: undefined, b: ['sum', ['field', 'fields:旧1/public.orders.id', null]] }]);
+    expect(diffConfigs(a, b)).toEqual([{ path: 'metrics["[比べる] 件数 @ 旧1/public.orders"].definition.aggregation[1]', a: undefined, b: ['sum', ['field', 'fields:旧1/public.orders.id', null]] }]);
   });
 });
 

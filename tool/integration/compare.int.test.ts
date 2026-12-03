@@ -49,6 +49,9 @@ const dirs: string[] = [];
 let a: Metabase; // 画面の実行器で送るサイト
 let b: Metabase; // スクリプトで送るサイト
 const pending: { mb: Metabase; record: Backup }[] = []; // 付け替えたまま失敗したときに、片付けの前に元に戻す
+// 準備のあとで 2 サイトの構成が同じだったか。違えば、操作の結果を比べても意味がないので、何も送らずに止める
+let sameBefore = false;
+const requireSameBefore = () => expect(sameBefore, '準備のあとで 2 サイトの構成が違うので、操作をせずに止めました').toBe(true);
 
 const field = (id: number, o: JsonObject | null = null): Json => ['field', id, o];
 const tableOf = (md: DatabaseMetadata, schema: string, name: string) => md.tables.find((x) => x.schema === schema && x.name === name)!;
@@ -135,14 +138,13 @@ const count = (c: ComparableConfig) =>
 
 // 両サイトの構成を比べ、結果を報告に足す。登録の直後は同期で中身が変わっていくので、そろうまで少し待って読み直す
 async function compare(title: string, tries = 1) {
-  let diffs = diffConfigs(await config(a), await config(b));
-  let ca: ComparableConfig | null = null;
+  let ca = await config(a);
+  let diffs = diffConfigs(ca, await config(b));
   for (let i = 1; i < tries && diffs.length > 0; i++) {
     await new Promise((r) => setTimeout(r, 3000));
     ca = await config(a);
     diffs = diffConfigs(ca, await config(b));
   }
-  ca ??= await config(a);
   report.push(`### ${title}`, '', `比べたもの：${count(ca)}`, '', ...diffTable(diffs, ['画面の実行器（サイト 1）', 'スクリプト（サイト 2）']), '');
   return diffs;
 }
@@ -190,9 +192,11 @@ afterAll(async () => {
 describe('画面の実行器とスクリプトで、同じ操作が同じ構成になる', () => {
   it('同じ準備をした 2 サイトは、構成が同じ（突き合わせの前提）', async () => {
     expect(await compare('準備のあと（前提）')).toEqual([]);
+    sameBefore = true;
   });
 
   it('2 組の付け替え → 元に戻す', async () => {
+    requireSameBefore();
     // サイト 1：画面の実行器
     const spA = await sitePlan(a);
     const infoA = await siteInfo(a, SCREEN.name);
@@ -227,6 +231,7 @@ describe('画面の実行器とスクリプトで、同じ操作が同じ構成�
   });
 
   it('データソースの登録', async () => {
+    requireSameBefore();
     const defs = parseDefinitions({
       kind: 'metabase-database-definitions',
       version: 1,

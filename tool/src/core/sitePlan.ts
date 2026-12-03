@@ -87,7 +87,7 @@ function crossPairSql(p: CardPlan, own: number, owner: Map<number, number>, sent
   });
   if (refs.length === 0) return null;
   const where = [...new Set(refs.map((id) => names[owner.get(id)!]!))].join('、');
-  return `SQL が、別の組（${where}）の質問 ${refs.join('、')} を {{#}} で参照しています。その質問は今回書き換えないので、付け替えたあとに SQL が通るか確かめてください`;
+  return `SQL が、別の組（${where}）の質問 ${refs.join('、')} を {{#}} で参照しています。その質問は今回書き換えないので、付け替えたあとに SQL が通るか確かめてください。なお Metabase 0.48 では、別のデータソースの質問を参照する SQL はもともと通りません（書き換える前から「参照された質問が見つからない」になり、付け替えのせいではありません）`;
 }
 
 type DashStep = { m: SwitchPlan['mapping']; ids: Set<number>; oldIds: Set<number> };

@@ -184,7 +184,7 @@ describe('別の組の質問を {{#}} で参照する SQL', () => {
     const r = buildSitePlan([input('sales'), input('stock', { include: false })]);
     const c = sql11(r);
     expect(c.status).toBe('sql-review');
-    expect(c.reasons.at(-1)).toBe('SQL が、別の組（旧 旧2（在庫））の質問 20 を {{#}} で参照しています。その質問は今回書き換えないので、付け替えたあとに SQL が通るか確かめてください');
+    expect(c.reasons.at(-1)).toBe('SQL が、別の組（旧 旧2（在庫））の質問 20 を {{#}} で参照しています。その質問は今回書き換えないので、付け替えたあとに SQL が通るか確かめてください。なお Metabase 0.48 では、別のデータソースの質問を参照する SQL はもともと通りません（書き換える前から「参照された質問が見つからない」になり、付け替えのせいではありません）');
     expect(r.plan.pairs[0]!.plan.cards.find((x) => x.card.id === 11)!.status).toBe('sql-review');
   });
 

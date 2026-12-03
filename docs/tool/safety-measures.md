@@ -57,7 +57,7 @@
 | S17 | `switchModel.ts` の `saveBlock`（0 件なら記録の保存も実行もできない） |
 | S18 | `switchModel.ts` の `rollbackNotes`（結果のない記録で戻すときに知らせる） |
 | S19 | `session.ts` の `reviewConnection`（確かめた版と違えば、つないだ先に注意を出す） |
-| F-6 | `switch/parts.tsx` の `SiteConfirm`（書き込みの前に環境区分・サイト名・URL・site-uuid を出し、サイト名を打ってもらう）。送る直前に site-uuid を取り直す（`liveSiteStop`）。DB の対応表は別のサイトのものを読み込まない（`parsePairTable`） |
+| F-6 | `switch/parts.tsx` の `SiteConfirm`（書き込みの前に環境区分・サイト名・URL・site-uuid を出し、サイト名を打ってもらう）。送る直前に site-uuid を取り直す（`liveSiteStop`）。DB の対応表は別のサイトのものを読み込まない（`parsePairTable`）。データソースの一括登録（#30）の画面 `register/RegisterView.tsx` でも、同じ `SiteConfirm` と `liveSiteStop` を使い、別のサイトの定義ファイルでは登録しない（`planRegistration`） |
 
 ## 環境の移行（新環境への登録）は持ち込まない
 
@@ -89,4 +89,4 @@
 | サイトを切り替えたら前のサイトのセッションを破棄し、未保存の実行記録があれば切り替えを止める | Q4 | 2-2（画面） |
 | 環境区分（検証／本番）とサイト名を常に出し、書き込みの前に対象のサイトを確かめる | F-6・F-8 | 2-2（画面） |
 | API キーでつないだときは「未検証」と出し、実行者がキーになることを知らせる | R5 | 2-2（画面） |
-| 定義ファイルからの登録で、登録済みのものを二重に登録しない | F-2 | 2-3（登録。画面とは別の作業） |
+| 定義ファイルからの登録で、登録済みのものを二重に登録しない | F-2 | 2-3（#30。`core/register.ts` の `planRegistration`。別のサイトの定義ファイル・同じ名前で接続先が違うものは止める。送る直前に読み直す。[registration.md](registration.md)） |

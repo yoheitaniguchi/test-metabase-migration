@@ -64,6 +64,13 @@ npm run test:integration -- --silent=false
 - 対応づけと内容の確認の画面は、`app/src/steps/` の `NewSourceView`・`Review` を移したものです
 - 旧画面の安全策が新しい画面のどこにあるかは [safety-measures.md](../docs/tool/safety-measures.md) の「新しい画面での場所」にあります
 
+## データソースの一括登録（#30）
+
+つないだあと「データソースの一括登録」で、定義ファイル（サイトごと。ホスト・ポート・DB 名・ユーザー名だけ。例は `register.example.json`）を読み込みます。つないでいるサイトの登録と突き合わせて「登録する・飛ばす（登録済み）・止める」を一覧で出し、書き込む先のサイト名・パスワード・「登録」を打ってから送ります。パスワードは定義ファイルにも計画にも記録にも入れません。登録したものはこの画面では外しません。
+
+- 作りは `src/core/register.ts`（定義ファイルの確かめ、判定、実行計画、記録）、`src/app/register/RegisterView.tsx`（画面）、`src/app/registerModel.ts`（登録のボタンを押せるまでの順番）です
+- 定義ファイルの形、判定、外す手順は [registration.md](../docs/tool/registration.md) にあります
+
 ## 中継（サイトごとの宛先）
 
 v0.48 の Metabase は localhost の画面からの呼び出しを許していないので、開発サーバーが中継します（K-1、#26）。
@@ -81,4 +88,5 @@ v0.48 の Metabase は localhost の画面からの呼び出しを許してい�
 本番の接続先や中身が分かるファイルは、作業用 PC だけに置きます（`.gitignore` で除外）。
 
 - サイト定義：`sites.json`（形は `sites.example.json` を参照）
+- データソースの定義ファイル（形は `register.example.json` を参照）：`work/` に置く
 - DB の対応表・実行記録・読み出した構成・出力したスクリプト：`work/` に書き出す

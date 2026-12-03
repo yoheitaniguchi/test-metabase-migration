@@ -12,7 +12,7 @@ export const TESTED_VERSIONS = ['v0.48.5'];
 
 // 書き込みの作業の状態。付け替えの画面（#29）などが知らせる
 export interface Work {
-  running: '' | '実行' | '元に戻す'; // 実行中・元に戻している最中
+  running: '' | '実行' | '元に戻す' | '登録'; // 実行中・元に戻している最中
   busy: string; // 読み込み中など（画面に出す名前）
   unsaved: boolean; // 実行記録をまだ保存していない
 }

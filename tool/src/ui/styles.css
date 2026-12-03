@@ -198,3 +198,6 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .dryrun td:nth-child(2) { white-space: nowrap; }
 .dryrun code { word-break: normal; overflow-wrap: anywhere; white-space: nowrap; }
 .dryrun .grid { display: block; overflow-x: auto; }
+.field { margin-top: 6px; max-width: 360px; }
+.regs td, .regs th { min-width: 6em; }
+.regs td:last-child { min-width: 14em; }

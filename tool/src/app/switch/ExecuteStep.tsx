@@ -28,6 +28,7 @@ export function ExecuteStep({
   records,
   result,
   onResult,
+  canRollback,
   onRollback,
 }: {
   mb: Metabase;
@@ -37,6 +38,7 @@ export function ExecuteStep({
   records: Backup[]; // この作業で実行した記録と、読み込んだ記録（S3）
   result: ExecResult | null;
   onResult: (r: ExecResult) => void;
+  canRollback: boolean;
   onRollback: (b: Backup) => void;
 }) {
   const { setWork } = useWork();
@@ -63,7 +65,10 @@ export function ExecuteStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sp, records, site, siteUuid]);
 
+  const [saving, setSaving] = useState(false);
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
       const b = makeBackup(sp, info, await executorOf(mb), new Date());
@@ -71,6 +76,8 @@ export function ExecuteStep({
       setBackup(b);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -103,7 +110,9 @@ export function ExecuteStep({
       }
       onResult({ backup: { ...backup, results: log }, log, saved: false });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // サイトを確かめている間や、書き換える前の実行の間に止めたときは、何も書き換えていない
+      if (ctrl.signal.aborted) setNotice('書き換える前に止めました。何も書き換えていません。');
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
       stop.current = null;
       setRunning(false);
@@ -126,7 +135,9 @@ export function ExecuteStep({
             実行記録を保存（元に戻すときに使う）
           </button>
           {result.saved ? <Badge tone="ok">保存しました</Badge> : <Badge tone="warn">まだ保存していません</Badge>}
-          <button onClick={() => onRollback(result.backup)}>この記録で元に戻す</button>
+          <button disabled={!canRollback} onClick={() => onRollback(result.backup)}>
+            この記録で元に戻す
+          </button>
         </div>
         <Notice tone="info">
           この計画での付け替えは済みました。同じ計画のまま実行し直すことはできません。もう一度付け替えるときは、「計画を作り直す」で旧データソースを読み直してください。
@@ -157,7 +168,7 @@ export function ExecuteStep({
         </li>
         <li>
           <div>書き換える前の定義を JSON で保存します。「元に戻す」で使うので、なくさないでください。</div>
-          <button onClick={() => void save()} disabled={running || !!cantSave || total === 0}>
+          <button onClick={() => void save()} disabled={running || saving || !!cantSave || total === 0}>
             書き換える前の記録を保存
           </button>
           {backup && <Badge tone="ok">保存しました</Badge>}

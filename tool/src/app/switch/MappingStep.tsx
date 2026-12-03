@@ -130,11 +130,11 @@ export function MappingStep({
         <div className="form inline">
           <label>
             旧のスキーマ名
-            <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="public" />
+            <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="public" disabled={locked} />
           </label>
           <label>
             新のスキーマ名
-            <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="sales" />
+            <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="sales" disabled={locked} />
           </label>
           <button disabled={locked} onClick={() => onOverrides({ ...overrides, schemaRename: from && to ? { from, to } : null })}>
             当てはめる

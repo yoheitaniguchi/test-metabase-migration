@@ -9,6 +9,7 @@ import { backupCards, parseBackup, withRollback, type Backup } from '../../core/
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, downloadJson, readFileText, stamp } from '../../ui/ui';
 import { useWork } from '../work';
+import { rollbackSiteStop } from '../../core/guards';
 import { currentSite, fileName, liveSiteStop, rollbackBlock, rollbackNotes } from '../switchModel';
 import { ProgressBar, ResultTables, SiteConfirm } from './parts';
 
@@ -40,11 +41,24 @@ export function RollbackView({
   const [error, setError] = useState('');
   const [siteTyped, setSiteTyped] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState('');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const stop = useRef<AbortController | null>(null);
 
+  // 記録が替わったら（読み込み、実行の結果の「この記録で元に戻す」）、打った確かめと知らせを消す（F-6・S11。別の記録で打ち直させる）
+  const [shownRecord, setShownRecord] = useState(record);
+  if (record !== shownRecord) {
+    setShownRecord(record);
+    setSiteTyped('');
+    setConfirm('');
+    setError('');
+    setNotice('');
+  }
+
   const info = currentSite(site, siteUuid);
+  // 別のサイトの記録（S12）。打つ欄も使えなくし、記録の説明のすぐ下に理由を出す
+  const otherSite = record ? rollbackSiteStop(record, info) : null;
   const block = record ? rollbackBlock(record, site, info, { siteTyped, confirm }) : null;
 
   const load = async (input: HTMLInputElement) => {
@@ -52,8 +66,6 @@ export function RollbackView({
     input.value = ''; // 同じファイルを直して読み直しても読み込めるように
     if (!file) return;
     setError('');
-    setConfirm('');
-    setSiteTyped('');
     try {
       const b = parseBackup(await readFileText(file));
       onLoaded(b);
@@ -72,14 +84,23 @@ export function RollbackView({
     setRunning(true);
     setWork((w) => ({ ...w, running: '元に戻す' }));
     setError('');
+    setNotice('');
+    const nothing = '書き換える前に止めました。何も書き換えていません。';
     try {
       const live = await siteInfo(amb, site.name);
       const moved = liveSiteStop(site, siteUuid, live.uuid ?? '');
       if (moved) throw new Error(moved);
       const log = await rollback(amb, record, { onProgress: setProgress, shouldStop: () => ctrl.signal.aborted }, site.name);
+      // 1 件も送る前に止めたときは、何も変えていないので、結果にせずにやり直せるようにする（S7）
+      if (log.stopped && log.items.length === 0) {
+        setNotice(nothing);
+        return;
+      }
       onState({ record, done: withRollback(record, log), saved: false });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // サイトを確かめている間に止めたときも、何も送っていない
+      if (ctrl.signal.aborted) setNotice(nothing);
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
       stop.current = null;
       setRunning(false);
@@ -106,6 +127,7 @@ export function RollbackView({
             {new Date(record.createdAt).toLocaleString('ja-JP')} に{record.site.name ? `サイト「${record.site.name}」` : record.site.url}で取った記録です。
             {record.pairs.map((p) => `「${p.oldDb.name}」→「${p.newDb.name}」`).join('、')} の付け替えを戻します。
           </Notice>
+          {otherSite && <Notice tone="bad">{otherSite}</Notice>}
           {rollbackNotes(record).map((n) => (
             <Notice key={n.text} tone={n.tone}>
               {n.text}
@@ -122,13 +144,13 @@ export function RollbackView({
           />
           <ol className="steps-list">
             <li>
-              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running} />
+              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!otherSite} />
             </li>
             <li>
               <div>
                 確認のため、<b>元に戻す</b> と打ってください。
               </div>
-              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running} />
+              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running || !!otherSite} />
             </li>
             <li>
               <button className="danger" disabled={!!block || running} onClick={() => void run()}>
@@ -139,12 +161,13 @@ export function RollbackView({
                   途中で止める
                 </button>
               )}
-              {!running && block && <div className={block.includes('元に戻しません') ? 'notice notice-bad' : 'muted small'}>{block}</div>}
+              {!running && block && !otherSite && <div className="muted small">{block}</div>}
             </li>
           </ol>
         </>
       )}
       <ProgressBar p={running ? progress : null} />
+      {notice && <Notice tone="warn">{notice}</Notice>}
       {done?.rollback && (
         <>
           <div className="actions">
@@ -165,7 +188,7 @@ export function RollbackView({
           <Notice tone="info">
             元に戻した結果を足した記録です。同じ抽出から作った計画をもう一度実行できるかの確かめに使うので、保存しておいてください。
           </Notice>
-          <ResultTables log={done.rollback} advise={false} />
+          <ResultTables log={done.rollback} advise={false} subject="元に戻した" />
           {(done.rollback.stopped || done.rollback.items.some((i) => !i.ok)) && (
             <Notice tone="bad">戻し切れていないものがあります。この記録を保存し、原因を直してから、読み込み直してもう一度元に戻してください。</Notice>
           )}

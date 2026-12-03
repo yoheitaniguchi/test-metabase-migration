@@ -7,7 +7,8 @@ import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice } from '../../ui/ui';
 import { siteConfirmed } from '../switchModel';
 
-export function ResultTables({ log, advise = true }: { log: ExecutionLog; advise?: boolean }) {
+// subject は結果の文の主語（実行は「書き換えた」、元に戻すは「元に戻した」）
+export function ResultTables({ log, advise = true, subject = '書き換えた' }: { log: ExecutionLog; advise?: boolean; subject?: string }) {
   const failed = log.items.filter((i) => !i.ok);
   const diff = log.runs.filter((r) => !r.same);
   const advice = advise ? rollbackAdvice(log) : null;
@@ -33,7 +34,7 @@ export function ResultTables({ log, advise = true }: { log: ExecutionLog; advise
       ) : (
         <Notice tone="bad">{failed.length} 件が失敗しました。下の表で内容を確かめてください。</Notice>
       )}
-      {log.runs.length > 0 && diff.length === 0 && <Notice tone="ok">書き換えた質問は、すべて前と同じ結果（成功かどうかと行数）でした。</Notice>}
+      {log.runs.length > 0 && diff.length === 0 && <Notice tone="ok">{subject}質問は、すべて前と同じ結果（成功かどうかと行数）でした。</Notice>}
       <h3>質問の実行結果の比べ</h3>
       <table className="grid">
         <thead>
@@ -144,8 +145,11 @@ export function DryRun({ plan }: { plan: ExecutionPlan }) {
   return (
     <>
       <Counts items={phases.map((ph) => [ph, shown.filter((s) => s.phase === ph && counts(s)).length] as [string, number])} />
-      <details className="box">
-        <summary>送る呼び出しを上から順に見る（{shown.length} 件）</summary>
+      <details className="box dryrun">
+        <summary>
+          送る呼び出しを上から順に見る（{shown.length} 件。上の件数のほかに、送る直前の権限の読み取りや、作ったあとに付加項目を付ける呼び出し{' '}
+          {shown.length - shown.filter(counts).length} 件を含む）
+        </summary>
         <table className="grid">
           <thead>
             <tr>

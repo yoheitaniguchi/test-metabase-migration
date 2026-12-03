@@ -134,9 +134,11 @@ export function App() {
   const locked = navLocked(work);
   const ready = canWork(info);
   // 作業の画面を開けるか。止める理由が出ても、保存していない結果があれば、保存できるように開ける
-  const open = ready || effective.unsaved;
+  // 画面ごとに分ける：付け替えは実行記録が、元に戻すは元に戻した記録が未保存のときだけ開ける（ほかの画面から書き込みへ進ませない）
+  const openSwitch = ready || unsavedExec;
+  const openRollback = ready || (!!rb.done && !rb.saved);
   // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
-  const shown: View = open ? view : 'connect';
+  const shown: View = (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) ? view : 'connect';
 
   return (
     <WorkContext.Provider value={{ work, setWork }}>
@@ -153,14 +155,14 @@ export function App() {
                 </button>
               </li>
               <li>
-                <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !open} onClick={() => setView('switch')}>
+                <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !openSwitch} onClick={() => setView('switch')}>
                   <span className="dot">2</span>
                   データソースの付け替え
                 </button>
               </li>
             </ol>
             <hr />
-            <button className={shown === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !ready} onClick={() => setView('rollback')}>
+            <button className={shown === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !openRollback} onClick={() => setView('rollback')}>
               元に戻す
             </button>
             {locked && <div className="side-note">{work.running || work.busy}の最中は、ほかの画面へ移れません。</div>}
@@ -200,8 +202,7 @@ export function App() {
               </section>
             </div>
             {/* 前の記録を読み込んで止める理由が出ても、保存していない結果は消さない（画面は出さないが、状態は持ったままにする） */}
-            {conn && site && open && (
-              <>
+            {conn && site && openSwitch && (
                 <div hidden={shown !== 'switch'}>
                   <SwitchFlow
                     key={connId}
@@ -211,12 +212,15 @@ export function App() {
                     records={records}
                     onExecuted={(b) => addRecords([b])}
                     onUnsaved={setUnsavedExec}
+                    canRollback={ready}
                     onRollback={(b) => {
                       setRb({ record: b, done: null, saved: false });
                       setView('rollback');
                     }}
                   />
                 </div>
+            )}
+            {conn && site && openRollback && (
                 <div hidden={shown !== 'rollback'}>
                   <RollbackView
                     key={connId}
@@ -231,7 +235,6 @@ export function App() {
                     onLoaded={(b) => addRecords([b])}
                   />
                 </div>
-              </>
             )}
           </main>
         </div>

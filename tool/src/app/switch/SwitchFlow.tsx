@@ -13,7 +13,7 @@ import type { Database, DatabaseMetadata } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Notice, Tabs } from '../../ui/ui';
 import { navLocked } from '../session';
-import { completeRows, currentSite, newRow, planTotal, rowProblems, saveBlock, type PairRow } from '../switchModel';
+import { changeRows as changeRows_, completeRows, currentSite, newRow, rowProblems, saveBlock, type PairRow } from '../switchModel';
 import { useWork } from '../work';
 import { ExecuteStep, type ExecResult } from './ExecuteStep';
 import { MappingStep } from './MappingStep';
@@ -37,6 +37,7 @@ export function SwitchFlow({
   records,
   onExecuted,
   onUnsaved,
+  canRollback,
   onRollback,
 }: {
   mb: Metabase;
@@ -45,6 +46,7 @@ export function SwitchFlow({
   records: Backup[];
   onExecuted: (b: Backup) => void; // 実行した記録（同じ計画の再実行の確かめに足す。S3）
   onUnsaved: (unsaved: boolean) => void;
+  canRollback: boolean; // 元に戻すの画面を開けるか（サイトの取り違えなどで止める理由があるときは開けない）
   onRollback: (b: Backup) => void;
 }) {
   const { work, setWork } = useWork();
@@ -127,17 +129,15 @@ export function SwitchFlow({
   const canOpen = (i: number) => i === 0 || doneUpTo.slice(0, i).every(Boolean);
   const nav = navLocked(work);
 
-  // 組を変えたら、ID が変わった組の読み出しと外した質問を消す（S9）
+  // 前の段を変えたら、後ろの段の結果を消す（S9）。
+  // - 組の旧か新を選び直したら、その組の読み出し・手で決めた対応・外した質問を消す（前のデータソース向けの対応を残さない）
+  // - 手で決めた対応を変えたら、その組の外した質問を消す
   const changeRows = (next: PairRow[]) => {
     if (locked) return;
-    const before = new Map(rows.map((r) => [r.key, r]));
-    const ex = { ...excluded };
-    for (const r of next) {
-      const b = before.get(r.key);
-      if (!b || b.oldId !== r.oldId || b.newId !== r.newId || b.overrides !== r.overrides) delete ex[r.key];
-    }
-    setExcluded(ex);
-    setRows(next);
+    const c = changeRows_(rows, next, reads, excluded);
+    setExcluded(c.excluded);
+    setReads(c.reads);
+    setRows(c.rows);
   };
 
   const read = () =>
@@ -181,7 +181,7 @@ export function SwitchFlow({
   const pairTabs = complete.filter((r) => readOf(r));
   const current = pairTabs.find((r) => r.key === tab) ?? pairTabs[0];
   const pairName = (r: PairRow) => `${dbName(r.oldId!)} → ${dbName(r.newId!)}${r.include ? '' : '（入れない）'}`;
-  const builtPair = (r: PairRow) => built?.pairs.find((p) => p.oldDb.id === r.oldId && p.newDb.id === r.newId);
+  const builtPair = (r: PairRow) => (r.include ? built?.pairs.find((p) => p.oldDb.id === r.oldId && p.newDb.id === r.newId) : undefined);
 
   return (
     <div>
@@ -299,7 +299,6 @@ export function SwitchFlow({
               />
             );
           })()}
-          {planTotal(built.plan) === 0 && <Notice tone="info">書き換えるものがありません。</Notice>}
         </section>
       )}
 
@@ -315,6 +314,7 @@ export function SwitchFlow({
             if (!result) onExecuted(r.backup);
             setResult(r);
           }}
+          canRollback={canRollback}
           onRollback={onRollback}
         />
       )}

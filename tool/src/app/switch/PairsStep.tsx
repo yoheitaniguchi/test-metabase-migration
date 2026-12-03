@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { Database } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Notice, downloadJson, readFileText, stamp } from '../../ui/ui';
-import { choosableDbs, fileName, newRow, pairTableOf, parsePairTable, rowProblems, type PairRow } from '../switchModel';
+import { choosableDbs, completeRows, fileName, newRow, pairTableOf, parsePairTable, rowProblems, type PairRow } from '../switchModel';
 
 export function PairsStep({
   site,
@@ -100,7 +100,7 @@ export function PairsStep({
         <button disabled={locked} onClick={() => onRows([...rows, newRow()])}>
           組を足す
         </button>
-        <button disabled={rows.length === 0} onClick={() => downloadJson(fileName('pairs', site, stamp()), pairTableOf(site, rows, dbs, new Date()))}>
+        <button disabled={completeRows(rows).length === 0} onClick={() => downloadJson(fileName('pairs', site, stamp()), pairTableOf(site, rows, dbs, new Date()))}>
           DB の対応表を保存
         </button>
         <label className="file">

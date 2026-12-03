@@ -5,7 +5,7 @@
 
 import type { Backup, DbRef } from '../core/backup';
 import { sitePlanId } from '../core/backup';
-import { rerunStop, rollbackSiteStop } from '../core/guards';
+import { rerunStop, rollbackSiteStop, sameSite } from '../core/guards';
 import { emptyOverrides, parseOverrides, type Overrides } from '../core/mapping';
 import { pairStops, type SitePlan } from '../core/sitePlan';
 import type { Database } from '../core/types';
@@ -63,6 +63,30 @@ export function rowProblems(rows: PairRow[], dbs: Database[]): string[] {
   if (completeRows(rows).length > 0 && completeRows(rows).every((r) => !r.include)) problems.push('計画に入れる組がありません');
   if (rows.length === 0) problems.push('組を足してください');
   return [...new Set(problems)];
+}
+
+// 前の段を変えたら、後ろの段の結果を消す（S9）。reads・excluded は、行の key ごとの読み出しと外した質問。
+// - 組の旧か新を選び直したら、その組の読み出し・手で決めた対応・外した質問を消す（前のデータソース向けの対応を残さない）
+// - 手で決めた対応を変えたら、その組の外した質問を消す。消した行の読み出しと外した質問も消す
+export function changeRows<R, E>(rows: PairRow[], next: PairRow[], reads: Record<string, R>, excluded: Record<string, E>) {
+  const before = new Map(rows.map((r) => [r.key, r]));
+  const ex = { ...excluded };
+  const rd = { ...reads };
+  const out = next.map((r) => {
+    const b = before.get(r.key);
+    if (!b) return r;
+    if (b.oldId !== r.oldId || b.newId !== r.newId) {
+      delete ex[r.key];
+      delete rd[r.key];
+      return r.overrides === b.overrides ? { ...r, overrides: emptyOverrides() } : r;
+    }
+    if (b.overrides !== r.overrides) delete ex[r.key];
+    return r;
+  });
+  const keys = new Set(out.map((r) => r.key));
+  for (const k of Object.keys(rd)) if (!keys.has(k)) delete rd[k];
+  for (const k of Object.keys(ex)) if (!keys.has(k)) delete ex[k];
+  return { rows: out, reads: rd, excluded: ex };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +169,7 @@ export function parsePairTable(text: string, site: Site, dbs: Database[]): PairR
 // ---------------------------------------------------------------------------
 
 // いまつないでいるサイト（記録に残すもの・突き合わせに使うもの）
-export const currentSite = (site: Site, siteUuid: string): SiteInfo => ({ name: site.name, uuid: siteUuid || null, url: site.url });
+export const currentSite = (site: Site, siteUuid: string): SiteInfo => ({ name: site.name, uuid: siteUuid || null, url: site.url.replace(/\/+$/, '') });
 
 // 書き込む先のサイトを確かめたか。サイト名をそのまま打ってもらう（F-6）
 export const siteConfirmed = (site: Site, typed: string) => typed.trim() === site.name;
@@ -181,8 +205,9 @@ export interface RunInput {
 export function runBlock(sp: SitePlan, site: Site, info: SiteInfo, records: Backup[], i: RunInput): string | null {
   const s = saveBlock(sp, info, records);
   if (s) return s;
-  if (!i.saved) return '先に、書き換える前の記録を保存してください';
+  // 画面の手順（1. サイト名 → 2. 記録の保存 → 3.「実行」）の順に案内する
   if (!siteConfirmed(site, i.siteTyped)) return `書き込む先のサイト名「${site.name}」を打ってください`;
+  if (!i.saved) return '書き換える前の記録を保存してください';
   if (i.confirm !== '実行') return '確認のため「実行」と打ってください';
   return null;
 }
@@ -219,10 +244,13 @@ export function rollbackNotes(b: Backup): { tone: 'warn' | 'info'; text: string 
 export const fileName = (kind: 'before' | 'result' | 'rollback' | 'pairs', site: Site, stamp: string) =>
   `${{ before: 'before-switch', result: 'switch-result', rollback: 'rollback-result', pairs: 'db-pairs' }[kind]}-${site.name}-${stamp}.json`;
 
-// 前の記録を足す。同じ記録（同じ時に同じサイトで取ったもの）は 1 つにし、先へ進んだもの（元に戻した > 実行した > 実行の前）を残す。
-// 元に戻した記録で置き換えないと、同じ計画の再実行の確かめ（S3）が、元に戻す前の記録で止め続けてしまう
-const stage = (b: Backup) => (b.rollback ? 2 : b.results ? 1 : 0);
-const sameRecord = (a: Backup, b: Backup) => a.createdAt === b.createdAt && a.site.url === b.site.url && a.planId === b.planId;
+// 前の記録を足す。同じ記録（同じ時に同じサイトで取ったもの）は 1 つにし、先へ進んだものを残す：
+// 元に戻し終えた（3） > 元に戻したが失敗・途中で止めた（2） > 実行した（1） > 実行の前（0）。同じ段なら後から足したもの。
+// 元に戻し終えた記録で置き換えないと、同じ計画の再実行の確かめ（S3）が、元に戻す前の記録で止め続けてしまう
+const stage = (b: Backup) =>
+  b.rollback ? (!b.rollback.stopped && b.rollback.items.every((i) => i.ok) ? 3 : 2) : b.results ? 1 : 0;
+// サイトは芯と同じ見分け方（site-uuid を先に、なければ URL。core/guards.ts の sameSite）
+const sameRecord = (a: Backup, b: Backup) => a.createdAt === b.createdAt && a.planId === b.planId && sameSite(a.site, b.site);
 export function mergeRecords(rs: Backup[], add: Backup[]): Backup[] {
   let out = [...rs];
   for (const b of add) {

@@ -193,3 +193,6 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .confirm-prod { border-color: var(--bad); border-left-color: var(--bad); background: var(--bad-soft); }
 .confirm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pairs select { width: 100%; max-width: 360px; }
+.pairs th, .pairs .link { white-space: nowrap; }
+.confirm-site .badge { justify-self: start; }
+.dryrun td:nth-child(2) { white-space: nowrap; }

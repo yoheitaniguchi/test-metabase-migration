@@ -6,6 +6,7 @@ import { sitePlanOf, type SitePlan } from '../src/core/sitePlan';
 import type { Database } from '../src/core/types';
 import type { Site } from '../src/relay/sites';
 import {
+  changeRows,
   choosableDbs,
   currentSite,
   fileName,
@@ -72,6 +73,38 @@ describe('組の選び方（R1・S16）', () => {
   });
 });
 
+describe('前の段を変えたら後ろの段を消す（S9）', () => {
+  const ov = { tables: { '20': 50 }, fields: {}, schemaRename: { from: 'public', to: 'sales' } };
+  const a = newRow({ oldId: 2, newId: 5, overrides: ov });
+  const b = newRow({ oldId: 3, newId: 6 });
+  const reads = { [a.key]: 'A', [b.key]: 'B' };
+  const ex = { [a.key]: new Set([1]), [b.key]: new Set([2]) };
+
+  it('旧か新を選び直した組は、読み出し・手で決めた対応・外した質問を消す。ほかの組は残す', () => {
+    const c = changeRows([a, b], [{ ...a, newId: 6 }, b], reads, ex);
+    expect(c.rows[0]!.overrides).toEqual({ tables: {}, fields: {}, schemaRename: null });
+    expect(c.reads).toEqual({ [b.key]: 'B' });
+    expect(Object.keys(c.excluded)).toEqual([b.key]);
+    // 選び直してから元に戻しても、前の読み出しは使わない
+    const back = changeRows(c.rows, [{ ...c.rows[0]!, newId: 5 }, b], c.reads, c.excluded);
+    expect(back.reads[a.key]).toBeUndefined();
+  });
+
+  it('手で決めた対応を変えたら、外した質問だけを消す。読み出しは残す', () => {
+    const c = changeRows([a, b], [{ ...a, overrides: { ...ov, schemaRename: null } }, b], reads, ex);
+    expect(c.rows[0]!.overrides.schemaRename).toBeNull();
+    expect(c.reads).toEqual(reads);
+    expect(Object.keys(c.excluded)).toEqual([b.key]);
+  });
+
+  it('計画に入れるかだけを変えたら何も消さない。消した行のものは消す', () => {
+    expect(changeRows([a, b], [{ ...a, include: false }, b], reads, ex)).toMatchObject({ reads, excluded: ex });
+    const c = changeRows([a, b], [b], reads, ex);
+    expect(c.reads).toEqual({ [b.key]: 'B' });
+    expect(Object.keys(c.excluded)).toEqual([b.key]);
+  });
+});
+
 describe('DB の対応表（Q5・F-6）', () => {
   const rows = [
     newRow({ oldId: 2, newId: 5, overrides: { tables: { '20': 50 }, fields: { '200': null }, schemaRename: null } }),
@@ -104,6 +137,7 @@ describe('DB の対応表（Q5・F-6）', () => {
     expect(() => parsePairTable(JSON.stringify(file), site, dbs.filter((d) => d.id !== 6))).toThrow('「new-b」（6）は、このサイトにありません');
     expect(() => parsePairTable('{', site, dbs)).toThrow('JSON として読めません');
     expect(() => parsePairTable(JSON.stringify({ kind: 'x' }), site, dbs)).toThrow('「DB の対応表」ではありません');
+    expect(() => parsePairTable(JSON.stringify({ ...file, version: 2 }), site, dbs)).toThrow('version 2');
     expect(() => parsePairTable(JSON.stringify({ ...file, pairs: [] }), site, dbs)).toThrow('組がありません');
     expect(() => parsePairTable(JSON.stringify({ ...file, pairs: [{ ...file.pairs[0], overrides: { tables: 1 } }] }), site, dbs)).toThrow('手で決めた対応');
   });
@@ -122,6 +156,7 @@ describe('書き込む先のサイトの確かめ（F-6）', () => {
     expect(liveSiteStop(site, 'site-uuid-1', 'site-uuid-2')).toContain('つないだときと違います');
     expect(liveSiteStop(site, 'site-uuid-1', '')).toContain('site-uuid-1 → 取れず');
     expect(liveSiteStop(site, '', '')).toBeNull();
+    expect(liveSiteStop(site, '', 'site-uuid-1')).toContain('取れず → site-uuid-1');
   });
 
   it('保存するファイルの名前にサイト名を入れる', () => {
@@ -140,6 +175,8 @@ describe('実行へ進めるか（S1・S2・S3・S10・S17）', () => {
 
   it('記録を保存していない・サイト名が違う・「実行」と打っていないときは実行できない', () => {
     expect(runBlock(sitePlan(), site, info, [], { ...ok, saved: false })).toContain('書き換える前の記録を保存してください');
+    // 画面の手順の順に案内する（サイト名 → 記録の保存 → 「実行」）
+    expect(runBlock(sitePlan(), site, info, [], { saved: false, siteTyped: '', confirm: '' })).toContain('サイト名「test-site-1」を打ってください');
     expect(runBlock(sitePlan(), site, info, [], { ...ok, siteTyped: 'test-site-2' })).toContain('サイト名「test-site-1」を打ってください');
     expect(runBlock(sitePlan(), site, info, [], { ...ok, confirm: 'じっこう' })).toContain('「実行」と打ってください');
   });
@@ -184,6 +221,10 @@ describe('元に戻せるか（S11・S12・S18）', () => {
     expect(rollbackNotes(created)[0]!.text).toContain('セグメント・メトリック 1 件も外します');
     const back = withRollback(rec, { items: [{ kind: '質問', id: 10, name: 'Q10', ok: false, error: 'x' }], runs: [], finishedAt: 'T' });
     expect(rollbackNotes(back).at(-1)!.text).toContain('T に元に戻しています（途中で止めたか、失敗がありました）');
+    const v1 = parseBackup(
+      JSON.stringify({ kind: 'metabase-source-switch-backup', version: 1, createdAt: 'T', metabaseUrl: site.url, oldDb: { id: 2, name: 'a' }, newDb: { id: 5, name: 'b' }, cards: [], dashboards: [], meta: [], permissions: [], results: { items: [], runs: [] } }),
+    );
+    expect(rollbackNotes(v1).map((n) => n.text)).toContain('前の形（version 1）の記録です。サイトは URL で確かめます。');
   });
 });
 
@@ -197,5 +238,22 @@ describe('前の記録をまとめる', () => {
     expect(mergeRecords([done], [back])).toEqual([back]);
     const other = makeBackup(sitePlan(2), info, executor, new Date(1));
     expect(mergeRecords([done], [other])).toHaveLength(2);
+  });
+
+  it('元に戻し終えた記録は、失敗・途中で止めた元に戻すの記録で置き換えない（S3 で止め続けないように）', () => {
+    const done = executed(makeBackup(sitePlan(), info, executor, new Date(0)));
+    const failed = withRollback(done, { items: [{ kind: '質問', id: 10, name: 'Q10', ok: false, error: 'x' }], runs: [] });
+    const full = withRollback(done, { items: [{ kind: '質問', id: 10, name: 'Q10', ok: true }], runs: [] });
+    expect(mergeRecords([full], [failed])).toEqual([full]);
+    expect(mergeRecords([failed], [full])).toEqual([full]);
+    expect(saveBlock(sitePlan(), info, mergeRecords([full], [failed]))).toBeNull();
+  });
+
+  it('サイトは芯と同じ見分け方で比べる（URL の末尾の / や中継の違いでは別の記録にしない）', () => {
+    const done = executed(makeBackup(sitePlan(), info, executor, new Date(0)));
+    const moved = { ...done, site: { ...done.site, url: 'http://localhost:3000/' } };
+    const full = withRollback(moved, { items: [], runs: [] });
+    expect(mergeRecords([done], [full])).toEqual([full]);
+    expect(currentSite({ ...site, url: 'http://localhost:3000/' }, 'u').url).toBe('http://localhost:3000');
   });
 });

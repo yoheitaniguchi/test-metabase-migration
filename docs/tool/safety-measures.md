@@ -44,16 +44,19 @@
 | S4 | `App.tsx`・`switch/SwitchFlow.tsx`（`navLocked`。読み込み中・実行中・元に戻している最中は、画面も段も移れない） |
 | S5 | `App.tsx`（`guardUnload`） |
 | S6 | `App.tsx`（`leaveBlock`。実行記録・元に戻した記録を保存するまで、サイトの切り替えとログアウトを止める。Q4） |
-| S7 | `switch/ExecuteStep.tsx`・`switch/RollbackView.tsx`（「途中で止める」。書き換える前に止めたら「何も書き換えていません」） |
+| S7 | `switch/ExecuteStep.tsx`・`switch/RollbackView.tsx`（「途中で止める」。サイトの確かめの間や、1 件も送る前に止めたら「何も書き換えていません」と出し、結果にせずにやり直せる） |
 | S8 | `switch/parts.tsx` の `ResultTables`（芯の `rollbackAdvice` を出す。自動では戻さない） |
-| S9 | `switch/SwitchFlow.tsx`（組や対応を変えたら、その組の読み出しと外した質問を消す。読み出しは旧・新の ID が合うときだけ使う） |
+| S9 | `switchModel.ts` の `changeRows`（組の旧か新を選び直したら、その組の読み出し・手で決めた対応・外した質問を消す。手で決めた対応を変えたら、その組の外した質問を消す） |
 | S10 | 芯の `buildSitePlan` の `stops` を、`saveBlock` と内容の確認の段に出す。`blocked` の質問は選べない（`switch/ReviewStep.tsx`） |
 | S11 | `switch/RollbackView.tsx`（「元に戻す」と打つまで押せない。`rollbackBlock`） |
 | S12 | 芯の `rollbackSiteStop` を `rollbackBlock` で使い、ボタンを押せなくして理由を出す |
-| S13 | `App.tsx`（`canWork`。管理者でなければ付け替えと元に戻すの画面を開けない） |
+| S13 | `App.tsx`（`canWork`。管理者でなければ付け替えと元に戻すの画面を開けない。保存していない結果があるときだけ、その結果の画面を開ける） |
+| S14 | `App.tsx`（つないだあとは宛先の入力を出さない。宛先はサイトの切り替えでだけ変わり、つないでいる間とログアウトの間は切り替えられない） |
+| S15 | `App.tsx` の `ConnectPanel`（パスワード・API キーは送ったらすぐ消す）、`connect.ts`（つないだあとの読み込みに失敗したらログアウト）、`App.tsx`（切り替えとログアウトで前のサイトのセッションを破棄） |
 | S16 | `switchModel.ts` の `choosableDbs`（監査用を出さない）・`rowProblems`（旧と新が同じ、多重割り当て） |
 | S17 | `switchModel.ts` の `saveBlock`（0 件なら記録の保存も実行もできない） |
 | S18 | `switchModel.ts` の `rollbackNotes`（結果のない記録で戻すときに知らせる） |
+| S19 | `session.ts` の `reviewConnection`（確かめた版と違えば、つないだ先に注意を出す） |
 | F-6 | `switch/parts.tsx` の `SiteConfirm`（書き込みの前に環境区分・サイト名・URL・site-uuid を出し、サイト名を打ってもらう）。送る直前に site-uuid を取り直す（`liveSiteStop`）。DB の対応表は別のサイトのものを読み込まない（`parsePairTable`） |
 
 ## 環境の移行（新環境への登録）は持ち込まない

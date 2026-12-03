@@ -183,7 +183,7 @@ describe('compareSnapshots：移行前と移行後を比べて区分する', () 
     expect(of(3).columns).toEqual({ added: [], removed: ['pref'], typeChanged: [{ name: 'id', before: 'type/Integer', after: 'type/BigInteger' }], reordered: false });
   });
 
-  it('前は通って後でエラー・時間切れは broke。両方エラーは both-failed（3-4 で「要確認」と分ける）。前がエラーで後は通れば fixed', () => {
+  it('前は通って後でエラー・時間切れは broke。両方エラーは both-failed。前がエラーで後は通れば fixed', () => {
     expect(of(4).kinds).toEqual(['broke']);
     expect(of(5).kinds).toEqual(['both-failed']);
     expect(of(6).kinds).toEqual(['fixed']);
@@ -209,7 +209,7 @@ describe('compareSnapshots：移行前と移行後を比べて区分する', () 
   });
 
   it('区分ごとの件数', () => {
-    expect(r.counts).toEqual({ same: 2, rows: 3, columns: 1, broke: 1, 'both-failed': 1, fixed: 1, 'not-run': 2 });
+    expect(r.counts).toEqual({ same: 2, rows: 3, columns: 1, broke: 1, 'both-failed': 1, 'needs-review': 0, fixed: 1, 'not-run': 2 });
     expect(r.cards.map((c) => c.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
@@ -222,4 +222,42 @@ describe('compareSnapshots：移行前と移行後を比べて区分する', () 
     const noId = { name: 'x', uuid: null, url: '' };
     expect(() => compareSnapshots(snap('移行前', [], noId), snap('移行後', [], noId))).toThrow('サイトが違います');
   });
+});
+
+describe('パラメータ付き・要確認・参照先違い・本当のエラーを区別する（3-4、#48）', () => {
+  const review: QueryResult = { status: 'needs-review', rowCount: null, rowCountExact: false, columns: null, error: '変数の値が決まらないので実行していません：「q」', ms: 0 };
+  const params = { source: 'dashboard' as const, dashboard: { id: 20, name: '販売' }, values: [{ name: 'p', value: ['東京都'], from: 'dashboard' as const }], request: [] };
+  const ref = (id: number, databaseId: number) => ({ id, name: `参照 ${id}`, databaseId, databaseName: `DB ${databaseId}` });
+  const at = (c: SnapshotCard, databaseId: number, extra: Partial<SnapshotCard> = {}): SnapshotCard => ({ ...c, databaseId, ...extra });
+  const before = snap('移行前', [
+    at(card(1, done(5)), 2, { params }), // パラメータ付き：同じ値で実行して違いなし
+    at(card(2, review), 2), // 要確認
+    at(card(3, done(5)), 2, { refs: [ref(30, 2)] }), // 参照先が付け替えの対象外のまま
+    at(card(4, failed('参照された質問#40は見つかりませんでした。')), 2, { refs: [ref(40, 3)] }), // 移行前から別のデータソースを参照
+    at(card(5, done(5)), 2, { refs: [ref(50, 2)] }), // 本当のエラー（参照先は一緒に付け替わった）
+    at(card(6, failed('E')), 2), // 前も後もエラー（参照なし）
+  ]);
+  const after = snap('移行後', [
+    at(card(1, done(5)), 5, { params }),
+    at(card(2, review), 5),
+    at(card(3, failed('参照された質問#30は見つかりませんでした。')), 5, { refs: [ref(30, 2)] }),
+    at(card(4, failed('参照された質問#40は見つかりませんでした。')), 5, { refs: [ref(40, 3)] }),
+    at(card(5, failed('relation "x" does not exist')), 5, { refs: [ref(50, 5)] }),
+    at(card(6, failed('E')), 5),
+  ]);
+  const r = compareSnapshots(before, after);
+  const of = (id: number) => r.cards.find((c) => c.id === id)!;
+
+  it('パラメータ付きの質問は、どの値で実行したかを結果に持つ', () => expect(of(1)).toMatchObject({ kinds: ['same'], params }));
+  it('値が決まらない質問は、エラーではなく要確認', () => expect(of(2).kinds).toEqual(['needs-review']));
+  it('移行後に参照先が付け替えの対象外のデータソースを向いていれば、移行後にエラー（参照先が原因）', () => expect(of(3)).toMatchObject({ kinds: ['broke'], cause: 'ref-not-switched', refs: [ref(30, 2)] }));
+  it('移行前から別のデータソースを参照しているものは、前も後もエラー（#40 の制約）', () => expect(of(4)).toMatchObject({ kinds: ['both-failed'], cause: 'ref-other-db' }));
+  it('参照先が同じデータソースなら、参照先のせいにしない（本当のエラー）', () => {
+    expect(of(5)).toMatchObject({ kinds: ['broke'], refs: [ref(50, 5)] });
+    expect(of(5).cause).toBeUndefined();
+    expect(of(6).cause).toBeUndefined();
+  });
+  it('件数にも要確認を数える', () => expect(r.counts).toMatchObject({ 'needs-review': 1, broke: 2, 'both-failed': 2, same: 1 }));
+  it('要確認の結果も保存して読み戻せる', () => expect(parseSnapshot(JSON.stringify(before)).cards[1]!.result.status).toBe('needs-review'));
+  it('付け替えの前後の比べ方では、要確認はエラーにする', () => expect(toRunResult(review).status).toBe('error'));
 });

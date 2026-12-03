@@ -4,8 +4,8 @@
 
 import type { Backup, ExecutionLog, MigrationPlan, SiteInfo } from '../core/backup';
 import { compareRuns } from '../core/backup';
-import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
-import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, fillSecrets, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, RunResult } from '../core/types';
@@ -76,12 +76,32 @@ export async function runPlan(
       if (item && !s.quiet) items.push(p.ok ? { ...item, ok: true } : { ...item, ok: false, error: p.error });
       continue;
     }
+    // もう済んでいれば送らない（#42。画面からでもスクリプトからでも同じに確かめる）。確かめられなければ送る
+    const already = s.doneIf ? await checkDone(mb, s.doneIf, results) : null;
+    // 確かめの GET のあいだに「途中で止める」を押されていたら、送らずに止める
+    if (o.shouldStop()) {
+      stopped = true;
+      break;
+    }
+    // 作る呼び出し（POST）は、もう一度送ると二重に作るので、今の状態を読めなければ送らない（PUT・DELETE は送っても同じになる）
+    if (already && 'unknown' in already && s.request.method === 'POST') {
+      results.set(s.key, { ok: false });
+      if (item) items.push({ ...item, ok: false, error: `もう作ってあるかを確かめられなかったので、二重に作らないよう送りませんでした（${maskSecrets(already.unknown, secrets)}）` });
+      continue;
+    }
+    if (already && 'result' in already) {
+      results.set(s.key, { ok: true, result: already.result });
+      const id = idOf(s, already.result);
+      if (s.created && id !== null) created.push({ kind: s.created.kind, id, name: s.created.name });
+      if (item && !s.quiet) items.push({ ...item, ...(id !== null ? { id } : {}), ...(s.okName ? { name: s.okName } : {}), ok: true, done: true });
+      continue;
+    }
     try {
       const path = resolvePath(s.request.path, results);
       const body = s.request.body === undefined ? undefined : fillSecrets(resolveRefs(s.request.body, results), secrets);
       const res = (await mb.call<Json>(s.request.method, path, body)) ?? null;
       results.set(s.key, { ok: true, result: res });
-      const id = (s.created || s.idFromResult) && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
+      const id = idOf(s, res);
       if (s.created && id !== null) created.push({ kind: s.created.kind, id, name: s.created.name });
       if (item && !s.quiet) items.push({ ...item, ...(id !== null ? { id } : {}), ...(s.okName ? { name: s.okName } : {}), ok: true });
     } catch (e) {
@@ -104,6 +124,21 @@ export async function runPlan(
     startedAt,
     finishedAt: new Date().toISOString(),
   };
+}
+
+// 作ったもの・登録したものの ID（応答の id）
+const idOf = (s: Step, res: Json): number | null =>
+  (s.created || s.idFromResult) && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
+
+// もう済んでいるかを確かめる。済んでいれば、その呼び出しの結果にするものを返す。済んでいなければ null。
+// 読めない・参照が埋まらないときは { unknown: 理由 }
+async function checkDone(mb: Api, check: DoneCheck, results: Map<string, StepState>): Promise<{ result: Json } | { unknown: string } | null> {
+  try {
+    const res = (await mb.call<Json>('GET', resolvePath(check.path, results))) ?? null;
+    return doneResult(check, res, resolveRefs(check.has, results));
+  } catch (e) {
+    return { unknown: errText(e) };
+  }
 }
 
 // 呼び出し先の ID が参照のとき（付加項目の PUT など）、記録には埋めた ID を出す

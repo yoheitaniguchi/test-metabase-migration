@@ -47,6 +47,23 @@ export interface Step {
   // うまくいったら、作ったものとして記録する（元に戻すときに外す）。ID は応答の id
   created?: { kind: LegacyKind; name: string };
   idFromResult?: true; // うまくいったら、記録の ID を応答の id にする（登録したデータソースなど）
+  // もう済んでいるかの確かめ（F-5 の冪等、#42）。送る前に今の状態を読み、済んでいれば送らずに「済んでいた」とする
+  doneIf?: DoneCheck;
+}
+
+// 送る前に GET で今の状態を読み、has の中身がもう入っていれば「済んでいる」とする。
+// list があれば、応答のその位置の配列から has を含む最初の要素を探す（作るもの：同じ名前のものがもうあるか）。
+// 済んでいたら、読んだもの（list なら見つけた要素）をその呼び出しの結果にする（あとの参照 $ref と、記録の ID に使う）。
+// 「含む」は、has に書いた項目だけを比べる（Metabase が足す項目は見ない）。id を持つものの配列は、id で突き合わせる
+export interface DoneCheck {
+  path: (string | Ref)[]; // GET の宛先
+  list?: (string | number)[]; // 応答の中の配列の位置。[] なら応答そのものが配列
+  has: Json; // Ref を含んでよい
+  // Metabase が応答から省く値（権限の 'none'・'no'。権限がないグループ・データソースは、グラフに出てこない）。
+  // has の項目が応答になくても、その下の値がみなこれなら「入っている」とみなす
+  absent?: string[];
+  // 根から何段目までは、応答にある余分な項目を見ないか（省くと 1：応答のいちばん上だけ。比べ方は contains）
+  loose?: number;
 }
 
 export interface ExecutionPlan {
@@ -103,6 +120,80 @@ export function maskSecrets(text: string, secrets: Record<string, string>): stri
 export const isRef = (x: unknown): x is Ref =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);
 
+// actual が expected の中身を含むか（#42）。
+// - オブジェクト：expected に書いた項目を比べる。根から loose 段目までは、actual にある余分な項目を見ない（Metabase が足す
+//   更新日時などのため）。それより深いところ（質問のクエリ、列の settings、セグメントの定義、権限の中身など値そのもの）は、
+//   actual に余分な項目があれば含まない（ただし値が absent だけでできている項目は、ないのと同じとみなす）
+// - 配列：長さをそろえる。要素がみな id を持つオブジェクトで id が重ならなければ id で突き合わせ、そうでなければ順に比べる。
+//   配列は段を数えない（要素は配列と同じ段）
+// - 比べ方の印：{ "$ci": "…" } は大文字と小文字を区別しない文字列、{ "$any": [ … ] } はどれかと同じ（null を入れると、ないときも同じ）
+// - absent：Metabase が応答から省く値（権限の 'none'・'no'）。expected の項目が actual になくても、その値がみな absent なら含むとみなす
+export interface ContainsOptions {
+  loose: number;
+  absent?: string[];
+}
+
+export function contains(actual: Json | undefined, expected: Json, o: ContainsOptions = { loose: 1 }, depth = 0): boolean {
+  const absent = o.absent ?? [];
+  if (isMatcher(expected, '$ci')) {
+    const want = expected['$ci'];
+    return typeof actual === 'string' && typeof want === 'string' && actual.toLowerCase() === want.toLowerCase();
+  }
+  if (isMatcher(expected, '$any')) {
+    const any = expected['$any'];
+    return Array.isArray(any) && any.some((x) => (actual === undefined ? x === null : x === actual));
+  }
+  if (actual === undefined) return absent.length > 0 && onlyAbsent(expected, absent);
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    const idOf = (x: Json | undefined) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? x['id'] : undefined);
+    const ids = expected.map(idOf);
+    const byId = expected.length > 0 && ids.every((x) => typeof x === 'number' || typeof x === 'string') && new Set(ids).size === ids.length;
+    if (byId) return expected.every((e) => contains(actual.find((a) => idOf(a) === idOf(e)), e, o, depth));
+    return expected.every((e, i) => contains(actual[i], e, o, depth));
+  }
+  if (expected !== null && typeof expected === 'object') {
+    if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return false;
+    const mine = Object.entries(expected as JsonObject).every(([k, v]) => contains(Object.hasOwn(actual, k) ? (actual as JsonObject)[k] : undefined, v, o, depth + 1));
+    if (!mine) return false;
+    if (depth < o.loose) return true;
+    return Object.entries(actual).every(([k, v]) => Object.hasOwn(expected, k) || (absent.length > 0 && onlyAbsent(v, absent)));
+  }
+  return actual === expected;
+}
+
+const isMatcher = (x: Json, key: '$ci' | '$any'): x is JsonObject =>
+  x !== null && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 1 && Object.hasOwn(x, key);
+
+// 値がみな、省かれる値（absent）だけでできているか。空のオブジェクトは含めない
+const onlyAbsent = (v: Json, absent: string[]): boolean =>
+  typeof v === 'string'
+    ? absent.includes(v)
+    : v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.values(v as JsonObject).every((x) => onlyAbsent(x, absent));
+
+const optsOf = (check: DoneCheck): ContainsOptions => ({ loose: check.loose ?? 1, absent: check.absent ?? [] });
+
+// 読んだ状態が、確かめの has を含むか。含めば、その呼び出しの結果にするもの（list なら見つけた要素）を返す。has は参照を埋めたもの。
+// list の位置に配列がなく、応答そのものが配列なら、それを使う（GET /api/database は版によって { data: [...] } か配列）
+export function doneResult(check: DoneCheck, res: Json, has: Json): { result: Json } | null {
+  if (!check.list) return contains(res, has, optsOf(check)) ? { result: res } : null;
+  let x: Json = res;
+  for (const k of check.list) {
+    if (x === null || typeof x !== 'object' || !Object.hasOwn(x, k)) {
+      x = Array.isArray(res) ? res : null;
+      break;
+    }
+    x = (x as Record<string, Json>)[k as string] ?? null;
+  }
+  if (!Array.isArray(x)) return null;
+  const hit = x.find((e) => contains(e, has, optsOf(check)));
+  return hit === undefined ? null : { result: hit };
+}
+
+// 呼び出しごとの確かめを作る
+const hasOf = (o: JsonObject, keys: string[]): JsonObject => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]!]));
+const sameAs = (path: (string | Ref)[], has: Json, loose = 1): DoneCheck => ({ path, has, ...(loose !== 1 ? { loose } : {}) });
+
 // 進み具合に数える呼び出しか（記録に残し、quiet でないもの）
 export const counts = (s: Step) => s.item !== null && !s.quiet;
 
@@ -145,6 +236,9 @@ const permissionSteps = (count: number, groups: { groupId: string; dbId: number;
         path: ['/api/permissions/graph'],
         body: { revision: ref('permissions:graph', 'revision') as unknown as Json, groups: body },
       },
+      // 権限をもう一度読み、送る値がもう入っていれば済んでいる。グループ・データソースの下の項目（data・download など）は
+      // 送らなかったものが残るので見ず、送る項目（data など）の中身は余分なものがあれば済んでいない
+      doneIf: { path: ['/api/permissions/graph'], has: { groups: body }, absent: ['none', 'no'], loose: 4 },
       skipIf: [{ on: { 'permissions:graph': '' }, message: null }],
     },
   ];
@@ -177,6 +271,7 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
       phase: '列とテーブルのメタデータ',
       item: { kind: metaLabel(c.kind), id: c.newId, name: c.label },
       request: { method: 'PUT', path: [`/api/${c.kind}/${c.newId}`], body: c.after },
+      doneIf: sameAs([`/api/${c.kind}/${c.newId}`], c.after),
     });
   }
 
@@ -213,6 +308,8 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
       item: { kind, id: p.old.id, name: p.old.name },
       request: { method: 'POST', path: [`/api/${p.kind}`], body: p.body },
       created: { kind: p.kind, name: p.old.name },
+      // 同じ名前・同じテーブル・同じ定義のものがアーカイブされずにあれば、前に送ったときに作ったものとみなして使う
+      doneIf: { path: [`/api/${p.kind}`], list: [], has: { ...hasOf(p.body, ['name', 'table_id', 'definition']), archived: false } },
     });
     if (p.extra) {
       // v0.48 の POST は付加項目を捨てるので、作ったあとに PUT で付ける。付けられなくても、本体は質問の書き換えに使う
@@ -226,6 +323,7 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
           path: [`/api/${p.kind}/`, ref(key, 'id')],
           body: { ...p.extra, revision_message: '移行で付加項目を設定' },
         },
+        doneIf: sameAs([`/api/${p.kind}/`, ref(key, 'id')], p.extra),
         skipIf: [{ on: { [key]: key }, message: null }],
       });
     }
@@ -243,6 +341,8 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
       phase: '質問',
       item: { kind: '質問', id: p.card.id, name: p.card.name },
       request: { method: 'PUT', path: [`/api/card/${p.card.id}`], body },
+      // 質問はクエリ（dataset_query）がもう書き換えたあとの値なら済んでいる
+      doneIf: sameAs([`/api/card/${p.card.id}`], hasOf(body as JsonObject, ['dataset_query'])),
       skipIf: [
         ...(Object.keys(legacyOn).length > 0
           ? [{ on: legacyOn, message: '使っているセグメント・メトリック（{failed}）を新のテーブルに作れなかったので、送りませんでした' }]
@@ -265,6 +365,8 @@ export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo;
       phase: 'ダッシュボード',
       item: { kind: 'ダッシュボード', id: p.dashboard.id, name: p.dashboard.name },
       request: { method: 'PUT', path: [`/api/dashboard/${p.dashboard.id}`], body: p.after as unknown as Json },
+      // 区画とフィルターは id で突き合わせ、区画に Metabase が足す項目（card・作った日時など）は見ない
+      doneIf: sameAs([`/api/dashboard/${p.dashboard.id}`], hasOf(p.after as unknown as JsonObject, ['dashcards', 'parameters']), 2),
       skipIf:
         cards.length > 0
           ? [
@@ -303,6 +405,7 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
       phase: '質問',
       item: { kind: '質問', id: c.id, name: c.name },
       request: { method: 'PUT', path: [`/api/card/${c.id}`], body: c.before as unknown as Json },
+      doneIf: sameAs([`/api/card/${c.id}`], hasOf(c.before as unknown as JsonObject, ['dataset_query'])),
     });
   for (const d of b.dashboards)
     steps.push({
@@ -310,6 +413,7 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
       phase: 'ダッシュボード',
       item: { kind: 'ダッシュボード', id: d.id, name: d.name },
       request: { method: 'PUT', path: [`/api/dashboard/${d.id}`], body: d.before as unknown as Json },
+      doneIf: sameAs([`/api/dashboard/${d.id}`], hasOf(d.before as unknown as JsonObject, ['dashcards', 'parameters']), 2),
     });
   for (const x of b.pairs.flatMap((p) => p.meta))
     steps.push({
@@ -317,6 +421,7 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
       phase: '列とテーブルのメタデータ',
       item: { kind: metaLabel(x.kind), id: x.id, name: x.label },
       request: { method: 'PUT', path: [`/api/${x.kind}/${x.id}`], body: x.before },
+      doneIf: sameAs([`/api/${x.kind}/${x.id}`], x.before),
     });
   // 付け替えで新のテーブルに作ったセグメント・メトリックを外す（質問を戻したあとなので、もう使われていない）。
   // 戻せなかった質問が 1 件でもあれば、それが使っているかもしれないので外さない
@@ -329,6 +434,7 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
       okName: `${c.name}（アーカイブしました）`,
       // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
       request: { method: 'DELETE', path: [`/api/${c.kind}/${c.id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`] },
+      doneIf: sameAs([`/api/${c.kind}/${c.id}`], { archived: true }),
       skipIf:
         cards.length > 0
           ? [

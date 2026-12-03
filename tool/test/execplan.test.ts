@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { sitePlanOf } from '../src/core/sitePlan';
 import { execute, rollback, runPlan } from '../src/api/executor';
 import { backupCards, makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
-import { buildExecutionPlan, buildRollbackPlan, counts, ref, skipReason, type ExecutionPlan, type Step, type StepState } from '../src/core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, counts, ref, skipReason, type ExecutionPlan, type Ref, type Step, type StepState } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
 import { buildSwitchPlan } from '../src/core/switchPlan';
 import type { Card, Dashboard, DatabaseMetadata, Json, JsonObject, LegacyItems, PermissionGraph, PermissionGroup } from '../src/core/types';
@@ -120,7 +120,13 @@ describe('実行器', () => {
     }) as typeof api.call;
     const ep = buildExecutionPlan(plan, NEW_DB);
     const log = await runPlan(api, ep, new Map(), opts);
-    expect(sent.map((s) => s.path)).toEqual(ep.steps.filter((s) => s.request).map((s) => `${s.request!.method} ${s.request!.path.join('')}`));
+    // もう済んでいるかの確かめ（GET）のあとに、本体を送る（#42）。偽の Metabase の状態はどれも「まだ」
+    const path = (p: (string | Ref)[]) => p.map((x) => (typeof x === 'string' ? x : '500')).join('');
+    expect(sent.map((s) => s.path)).toEqual(
+      ep.steps
+        .filter((s) => s.request)
+        .flatMap((s) => [...(s.doneIf ? [`GET ${path(s.doneIf.path)}`] : []), `${s.request!.method} ${path(s.request!.path)}`]),
+    );
     expect(log.items.every((i) => i.ok)).toBe(true);
     expect(log.items.length).toBe(log.total);
     expect(log.created).toEqual([{ kind: 'segment', id: 500, name: '大口の注文' }]);

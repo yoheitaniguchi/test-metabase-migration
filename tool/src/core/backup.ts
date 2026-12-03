@@ -60,7 +60,8 @@ export interface Backup {
 }
 
 export interface ExecutionLog {
-  items: { kind: string; id: number | string; name: string; ok: boolean; error?: string }[];
+  // done は、送る前に確かめたらもう済んでいたので送らなかったもの（#42。ok は true）
+  items: { kind: string; id: number | string; name: string; ok: boolean; error?: string; done?: true }[];
   runs: CompareRow[];
   total?: number; // 送る予定だった件数
   stopped?: boolean; // 「途中で止める」で止めた

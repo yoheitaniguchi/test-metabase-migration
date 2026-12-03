@@ -228,7 +228,7 @@ describe('境界の場合（レビューで足したもの）', () => {
     const rp = planRegistration(parseDefinitions(file([def()])), 'test-site-1', site);
     const api = fakeApi({ 'POST /api/database': () => ({ id: 1 }) });
     const log = await runPlan(api, buildRegistrationPlan(rp), new Map(), opts, {});
-    expect(api.calls).toEqual([]);
+    expect(api.calls.filter((c) => !c.startsWith('GET'))).toEqual([]); // 済んでいるかを読むだけで、送らない
     expect(log.items).toEqual([{ kind: 'データソース', id: '-', name: '新4（会計）', ok: false, error: 'パスワード（MB_DB_PASSWORD）が渡されていないので、送れません' }]);
   });
 

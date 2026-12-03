@@ -219,6 +219,22 @@ export function buildRegistrationPlan(rp: RegistrationPlan): ExecutionPlan {
         is_full_sync: true,
       },
     },
+    // 同じ名前・同じ接続先のものがもう登録されていれば済んでいる（前に送ったときに登録したもの）
+    // 比べ方は existingTarget と同じ：ホストは大文字と小文字を区別せず、ポートは文字列でも、既定のポートなら書いていなくても同じ
+    doneIf: {
+      path: ['/api/database'],
+      list: ['data'],
+      loose: 2,
+      has: {
+        name: def.name,
+        engine: def.engine,
+        details: {
+          host: { $ci: def.host },
+          port: { $any: [def.port, String(def.port), ...(def.port === ENGINES[def.engine].port ? [null, ''] : [])] },
+          dbname: def.dbname,
+        },
+      },
+    },
   }));
   return { kind: 'metabase-execution-plan', version: 1, purpose: 'register', doneLabel: '登録', steps, runAfter: { label: '', cards: [] } };
 }

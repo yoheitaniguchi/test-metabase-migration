@@ -46,7 +46,7 @@
 
 ## ID の持ち方と、除く項目（決めたこと）
 
-- **ID は Metabase の ID のまま出します。** 棚卸しや、付け替えの記録・実行記録と突き合わせるのに、同じサイトの ID がそのまま要るためです。そのうえで `names` に、種類ごとに ID と名前の対応を入れます（テーブルは「データソース名/スキーマ.テーブル」、列は「…テーブル.列」）。段階 3 の突き合わせ（3-2）でサイトや作り直しで ID が違うときは、`names` で ID を名前に置き換えてから比べます
+- **ID は Metabase の ID のまま出します。** 棚卸しや、付け替えの記録・実行記録と突き合わせるのに、同じサイトの ID がそのまま要るためです。そのうえで `names` に、種類ごとに ID と名前の対応を入れます（テーブルは「データソース名/スキーマ.テーブル」、列は「…テーブル.列」）。段階 3 の突き合わせ（3-2）でサイトや作り直しで ID が違うときは、`names` で ID を名前に置き換えてから比べます（置き換え方は [config-compare.md](config-compare.md)）
 - **毎回変わる項目は除きます。** 同じ構成なら同じ文字列になるようにし、差分確認でそのまま比べられるようにするためです。除くのは、`created_at`・`updated_at`・`last-edit-info`・`last_query_start`・`last_used_at`・`last_analyzed`・`average_query_time`・`view_count`・`cache_invalidated_at`・`initial_sync_status`・`fingerprint`・`fingerprint_version`・`can_write`・`can-manage`・`can_upload`・`dashboard_count`・`parameter_usage_count`・`moderation_reviews`・`metabase_version`・`param_values`・`param_fields`・`schedules` です（どの深さにあっても除く。一覧は `configExport.ts` の `VOLATILE_KEYS`）。権限の `revision` は、権限のうち `groups` だけを取り出すことで除いています
 - **人に当たる項目は除きます**（K-5 でユーザーは範囲外）：`creator`・`creator_id`・`made_public_by_id`・`personal_owner_id`
 - **並びを決めます。** オブジェクトの項目は名前順にします。一覧（データソース・テーブル・列・コレクション・質問・ダッシュボードとその区画・セグメント・メトリック・グループ）は ID 順に並べます。そのほかの配列（列の並びを表す `result_metadata`、系列の順など）は並びに意味があるので変えません

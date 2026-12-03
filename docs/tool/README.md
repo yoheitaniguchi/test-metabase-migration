@@ -14,6 +14,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [site-drift.md](site-drift.md) | サイト間のずれの確かめと、サイトごとの棚卸し（K-8） |
 | [registration.md](registration.md) | データソースの一括登録（定義ファイルの形、判定、パスワードの扱い、外す手順） |
 | [config-export.md](config-export.md) | 構成の出力（出す範囲、秘密情報、権限の形、ID の持ち方と除く項目） |
+| [config-compare.md](config-compare.md) | 画面実行とスクリプト実行の突き合わせ（代表的な操作、ID を名前に置き換えて比べる決めごと） |
 | [safety-measures.md](safety-measures.md) | 旧画面にあった安全策の一覧と、新しい形で芯と画面のどちらが担うか（F-8） |
 
 ## 企画書の所在

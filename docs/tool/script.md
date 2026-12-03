@@ -125,3 +125,4 @@ python3 metabase-execute-test-site-1-20261203T100000.py
 - CI の `npm test` で `python3` を使います（GitHub Actions の ubuntu には入っている）
 - 画面から保存する決まり（保存できるまでの順番、入るもの）：`tool/test/scriptModel.test.ts`。スクリプトの実行記録を画面の「元に戻す」で読めること、本番で `--site` を使えないこと：`tool/test/script.test.ts`
 - 検証環境での結合テスト：`tool/integration/script.int.test.ts`（2 サイトの検証環境が要る）。付け替え・元に戻す・データソースの登録のそれぞれで、流すと送れる、もう一度流すと止まる（二重実行の防止）、記録を移して流すと済んでいるものを飛ばして結果が同じ（冪等）、別のサイト（test-site-2）につなぐと何も送らない、を確かめる
+- 画面実行とスクリプト実行の突き合わせ（3-2）：`tool/integration/compare.int.test.ts`。同じ準備をした 2 サイトで、画面の実行器とスクリプトで同じ操作をし、構成の出力を比べる（[config-compare.md](config-compare.md)）

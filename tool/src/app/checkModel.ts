@@ -97,3 +97,21 @@ export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date):
 });
 
 export const checkFileName = (site: string, at: string) => `check-${site}-${at}.json`;
+
+/** 結果のいちばん上に出す知らせ。片方だけの質問や、途中で止めたスナップショットがあれば、「違いなし」とは言い切らない（#56 のレビュー） */
+export function resultSummary(report: CheckReport, before: QuerySnapshot, after: QuerySnapshot): { tone: 'bad' | 'warn' | 'ok'; text: string } {
+  const n = problemCount(report);
+  if (n > 0) return { tone: 'bad', text: `${n} 件の質問で、移行前と違いがあります。上から順に確かめてください。` };
+  const notRun = report.counts['not-run'];
+  if (notRun > 0) return { tone: 'warn', text: `実行できた質問には、移行前との違いはありませんでした。ただし、片方でしか実行していない質問が ${notRun} 件あります（全件は確かめていません）。` };
+  if (before.stopped || after.stopped)
+    return { tone: 'warn', text: '実行できた質問には、移行前との違いはありませんでした。ただし、途中で止めたスナップショットなので、全件は確かめていません。' };
+  return { tone: 'ok', text: '行数・列・エラーに、移行前との違いはありませんでした。' };
+}
+
+/** 1 件ごとの待ち時間の入力（秒）。入力中は丸めず、実行するときに 10〜600 秒に収める。数でなければ既定（120 秒） */
+export function timeoutSeconds(text: string): number {
+  const v = Math.round(Number(text));
+  if (text.trim() === '' || !Number.isFinite(v)) return 120;
+  return Math.min(600, Math.max(10, v));
+}

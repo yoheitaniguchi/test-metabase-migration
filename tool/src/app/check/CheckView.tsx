@@ -10,7 +10,7 @@ import { compareSnapshots, parseSnapshot, snapshotFileName, type CheckReport, ty
 import type { Database, JsonObject } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, Tabs, downloadJson, readFileText, stamp } from '../../ui/ui';
-import { cardsNow, checkFile, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, problemCount, rowsText, snapshotProblem, sortChecks } from '../checkModel';
+import { cardsNow, checkFile, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../checkModel';
 import { ProgressBar } from '../switch/parts';
 import { currentSite } from '../switchModel';
 import { useWork } from '../work';
@@ -23,7 +23,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   const [dbs, setDbs] = useState<Database[]>([]);
   const [chosen, setChosen] = useState<number[]>([]);
   const [concurrency, setConcurrency] = useState(1);
-  const [timeoutSec, setTimeoutSec] = useState(DEFAULT_TIMEOUT_MS / 1000);
+  const [timeoutText, setTimeoutText] = useState(String(DEFAULT_TIMEOUT_MS / 1000)); // 入力中はそのまま持ち、実行するときに 10〜600 秒に収める
   const [progress, setProgress] = useState<{ phase: string; done: number; total: number } | null>(null);
   const [error, setError] = useState('');
   const [taken, setTaken] = useState<QuerySnapshot | null>(null); // この画面で取ったスナップショット
@@ -31,13 +31,23 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   const [loaded, setLoaded] = useState<QuerySnapshot | null>(null); // 確認に使う移行前のスナップショット
   const [loadError, setLoadError] = useState('');
   const [sync, setSync] = useState<{ ready: boolean; waiting: string[] } | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(''); // 同期を確かめられなかった（通信のエラーなど）。もう一度確かめられるようにする
   const [result, setResult] = useState<{ report: CheckReport; after: QuerySnapshot } | null>(null);
   const [resultSaved, setResultSaved] = useState(false);
-  const stop = useRef<AbortController | null>(null);
+  // 「途中で止める」は、次の質問を始めないようにするだけ（走っている質問は終わりを待ち、実行できたものを使う）。
+  // 走っている呼び出しを中断するのは、画面が消えたとき（つなぎ直しなど）だけ
+  const stopRef = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  const unmount = useRef<AbortController | null>(null);
   const info = currentSite(site, siteUuid);
   const running = progress !== null;
+  const requestStop = () => {
+    stopRef.current = true;
+    setStopping(true);
+  };
 
-  useEffect(() => () => stop.current?.abort(), []);
+  useEffect(() => () => unmount.current?.abort(), []);
   useEffect(() => {
     mb.databases()
       .then((xs) => setDbs(xs.filter((d) => !d.is_sample && !d.is_audit)))
@@ -49,21 +59,27 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   // 質問を実行する。読み取りだけ。途中で止めたら、実行できたものだけを使う
   const run = async (phase: string, f: (api: Metabase, o: { concurrency: number; timeoutMs: number; shouldStop: () => boolean; onProgress: (d: number, t: number) => void }) => Promise<void>) => {
     const ctrl = new AbortController();
-    stop.current = ctrl;
+    unmount.current = ctrl;
+    stopRef.current = false;
+    setStopping(false);
     setError('');
     setProgress({ phase, done: 0, total: 0 });
     setWork((w) => ({ ...w, busy: phase }));
+    const sec = timeoutSeconds(timeoutText);
+    setTimeoutText(String(sec));
     try {
       await f(mb.withSignal(ctrl.signal), {
         concurrency,
-        timeoutMs: timeoutSec * 1000,
-        shouldStop: () => ctrl.signal.aborted,
+        timeoutMs: sec * 1000,
+        shouldStop: () => stopRef.current || ctrl.signal.aborted,
         onProgress: (done, total) => setProgress({ phase, done, total }),
       });
     } catch (e) {
-      setError(ctrl.signal.aborted ? '途中で止めました。' : `${phase}できませんでした：${e instanceof Error ? e.message : String(e)}`);
+      setError(`${phase}できませんでした：${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      stop.current = null;
+      unmount.current = null;
+      stopRef.current = false;
+      setStopping(false);
       setProgress(null);
       setWork((w) => ({ ...w, busy: '' }));
     }
@@ -83,6 +99,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
     setLoadError('');
     setLoaded(null);
     setSync(null);
+    setSyncFailed('');
     setResult(null);
     if (!f) return;
     try {
@@ -101,11 +118,14 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   // 同期を確かめる。スナップショットの質問が、いま使っているデータソース（付け替えたあとは新）について見る
   const confirmSync = async (s: QuerySnapshot) => {
     setSync(null);
-    setError('');
+    setSyncFailed('');
+    setSyncing(true);
     try {
       setSync(await checkSync(mb, databasesNow(s, await mb.get<JsonObject[]>('/api/card'))));
     } catch (e) {
-      setError(`同期を確かめられませんでした：${e instanceof Error ? e.message : String(e)}`);
+      setSyncFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -133,7 +153,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
       </label>
       <label className="field">
         <span className="small">1 件ごとの待ち時間（秒）</span>
-        <input type="number" min={10} max={600} aria-label="1 件ごとの待ち時間（秒）" value={timeoutSec} disabled={running} onChange={(e) => setTimeoutSec(Math.min(600, Math.max(10, Number(e.target.value) || 120)))} />
+        <input type="number" min={10} max={600} aria-label="1 件ごとの待ち時間（秒）" value={timeoutText} disabled={running} onChange={(e) => setTimeoutText(e.target.value)} />
       </label>
     </div>
   );
@@ -171,8 +191,8 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
             {taken ? 'もう一度取る' : 'スナップショットを取る'}
           </button>
           {running && (
-            <button className="secondary" onClick={() => stop.current?.abort()}>
-              途中で止める
+            <button className="secondary" disabled={stopping} onClick={requestStop}>
+              {stopping ? '止めています…（走っている質問の終わりを待っています）' : '途中で止める'}
             </button>
           )}
         </div>
@@ -233,8 +253,14 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
                 <tr>
                   <th>同期</th>
                   <td>
-                    {!sync ? (
+                    {syncing ? (
                       <span className="muted small">確かめています…</span>
+                    ) : syncFailed ? (
+                      <>
+                        <Badge tone="bad">確かめられませんでした</Badge> <span className="small">{syncFailed}</span>
+                      </>
+                    ) : !sync ? (
+                      <span className="muted small">まだ確かめていません</span>
                     ) : sync.ready ? (
                       <Badge tone="ok">済んでいます</Badge>
                     ) : (
@@ -249,7 +275,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
             {sync && !sync.ready && <Notice tone="warn">同期が済んでいないデータソースがあるので、まだ確認しません。しばらく待ってから、もう一度確かめてください。</Notice>}
             {options}
             <div className="actions">
-              {sync && !sync.ready ? (
+              {!syncing && (syncFailed || !sync || !sync.ready) ? (
                 <button disabled={running} onClick={() => void confirmSync(loaded)}>
                   もう一度確かめる
                 </button>
@@ -259,15 +285,15 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
                 </button>
               )}
               {running && (
-                <button className="secondary" onClick={() => stop.current?.abort()}>
-                  途中で止める
+                <button className="secondary" disabled={stopping} onClick={requestStop}>
+                  {stopping ? '止めています…（走っている質問の終わりを待っています）' : '途中で止める'}
                 </button>
               )}
             </div>
             <ProgressBar p={step === 'after' ? progress : null} />
           </>
         )}
-        {result && loaded && <Result result={result} saved={resultSaved} onSave={() => {
+        {result && loaded && <Result result={result} before={loaded} saved={resultSaved} onSave={() => {
           downloadJson(checkFileName(site.name, stamp()), checkFile(result.report, result.after, new Date()));
           setResultSaved(true);
         }} />}
@@ -276,14 +302,14 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   );
 }
 
-function Result({ result, saved, onSave }: { result: { report: CheckReport; after: QuerySnapshot }; saved: boolean; onSave: () => void }) {
+function Result({ result, before, saved, onSave }: { result: { report: CheckReport; after: QuerySnapshot }; before: QuerySnapshot; saved: boolean; onSave: () => void }) {
   const r = result.report;
-  const n = problemCount(r);
+  const summary = resultSummary(r, before, result.after);
   return (
     <>
       <h3>結果</h3>
       {result.after.stopped && <Notice tone="warn">途中で止めたので、実行していない質問は「片方だけ」になっています。</Notice>}
-      {n === 0 ? <Notice tone="ok">行数・列・エラーに、移行前との違いはありませんでした。</Notice> : <Notice tone="bad">{n} 件の質問で、移行前と違いがあります。上から順に確かめてください。</Notice>}
+      <Notice tone={summary.tone}>{summary.text}</Notice>
       <Counts items={KIND_ORDER.map((k) => [KIND_LABEL[k], r.counts[k]] as [string, number])} />
       <div className="actions">
         <button className="primary" onClick={onSave}>

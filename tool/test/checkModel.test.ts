@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardsNow, checkFile, checkFileName, databasesNow, detailText, problemCount, rowsText, snapshotProblem, sortChecks } from '../src/app/checkModel';
+import { cardsNow, checkFile, checkFileName, databasesNow, detailText, problemCount, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../src/app/checkModel';
 import type { SiteInfo } from '../src/core/backup';
 import { compareSnapshots, makeSnapshot, type QueryResult, type SnapshotCard } from '../src/core/queryCheck';
 
@@ -94,5 +94,35 @@ describe('結果のファイル', () => {
     expect(f.report.cards.map((c) => c.id)).toEqual([4, 2, 6, 3, 1, 5]);
     expect(f.report.counts).toEqual(report.counts);
     expect(checkFileName('test-site-1', '20261204-1000')).toBe('check-test-site-1-20261204-1000.json');
+  });
+});
+
+describe('結果の知らせ（#56 のレビュー）', () => {
+  const same = snap('移行後', before.cards);
+
+  it('違いがあれば、その件数', () => expect(resultSummary(report, before, after)).toEqual({ tone: 'bad', text: '2 件の質問で、移行前と違いがあります。上から順に確かめてください。' }));
+
+  it('全件を比べて違いがなければ「違いなし」', () => expect(resultSummary(compareSnapshots(before, same), before, same).tone).toBe('ok'));
+
+  it('移行後を途中で止めて片方だけの質問があれば、「違いなし」と言い切らない', () => {
+    const part = snap('移行後', before.cards.slice(0, 2), SITE, true);
+    expect(resultSummary(compareSnapshots(before, part), before, part)).toEqual({ tone: 'warn', text: expect.stringContaining('片方でしか実行していない質問が 4 件') });
+  });
+
+  it('移行前のスナップショットを途中で止めていれば、片方だけがなくても「違いなし」と言い切らない', () => {
+    const b = snap('移行前', before.cards.slice(0, 2), SITE, true);
+    const a = snap('移行後', before.cards.slice(0, 2));
+    expect(resultSummary(compareSnapshots(b, a), b, a)).toEqual({ tone: 'warn', text: expect.stringContaining('途中で止めたスナップショット') });
+  });
+});
+
+describe('1 件ごとの待ち時間の入力（#56 のレビュー）', () => {
+  it('10〜600 秒に収め、数でなければ既定の 120 秒', () => {
+    expect(timeoutSeconds('30')).toBe(30);
+    expect(timeoutSeconds('3')).toBe(10);
+    expect(timeoutSeconds('9999')).toBe(600);
+    expect(timeoutSeconds('45.6')).toBe(46);
+    expect(timeoutSeconds('')).toBe(120);
+    expect(timeoutSeconds('abc')).toBe(120);
   });
 });

@@ -8,7 +8,7 @@ export interface Database {
   id: number;
   name: string;
   engine: string;
-  details?: { host?: string; dbname?: string; db?: string } | null;
+  details?: { host?: string; port?: number | string | null; dbname?: string; db?: string; user?: string; ssl?: boolean } | null;
   is_sample?: boolean;
   is_audit?: boolean;
 }

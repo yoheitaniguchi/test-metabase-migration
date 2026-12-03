@@ -82,7 +82,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 button.link { border: 0; background: none; color: var(--accent); padding: 0; }
-.file { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; }
+.file { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 400; }
 .file input { font-size: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
 .footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -198,3 +198,8 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .dryrun td:nth-child(2) { white-space: nowrap; }
 .dryrun code { word-break: normal; overflow-wrap: anywhere; white-space: nowrap; }
 .dryrun .grid { display: block; overflow-x: auto; }
+.field { margin-top: 6px; max-width: 360px; }
+.regs { display: block; overflow-x: auto; }
+.regs td, .regs th { min-width: 6em; }
+.regs th { white-space: nowrap; }
+.regs td.reason { min-width: 14em; }

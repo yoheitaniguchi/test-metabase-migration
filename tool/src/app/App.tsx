@@ -1,5 +1,6 @@
 // 画面の骨組み（#28）。サイトを選んでつなぎ、どのサイトにつないでいるかを常に出す（F-6）。
 // 付け替えの手順（組の選択・確認・実行）は switch/SwitchFlow.tsx、元に戻すは switch/RollbackView.tsx（#29）。
+// データソースの一括登録は register/RegisterView.tsx（#30）。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,9 +14,10 @@ import { canWork, guardUnload, idleWork, leaveBlock, navLocked, reviewConnection
 import { emptyRollback, RollbackView, type RollbackState } from './switch/RollbackView';
 import { mergeRecords } from './switchModel';
 import { SwitchFlow } from './switch/SwitchFlow';
+import { RegisterView } from './register/RegisterView';
 import { useWork, WorkContext } from './work';
 
-type View = 'connect' | 'switch' | 'rollback';
+type View = 'connect' | 'register' | 'switch' | 'rollback';
 
 export function App() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -29,6 +31,8 @@ export function App() {
   const [recordError, setRecordError] = useState('');
   const [work, setWork] = useState<Work>(idleWork);
   const [unsavedExec, setUnsavedExec] = useState(false);
+  const [unsavedReg, setUnsavedReg] = useState(false);
+  const [dbsVersion, setDbsVersion] = useState(0); // 登録したら増やし、付け替えの画面のデータソースの一覧を読み直す
   const [rb, setRb] = useState<RollbackState>(emptyRollback);
   const [view, setView] = useState<View>('connect');
   const [blockedRaw, setBlocked] = useState('');
@@ -45,7 +49,7 @@ export function App() {
     () => (conn ? { ...conn.info, check: checkSiteIdentity({ name: conn.info.site.name, uuid: conn.info.siteUuid || null, url: conn.info.site.url }, known) } : null),
     [conn, known],
   );
-  const effective: Work = { ...work, unsaved: work.unsaved || unsavedExec || (!!rb.done && !rb.saved) };
+  const effective: Work = { ...work, unsaved: work.unsaved || unsavedExec || unsavedReg || (!!rb.done && !rb.saved) };
 
   useEffect(() => {
     fetchSites()
@@ -84,12 +88,13 @@ export function App() {
     }
     setConn(null);
     setUnsavedExec(false);
+    setUnsavedReg(false);
     setRb(emptyRollback);
     setView('connect');
     return true;
     // effective は work・unsavedExec・rb から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work, unsavedExec, rb, conn]);
+  }, [work, unsavedExec, unsavedReg, rb, conn]);
 
   const loadRecords = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
@@ -136,9 +141,11 @@ export function App() {
   // 作業の画面を開けるか。止める理由が出ても、保存していない結果があれば、保存できるように開ける
   // 画面ごとに分ける：付け替えは実行記録が、元に戻すは元に戻した記録が未保存のときだけ開ける（ほかの画面から書き込みへ進ませない）
   const openSwitch = ready || unsavedExec;
+  const openRegister = ready || unsavedReg;
   const openRollback = ready || (!!rb.done && !rb.saved);
   // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
-  const shown: View = (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) ? view : 'connect';
+  const shown: View =
+    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) ? view : 'connect';
 
   return (
     <WorkContext.Provider value={{ work, setWork }}>
@@ -155,8 +162,14 @@ export function App() {
                 </button>
               </li>
               <li>
-                <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !openSwitch} onClick={() => setView('switch')}>
+                <button className={shown === 'register' ? 'nav-on' : undefined} disabled={locked || !openRegister} onClick={() => setView('register')}>
                   <span className="dot">2</span>
+                  データソースの一括登録
+                </button>
+              </li>
+              <li>
+                <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !openSwitch} onClick={() => setView('switch')}>
+                  <span className="dot">3</span>
                   データソースの付け替え
                 </button>
               </li>
@@ -203,6 +216,11 @@ export function App() {
               </section>
             </div>
             {/* 前の記録を読み込んで止める理由が出ても、保存していない結果は消さない（画面は出さないが、状態は持ったままにする） */}
+            {conn && site && openRegister && (
+              <div hidden={shown !== 'register'}>
+                <RegisterView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} onUnsaved={setUnsavedReg} onRegistered={() => setDbsVersion((n) => n + 1)} />
+              </div>
+            )}
             {conn && site && openSwitch && (
                 <div hidden={shown !== 'switch'}>
                   <SwitchFlow
@@ -211,6 +229,7 @@ export function App() {
                     site={site}
                     siteUuid={conn.info.siteUuid}
                     records={records}
+                    dbsVersion={dbsVersion}
                     onExecuted={(b) => addRecords([b])}
                     onUnsaved={setUnsavedExec}
                     canRollback={ready}
@@ -377,7 +396,7 @@ function ConnectPanel({
             {s}
           </Notice>
         ))}
-        {r.stops.length === 0 && <Notice tone="ok">このサイトで作業できます。「データソースの付け替え」へ進んでください。</Notice>}
+        {r.stops.length === 0 && <Notice tone="ok">このサイトで作業できます。「データソースの一括登録」か「データソースの付け替え」へ進んでください。</Notice>}
         {blocked && <Notice tone="bad">{blocked}</Notice>}
         <div className="actions">
           <button onClick={onLogout} disabled={disabled}>

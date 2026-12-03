@@ -12,7 +12,7 @@
 {
   "kind": "metabase-execution-plan",
   "version": 1,
-  "purpose": "execute",            // execute（付け替え）か rollback（元に戻す）
+  "purpose": "execute",            // execute（付け替え）、rollback（元に戻す）、register（データソースの登録。registration.md）
   "doneLabel": "書き換え",          // 送り終えたときに進み具合に出す名前
   "steps": [ /* 呼び出し。上から順に送る */ ],
   "runAfter": {                     // 送り終えたあとに実行して、前と比べる質問
@@ -35,6 +35,7 @@
 | `preset` | `request` が `null` のときの結果。`{ "ok": true, "result": … }` か `{ "ok": false, "error": "…" }` |
 | `skipIf` | 止める条件（下の「止める条件」） |
 | `created` | うまくいったら、作ったものとして記録する（`kind`・`name`。ID は応答の `id`）。元に戻すときに外す |
+| `idFromResult` | うまくいったら、記録の ID を応答の `id` にする（登録したデータソース。`created` と違い、元に戻すときに外さない） |
 
 ## 前の呼び出しの結果を参照する
 
@@ -69,6 +70,10 @@
 | 5. データの権限（`GET` してから `PUT /api/permissions/graph`） | 5. データの権限（書き換える前に権限があったグループだけ。全部の組をまとめて 1 回で送る） |
 
 元に戻すときは、記録（[record-format.md](record-format.md)）の全部の組を、組の順に並べます。
+
+## パスワードの置き場
+
+パスワードは計画に入れず、`{ "$secret": "<置き場の名前>" }` を書きます（データソースの登録の `details.password`。K-3）。置き場の名前は環境変数の名前の形（英大文字・数字・`_`）です。実行器は、送るときに渡された値（画面では実行時の入力、スクリプトでは同じ名前の環境変数）に置き換えます。値が渡されていなければ、その呼び出しは送らずに失敗にします。Metabase のエラー文に値が入っていても、記録には `****` に伏せて残します。
 
 ## 実行器のふるまい
 

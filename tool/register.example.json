@@ -1,0 +1,12 @@
+{
+  "_comment": "データソースの定義ファイルの例（検証環境 metabase-test-env/ のサイト1）。パスワードは書かない（画面で入れる。スクリプトでは passwordEnv の環境変数）。本番の定義は work/ に置き、リポジトリには入れない",
+  "kind": "metabase-database-definitions",
+  "version": 1,
+  "site": "test-site-1",
+  "databases": [
+    { "name": "新1（販売）", "engine": "postgres", "host": "data-new-1", "port": 5432, "dbname": "data_new_1", "user": "dbuser" },
+    { "name": "新2（在庫）", "engine": "postgres", "host": "data-new-2", "port": 5432, "dbname": "data_new_2", "user": "dbuser" },
+    { "name": "新3（人事）", "engine": "postgres", "host": "data-new-3", "port": 5432, "dbname": "data_new_3", "user": "dbuser" },
+    { "name": "新1 の管理用 DB", "engine": "postgres", "host": "data-new-1", "port": 5432, "dbname": "postgres", "user": "dbuser", "ssl": false, "passwordEnv": "MB_DB_PASSWORD" }
+  ]
+}

@@ -115,3 +115,7 @@
 
 確かめ方：単体テスト `tool/test/switchModel.test.ts`
 
+
+## 登録の記録（#30）
+
+データソースの一括登録（F-2）の記録は、付け替えの記録とは別の形（`kind: "metabase-database-registration"`）です。形とパスワードを入れないことは [registration.md](registration.md) の「登録の記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。

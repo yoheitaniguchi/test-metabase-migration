@@ -5,8 +5,9 @@
 import type { Backup, ExecutionLog, MigrationPlan, SiteInfo } from '../core/backup';
 import { compareRuns } from '../core/backup';
 import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
-import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, fillSecrets, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import type { SitePlan } from '../core/sitePlan';
+import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 import { siteInfo } from './site';
@@ -38,8 +39,15 @@ export async function runCards(mb: Api, ids: number[], phase: string, o: RunOpti
   return out;
 }
 
-// 計画を送り、送り終えたら質問を実行して before と比べる
-export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, RunResult>, o: RunOptions): Promise<ExecutionLog> {
+// 計画を送り、送り終えたら質問を実行して before と比べる。
+// secrets は計画の中のパスワードの置き場（{ $secret }）に入れる値。メモリの上だけで使い、記録には入れない（K-3）
+export async function runPlan(
+  mb: Api,
+  plan: ExecutionPlan,
+  before: Map<number, RunResult>,
+  o: RunOptions,
+  secrets: Record<string, string> = {},
+): Promise<ExecutionLog> {
   const items: ExecutionLog['items'] = [];
   const created: NonNullable<ExecutionLog['created']> = [];
   const results = new Map<string, StepState>();
@@ -70,15 +78,15 @@ export async function runPlan(mb: Api, plan: ExecutionPlan, before: Map<number, 
     }
     try {
       const path = resolvePath(s.request.path, results);
-      const body = s.request.body === undefined ? undefined : resolveRefs(s.request.body, results);
+      const body = s.request.body === undefined ? undefined : fillSecrets(resolveRefs(s.request.body, results), secrets);
       const res = (await mb.call<Json>(s.request.method, path, body)) ?? null;
       results.set(s.key, { ok: true, result: res });
-      const id = s.created && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
+      const id = (s.created || s.idFromResult) && res && typeof res === 'object' && !Array.isArray(res) && typeof res['id'] === 'number' ? res['id'] : null;
       if (s.created && id !== null) created.push({ kind: s.created.kind, id, name: s.created.name });
       if (item && !s.quiet) items.push({ ...item, ...(id !== null ? { id } : {}), ...(s.okName ? { name: s.okName } : {}), ok: true });
     } catch (e) {
       results.set(s.key, { ok: false });
-      if (item) items.push({ ...item, ok: false, error: errText(e) });
+      if (item) items.push({ ...item, ok: false, error: maskSecrets(errText(e), secrets) });
     }
   }
   stopped = stopped || o.shouldStop();
@@ -130,4 +138,20 @@ export const execute = (mb: Api, plan: MigrationPlan, newDbId: number, before: M
 export async function rollback(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, b: Backup, o: RunOptions, siteName = '') {
   const current = await siteInfo(mb, siteName);
   return runPlan(mb, buildRollbackPlan(b, current), new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : []))), o);
+}
+
+// データソースを登録する（F-2）。送る直前にサイトの登録を読み直し、画面で見せた一覧と同じときだけ送る。
+// 作り直した計画（読み直した登録で決めたもの）と結果を返す。secrets はパスワードの置き場の値（記録には入れない）
+export async function executeRegistration(
+  mb: Api & Pick<Metabase, 'databases'>,
+  file: DefinitionFile,
+  siteName: string,
+  shown: RegistrationPlan,
+  secrets: Record<string, string>,
+  o: RunOptions,
+): Promise<{ plan: RegistrationPlan; log: ExecutionLog }> {
+  const plan = planRegistration(file, siteName, await mb.databases());
+  const changed = registrationChanged(shown, plan);
+  if (changed) throw new Error(changed);
+  return { plan, log: await runPlan(mb, buildRegistrationPlan(plan), new Map(), o, secrets) };
 }

@@ -241,8 +241,8 @@ export function rollbackNotes(b: Backup): { tone: 'warn' | 'info'; text: string 
 }
 
 // 保存するファイルの名前（サイト名を入れて、取り違えにくくする）
-export const fileName = (kind: 'before' | 'result' | 'rollback' | 'pairs', site: Site, stamp: string) =>
-  `${{ before: 'before-switch', result: 'switch-result', rollback: 'rollback-result', pairs: 'db-pairs' }[kind]}-${site.name}-${stamp}.json`;
+export const fileName = (kind: 'before' | 'result' | 'rollback' | 'pairs' | 'register', site: Site, stamp: string) =>
+  `${{ before: 'before-switch', result: 'switch-result', rollback: 'rollback-result', pairs: 'db-pairs', register: 'register-result' }[kind]}-${site.name}-${stamp}.json`;
 
 // 前の記録を足す。同じ記録（同じ時に同じサイトで取ったもの）は 1 つにし、先へ進んだものを残す：
 // 元に戻し終えた（3） > 元に戻したが失敗・途中で止めた（2） > 実行した（1） > 実行の前（0）。同じ段なら後から足したもの。

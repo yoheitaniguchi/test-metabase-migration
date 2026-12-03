@@ -147,8 +147,10 @@ export function DryRun({ plan }: { plan: ExecutionPlan }) {
       <Counts items={phases.map((ph) => [ph, shown.filter((s) => s.phase === ph && counts(s)).length] as [string, number])} />
       <details className="box dryrun">
         <summary>
-          送る呼び出しを上から順に見る（{shown.length} 件。上の件数のほかに、送る直前の権限の読み取りや、作ったあとに付加項目を付ける呼び出し{' '}
-          {shown.length - shown.filter(counts).length} 件を含む）
+          送る呼び出しを上から順に見る（{shown.length} 件
+          {shown.length > shown.filter(counts).length &&
+            `。上の件数のほかに、送る直前の権限の読み取りや、作ったあとに付加項目を付ける呼び出し ${shown.length - shown.filter(counts).length} 件を含む`}
+          ）
         </summary>
         <table className="grid">
           <thead>

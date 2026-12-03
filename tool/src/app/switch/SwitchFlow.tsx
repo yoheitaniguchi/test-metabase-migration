@@ -35,6 +35,7 @@ export function SwitchFlow({
   site,
   siteUuid,
   records,
+  dbsVersion,
   onExecuted,
   onUnsaved,
   canRollback,
@@ -44,6 +45,7 @@ export function SwitchFlow({
   site: Site;
   siteUuid: string;
   records: Backup[];
+  dbsVersion: number; // 増えたら、データソースの一覧を読み直す（一括登録で登録したあと）
   onExecuted: (b: Backup) => void; // 実行した記録（同じ計画の再実行の確かめに足す。S3）
   onUnsaved: (unsaved: boolean) => void;
   canRollback: boolean; // 元に戻すの画面を開けるか（サイトの取り違えなどで止める理由があるときは開けない）
@@ -71,7 +73,7 @@ export function SwitchFlow({
     }
   };
 
-  // つないだサイトのデータソースの一覧（つなぐたびに 1 回）
+  // つないだサイトのデータソースの一覧（つなぐたびと、一括登録で登録したあと）
   useEffect(() => {
     let live = true;
     mb.databases()
@@ -80,7 +82,7 @@ export function SwitchFlow({
     return () => {
       live = false;
     };
-  }, [mb]);
+  }, [mb, dbsVersion]);
 
   useEffect(() => onUnsaved(!!result && !result.saved), [result, onUnsaved]);
 

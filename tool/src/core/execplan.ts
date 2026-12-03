@@ -46,12 +46,13 @@ export interface Step {
   skipIf?: { on: Record<string, string>; message: string | null }[];
   // うまくいったら、作ったものとして記録する（元に戻すときに外す）。ID は応答の id
   created?: { kind: LegacyKind; name: string };
+  idFromResult?: true; // うまくいったら、記録の ID を応答の id にする（登録したデータソースなど）
 }
 
 export interface ExecutionPlan {
   kind: 'metabase-execution-plan';
   version: 1;
-  purpose: 'execute' | 'rollback';
+  purpose: 'execute' | 'rollback' | 'register';
   doneLabel: string; // 送り終えたときの進み具合の名前
   steps: Step[];
   // 送り終えたあとに実行して、前と比べる質問
@@ -59,6 +60,45 @@ export interface ExecutionPlan {
 }
 
 export const ref = (key: string, ...path: (string | number)[]): Ref => ({ $ref: key, $path: path });
+
+// パスワードの置き場。計画・記録には名前（環境変数の名前）だけを入れ、送るときに実行器が値に置き換える（K-3）
+export type Secret = { $secret: string };
+export const secret = (name: string): Secret => ({ $secret: name });
+export const isSecret = (x: unknown): x is Secret =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Secret).$secret === 'string' && Object.keys(x).length === 1;
+
+// 計画の中のパスワードの置き場を、渡された値に置き換える。値がなければ例外（空のパスワードで送らない）
+export function fillSecrets(v: Json, secrets: Record<string, string>): Json {
+  if (isSecret(v)) {
+    const x = Object.hasOwn(secrets, v.$secret) ? secrets[v.$secret] : undefined;
+    if (!x) throw new Error(`パスワード（${v.$secret}）が渡されていないので、送れません`);
+    return x;
+  }
+  if (Array.isArray(v)) return v.map((e) => fillSecrets(e, secrets));
+  if (v !== null && typeof v === 'object') {
+    const out: JsonObject = {};
+    for (const [k, e] of Object.entries(v)) out[k] = fillSecrets(e, secrets);
+    return out;
+  }
+  return v;
+}
+
+// 知らせる文や記録に、パスワードの値が混ざらないようにする（Metabase のエラー文に入っていても伏せる）。
+// そのままの値のほか、JSON の文字列にしたもの（" や \ がエスケープされる）と URL エンコードしたものも伏せる。
+// エラー文は Metabase の口（api/metabase.ts）で切り詰めてあるので、末尾が値の先頭の一部で終わっていれば、それも伏せる
+export function maskSecrets(text: string, secrets: Record<string, string>): string {
+  const forms = [
+    ...new Set(Object.values(secrets).flatMap((x) => (x.length > 0 ? [x, JSON.stringify(x).slice(1, -1), encodeURIComponent(x)] : []))),
+  ].sort((a, b) => b.length - a.length);
+  let t = forms.reduce((s, x) => s.split(x).join('****'), text);
+  for (const x of forms)
+    for (let n = Math.min(x.length - 1, t.length); n >= 1; n--)
+      if (t.endsWith(x.slice(0, n))) {
+        t = `${t.slice(0, t.length - n)}****`;
+        break;
+      }
+  return t;
+}
 
 export const isRef = (x: unknown): x is Ref =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);

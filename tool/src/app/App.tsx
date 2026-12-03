@@ -1,6 +1,6 @@
 // 画面の骨組み（#28）。サイトを選んでつなぎ、どのサイトにつないでいるかを常に出す（F-6）。
 // 付け替えの手順（組の選択・確認・実行）は switch/SwitchFlow.tsx、元に戻すは switch/RollbackView.tsx（#29）。
-// データソースの一括登録は register/RegisterView.tsx（#30）。
+// データソースの一括登録は register/RegisterView.tsx（#30）、構成の出力は configExport/ExportView.tsx（#31）。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,9 +15,10 @@ import { emptyRollback, RollbackView, type RollbackState } from './switch/Rollba
 import { mergeRecords } from './switchModel';
 import { SwitchFlow } from './switch/SwitchFlow';
 import { RegisterView } from './register/RegisterView';
+import { ExportView } from './configExport/ExportView';
 import { useWork, WorkContext } from './work';
 
-type View = 'connect' | 'register' | 'switch' | 'rollback';
+type View = 'connect' | 'register' | 'switch' | 'rollback' | 'export';
 
 export function App() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -145,7 +146,9 @@ export function App() {
   const openRollback = ready || (!!rb.done && !rb.saved);
   // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
   const shown: View =
-    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) ? view : 'connect';
+    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) || (view === 'export' && ready)
+      ? view
+      : 'connect';
 
   return (
     <WorkContext.Provider value={{ work, setWork }}>
@@ -177,6 +180,9 @@ export function App() {
             <hr />
             <button className={shown === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !openRollback} onClick={() => setView('rollback')}>
               元に戻す
+            </button>
+            <button className={shown === 'export' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !ready} onClick={() => setView('export')}>
+              構成の出力
             </button>
             {locked && <div className="side-note">{work.running || work.busy}の最中は、ほかの画面へ移れません。</div>}
           </aside>
@@ -219,6 +225,11 @@ export function App() {
             {conn && site && openRegister && (
               <div hidden={shown !== 'register'}>
                 <RegisterView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} onUnsaved={setUnsavedReg} onRegistered={() => setDbsVersion((n) => n + 1)} />
+              </div>
+            )}
+            {conn && site && ready && (
+              <div hidden={shown !== 'export'}>
+                <ExportView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} />
               </div>
             )}
             {conn && site && openSwitch && (

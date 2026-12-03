@@ -2,7 +2,7 @@
 
 サイトごとに、Metabase のデータソースを旧 DB から新 DB へ付け替える作業を支援する画面です。既存の `app/` を元に、殻（画面・状態管理・中継）を作り直し、芯（`app/src/core/`）を移植して作ります。計画と決定は [docs/tool/](../docs/tool/README.md) にあります。
 
-今は段階 1 です。芯（`src/core/`）は `app/src/core/` から中身を変えずに移しました（#8）。形の変更（計画の組み立て、実行計画、記録の形）は #10〜#13、画面は段階 2 で足します。
+段階 1 は済み、今は段階 2 です。芯（`src/core/`）は `app/src/core/` から中身を変えずに移しました（#8）。形の変更（計画の組み立て、実行計画、記録の形）は #10〜#13、画面は段階 2 で足します。
 
 計画の組み立ては `src/core/switchPlan.ts` の `buildSwitchPlan` です（#10。`app/src/App.tsx` の画面の中にあった手順を移したもの）。
 
@@ -25,6 +25,7 @@
 ```sh
 cd tool
 npm ci
+cp sites.example.json sites.json   # サイト定義（作業用 PC だけに置く）
 npm run dev        # http://localhost:5174
 npm run lint
 npm run typecheck
@@ -37,6 +38,18 @@ npm run build
 ```sh
 npm run test:integration -- --silent=false
 ```
+
+## 中継（サイトごとの宛先）
+
+v0.48 の Metabase は localhost の画面からの呼び出しを許していないので、開発サーバーが中継します（K-1、#26）。
+
+- 開発サーバーは起動時にサイト定義（`sites.json`。場所は環境変数 `SITES_FILE` で変えられる）を読みます。形は `sites.example.json` のとおりで、サイトごとに名前・環境区分（`検証` か `本番`）・URL を書きます
+- 画面は `/site/<サイト名>/api/...` を呼び、開発サーバーがそのサイトの Metabase へ中継します。サイト定義にない宛先には中継しません（404）。サイトの URL の外へ抜ける `..` や `\` を含むパスも中継しません（400）
+- 画面は `GET /relay/sites` でサイトの一覧を受け取ります
+- セッションは画面がサイトごとにメモリ上だけで持ちます。中継はセッションを持たず、クッキーも通しません
+- サイト定義を変えたら、開発サーバーを起動し直します。既定の `sites.json` がないときは空の一覧で起動し、`SITES_FILE` に指定したファイルがない・読めない・中身が正しくないときは起動しません
+
+作りは `relay/plugin.ts`（Vite のプラグイン）と `src/relay/sites.ts`（サイト定義の確かめと振り分けの純粋関数）です。
 
 ## リポジトリに入れないもの
 

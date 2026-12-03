@@ -110,8 +110,8 @@ export class Metabase {
         );
       throw new MetabaseError(
         this.base !== this.url
-          ? `${this.url} に接続できません。開発サーバーを起動したときの URL の環境変数（METABASE_URL など）が正しいか、Metabase が動いているかを確かめてください`
-          : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 など、localhost からの呼び出しを許していない版では、中継の URL の環境変数（付け替えは METABASE_URL、環境の移行は OLD_METABASE_URL・NEW_METABASE_URL）を付けて開発サーバーを起動します（README）`,
+          ? `${this.url} に接続できません。開発サーバー（npm run dev）が動いているか、サイト定義（sites.json）の URL が正しいか、Metabase が動いているかを確かめてください`
+          : `${this.url} に接続できません。URL が正しいか、Metabase が動いているかを確かめてください。v0.48 は localhost からの呼び出しを許していないので、開発サーバーの中継（/site/<サイト名>）を通してつなぎます（README）`,
         0,
       );
     } finally {

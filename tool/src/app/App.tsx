@@ -2,7 +2,7 @@
 // 付け替えの手順（組の選択・確認・実行・元に戻す）は #29 でここに載せる。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
-import { createContext, useCallback, useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Metabase } from '../api/metabase';
 import type { SiteInfo } from '../core/backup';
 import type { Site } from '../relay/sites';
@@ -26,7 +26,9 @@ export function App() {
   const [known] = useState<SiteInfo[]>([]);
   const [work, setWork] = useState<Work>(idleWork);
   const [view, setView] = useState<View>('connect');
-  const [blocked, setBlocked] = useState('');
+  const [blockedRaw, setBlocked] = useState('');
+  // 選んでいるサイト（つなぎ終えたときに、つなぎ始めたサイトのままかを確かめる。F-6）
+  const selectedRef = useRef<string | null>(null);
 
   useEffect(() => {
     fetchSites()
@@ -46,7 +48,11 @@ export function App() {
     return () => window.removeEventListener('beforeunload', h);
   }, [unloadGuard]);
 
-  // サイトを離れる（切り替え・ログアウト）。実行中や未保存の記録があれば止める（Q4・S6）。前のサイトのセッションは破棄する
+  // 止めた理由は、止める理由がなくなったら消す（保存したあとに古い知らせを残さない）
+  const blocked = blockedRaw && leaveBlock(work) ? blockedRaw : '';
+
+  // サイトを離れる（切り替え・ログアウト）。実行中や未保存の記録があれば止める（Q4・S6）。前のサイトのセッションは破棄する。
+  // ログアウトの間は、サイトの一覧と画面の移動を止める（応答が遅いときに、二重に呼んだり作業の画面へ移ったりしない）
   const leave = useCallback(async (): Promise<boolean> => {
     const why = leaveBlock(work);
     if (why) {
@@ -54,7 +60,11 @@ export function App() {
       return false;
     }
     setBlocked('');
-    if (conn) await conn.mb.logout().catch(() => {});
+    if (conn) {
+      setWork((w) => ({ ...w, busy: 'ログアウト' }));
+      await conn.mb.logout().catch(() => {});
+      setWork((w) => ({ ...w, busy: '' }));
+    }
     setConn(null);
     setView('connect');
     return true;
@@ -62,10 +72,24 @@ export function App() {
 
   const choose = async (name: string) => {
     if (name === selected) return;
-    if (await leave()) setSelected(name);
+    if (await leave()) {
+      selectedRef.current = name;
+      setSelected(name);
+    }
   };
 
-  const site = sites.find((s) => s.name === selected) ?? null;
+  // つなぎ終えたとき、つなぎ始めたサイトをまだ選んでいなければ、そのセッションは使わずに閉じる（F-6）
+  const connected = (c: { mb: Metabase; info: Connection }) => {
+    if (c.info.site.name !== selectedRef.current) {
+      void c.mb.logout().catch(() => {});
+      return;
+    }
+    setConn(c);
+  };
+
+  const chosen = sites.find((s) => s.name === selected) ?? null;
+  // つないでいるときは、つないだサイトを出す（選んでいるサイトと食い違わないように。F-6）
+  const site = conn?.info.site ?? chosen;
   const locked = navLocked(work);
   const ready = canWork(conn?.info ?? null);
 
@@ -79,7 +103,7 @@ export function App() {
             <ol className="nav">
               <li>
                 <button className={view === 'connect' ? 'nav-on' : undefined} disabled={locked} onClick={() => setView('connect')}>
-                  <span className={conn ? 'dot dot-done' : 'dot'}>{conn ? '✓' : 1}</span>
+                  <span className={ready ? 'dot dot-done' : 'dot'}>{ready ? '✓' : 1}</span>
                   サイトにつなぐ
                 </button>
               </li>
@@ -102,7 +126,7 @@ export function App() {
                 {loadError && <Notice tone="bad">{loadError}</Notice>}
                 {problem && <Notice tone="bad">{problem}</Notice>}
                 {blocked && <Notice tone="bad">{blocked}</Notice>}
-                <SiteList sites={sites} selected={selected} disabled={locked} onChoose={(n) => void choose(n)} />
+                <SiteList sites={sites} selected={site?.name ?? null} disabled={locked} onChoose={(n) => void choose(n)} />
                 {site && (
                   <ConnectPanel
                     key={site.name}
@@ -110,7 +134,8 @@ export function App() {
                     conn={conn}
                     known={known}
                     disabled={locked}
-                    onConnected={(c) => setConn(c)}
+                    blocked={blocked}
+                    onConnected={connected}
                     onLogout={() => void leave()}
                   />
                 )}
@@ -168,6 +193,7 @@ function ConnectPanel({
   conn,
   known,
   disabled,
+  blocked,
   onConnected,
   onLogout,
 }: {
@@ -175,9 +201,18 @@ function ConnectPanel({
   conn: { mb: Metabase; info: Connection } | null;
   known: SiteInfo[];
   disabled: boolean;
+  blocked: string; // ログアウトを止めた理由（ボタンの近くにも出す）
   onConnected: (c: { mb: Metabase; info: Connection }) => void;
   onLogout: () => void;
 }) {
+  const { setWork } = useWork();
+  const live = useRef(true); // この画面を閉じたあとにつなぎ終えたら、そのセッションは閉じる
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const [via, setVia] = useState<Credentials['via']>('session');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -187,7 +222,10 @@ function ConnectPanel({
   const ready = via === 'session' ? !!email && !!password : !!key;
 
   const connect = async () => {
+    if (busy || !ready || disabled) return;
     setBusy(true);
+    // つないでいる間は、サイトの一覧と画面の移動を止める（つなぎ終える前にサイトを切り替えない。F-6）
+    setWork((w) => ({ ...w, busy: 'サイトへの接続' }));
     setError('');
     const cred: Credentials = via === 'session' ? { via, email, password } : { via, key };
     // 認証情報は、送ったらすぐ入力欄から消す（S15）
@@ -195,11 +233,13 @@ function ConnectPanel({
     setKey('');
     try {
       const r = await connectSite(site, cred, known);
-      onConnected({ mb: r.mb, info: r.conn });
+      if (live.current) onConnected({ mb: r.mb, info: r.conn });
+      else void r.mb.logout().catch(() => {});
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (live.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setWork((w) => ({ ...w, busy: '' }));
+      if (live.current) setBusy(false);
     }
   };
 
@@ -247,6 +287,7 @@ function ConnectPanel({
           </Notice>
         ))}
         {r.stops.length === 0 && <Notice tone="ok">このサイトで作業できます。「データソースの付け替え」へ進んでください。</Notice>}
+        {blocked && <Notice tone="bad">{blocked}</Notice>}
         <div className="actions">
           <button onClick={onLogout} disabled={disabled}>
             {conn.info.via === 'session' ? 'ログアウトする' : '切断する'}
@@ -259,7 +300,13 @@ function ConnectPanel({
   return (
     <>
       <h3>「{site.name}」につなぐ</h3>
-      <div className="form">
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void connect();
+        }}
+      >
         <fieldset className="radio-row">
           <legend>つなぎ方</legend>
           <label>
@@ -289,11 +336,11 @@ function ConnectPanel({
           </label>
         )}
         <div>
-          <button className="primary" onClick={() => void connect()} disabled={busy || !ready || disabled}>
+          <button type="submit" className="primary" disabled={busy || !ready || disabled}>
             {busy ? 'つないでいます…' : 'つなぐ'}
           </button>
         </div>
-      </div>
+      </form>
       {error && <Notice tone="bad">{error}</Notice>}
     </>
   );

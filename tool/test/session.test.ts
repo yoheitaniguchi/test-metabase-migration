@@ -27,6 +27,7 @@ describe('作業の状態', () => {
   });
 
   it('実行中や未保存の実行記録があるときは、閉じる前に確かめる（S5）', () => {
+    expect(guardUnload({ ...idleWork, running: '実行' })).toBe(true);
     expect(guardUnload({ ...idleWork, running: '元に戻す' })).toBe(true);
     expect(guardUnload({ ...idleWork, unsaved: true })).toBe(true);
     expect(guardUnload({ ...idleWork, busy: '読み込み' })).toBe(false);
@@ -37,6 +38,7 @@ describe('作業の状態', () => {
     expect(leaveBlock({ ...idleWork, running: '元に戻す' })).toContain('元に戻すの最中です');
     expect(leaveBlock({ ...idleWork, busy: '読み込み' })).toContain('読み込みの最中です');
     expect(leaveBlock({ ...idleWork, unsaved: true })).toContain('実行記録をまだ保存していません');
+    expect(leaveBlock({ ...idleWork, unsaved: true })).toContain('サイトの切り替えやログアウトをしてください');
   });
 });
 
@@ -56,7 +58,8 @@ describe('つないだ先の確かめ', () => {
   it('確かめた版と違えば注意を出す（S19）。進むことはできる', () => {
     const r = reviewConnection(conn({ version: 'v0.50.1' }));
     expect(r.stops).toEqual([]);
-    expect(r.warnings[0]).toContain('この Metabase の版は v0.50.1です');
+    expect(r.warnings[0]).toContain('この Metabase の版は v0.50.1 です');
+    expect(reviewConnection(conn({ version: '' })).warnings[0]).toContain('この Metabase の版が分かりません。');
   });
 
   it('API キーでつないだら、未検証で、実行者がキーになると知らせる（R5）', () => {

@@ -27,9 +27,9 @@ export const guardUnload = (w: Work) => w.running !== '' || w.unsaved;
 
 // サイトの切り替え・ログアウトを止める理由（Q4・S6）
 export function leaveBlock(w: Work): string | null {
-  if (w.running) return `${w.running}の最中です。終わるか止めてから、サイトを切り替えてください`;
-  if (w.busy) return `${w.busy}の最中です。終わってから、サイトを切り替えてください`;
-  if (w.unsaved) return '実行記録をまだ保存していません。保存してから、サイトを切り替えてください（切り替えると消えます）';
+  if (w.running) return `${w.running}の最中です。終わるか止めてから、サイトの切り替えやログアウトをしてください`;
+  if (w.busy) return `${w.busy}の最中です。終わってから、サイトの切り替えやログアウトをしてください`;
+  if (w.unsaved) return '実行記録をまだ保存していません。保存してから、サイトの切り替えやログアウトをしてください（切り替えると消えます）';
   return null;
 }
 
@@ -59,7 +59,9 @@ export function reviewConnection(c: Connection): ConnectionReview {
   const warnings = [...c.check.notes];
   if (!c.user.is_superuser) stops.unshift('管理者ではありません。管理者グループのアカウントでつないでください');
   if (!TESTED_VERSIONS.some((v) => c.version.startsWith(v)))
-    warnings.push(`このツールは ${TESTED_VERSIONS.join('・')} で確かめています。この Metabase の版は ${c.version || '分かりません'}です。計画の中身をよく確かめてから実行してください`);
+    warnings.push(
+      `このツールは ${TESTED_VERSIONS.join('・')} で確かめています。${c.version ? `この Metabase の版は ${c.version} です。` : 'この Metabase の版が分かりません。'}計画の中身をよく確かめてから実行してください`,
+    );
   if (c.via === 'api-key')
     warnings.push(
       'API キーでのつなぎ方は、まだ確かめていません（未検証。v0.49 以降の機能）。API キーでつなぐと、実行記録に残る実行者はキーになり、だれが実行したかは残りません（R5）',

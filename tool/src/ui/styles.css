@@ -184,3 +184,7 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
   main { padding: 20px 16px 60px; }
   .sitebar { padding: 8px 16px; }
 }
+/* つなぎ方の選択（ラジオボタンと文字を横に並べる） */
+.radio-row { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 6px; }
+.radio-row legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
+.radio-row label { display: flex; align-items: center; gap: 8px; font-weight: 400; }

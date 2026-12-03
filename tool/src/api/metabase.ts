@@ -129,7 +129,7 @@ export class Metabase {
         /* JSON でない応答はそのまま出す */
       }
       if (res.status === 401)
-        msg = this.auth.kind === 'api-key' ? 'API キーが正しくありません' : 'ログインが切れました。ステップ 0 でログインし直してください';
+        msg = this.auth.kind === 'api-key' ? 'API キーが正しくありません' : 'ログインが切れました。「サイトにつなぐ」でつなぎ直してください';
       throw new MetabaseError(`${method} ${path} が失敗しました（${res.status}）：${msg}`, res.status);
     }
     return (text ? JSON.parse(text) : null) as T;

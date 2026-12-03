@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Metabase } from '../../api/metabase';
-import { cardsUsing, checkSync, DEFAULT_TIMEOUT_MS, takeSnapshot } from '../../api/queryRun';
+import { cardsUsing, checkSync, databaseNames, DEFAULT_TIMEOUT_MS, takeSnapshot } from '../../api/queryRun';
 import { compareSnapshots, parseSnapshot, snapshotFileName, type CheckReport, type QuerySnapshot } from '../../core/queryCheck';
 import type { Database, JsonObject } from '../../core/types';
 import type { Site } from '../../relay/sites';
@@ -137,7 +137,8 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
       const now = await checkSync(api, databasesNow(before, cards));
       setSync(now);
       if (!now.ready) throw new Error('同期が済んでいないデータソースがあります。済んでから、もう一度確かめてください');
-      const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards, (id) => dbs.find((d) => d.id === id)?.name), o);
+      const names = await databaseNames(api); // 参照先のデータソースの名前。この画面を開いたあとに登録したデータソースも入るように、ここで読む
+      const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards, (id) => names.get(id)), o);
       setResult({ report: compareSnapshots(before, after), after });
     });
 
@@ -204,7 +205,8 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
               items={[
                 ['質問', taken.cards.length],
                 ['実行できた', taken.cards.filter((c) => c.result.status === 'completed').length],
-                ['エラー・時間切れ', taken.cards.filter((c) => c.result.status !== 'completed').length],
+                ['エラー・時間切れ', taken.cards.filter((c) => c.result.status === 'failed' || c.result.status === 'timeout').length],
+                ['要確認', taken.cards.filter((c) => c.result.status === 'needs-review').length],
               ]}
             />
             <div className="actions">

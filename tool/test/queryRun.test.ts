@@ -249,3 +249,26 @@ describe('パラメータ付き・要確認・参照先（3-4、#48）', () => {
     expect(paths).not.toContain('/api/dashboard/21'); // 既定値のないダッシュボードは読まない
   });
 });
+
+describe('#57 のレビュー', () => {
+  it('変数に値を渡して実行した質問は、2000 行で切られても数え直さない（数え直しには値を渡せず、絞り込む前の行数になるため）', async () => {
+    const { api, log } = fakeApi(async () => ({ ...completed(2000), data: { rows: [], rows_truncated: 2000, cols: [] } }));
+    const parameters = [{ id: 'f1', type: 'string/=', target: ['variable', ['template-tag', 'p']], value: ['東京都'] }];
+    expect(await runCardQuery(api, 7, 30000, 2, parameters)).toMatchObject({ rowCount: 2000, rowCountExact: false });
+    expect(log.calls.map((c) => c.path)).toEqual(['/api/card/7/query']);
+  });
+
+  it('フィルターの既定値が空（"" や []）のダッシュボードは読まない', async () => {
+    const paths: string[] = [];
+    const res: Record<string, unknown> = {
+      '/api/card': [{ id: 1, name: 'q', database_id: 2, archived: false, dataset_query: { type: 'native', native: { query: 'SELECT {{p}}', 'template-tags': { p: { name: 'p', type: 'text', required: true } } } } }],
+      '/api/dashboard': [{ id: 20, name: 'd', archived: false, parameters: [{ id: 'f1', default: '' }, { id: 'f2', default: [] }] }],
+    };
+    const get = async <T,>(path: string) => {
+      paths.push(path);
+      return res[path] as T;
+    };
+    expect((await cardsUsing({ get }, [2]))[0]!.needsReview).toContain('「p」');
+    expect(paths).toEqual(['/api/card', '/api/dashboard']);
+  });
+});

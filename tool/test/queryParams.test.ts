@@ -111,3 +111,23 @@ it('どの値で実行したかの説明', () => {
   expect(paramText({ source: 'default', values: [{ name: 'q', value: '3', from: 'default' }], request: [] })).toBe('既定値で実行（q=3）');
   expect(paramText({ source: 'dashboard', dashboard: { id: 1, name: '販売' }, values: [{ name: 'p', value: ['東京都'], from: 'dashboard' }], request: [] })).toBe('ダッシュボード「販売」の値で実行（p=["東京都"]）');
 });
+
+describe('#57 のレビュー', () => {
+  it('既定値が空の文字列なら、既定値なしとみなす（必須なら要確認）', () => {
+    expect(planParams(sql(1, 'SELECT {{q}}', { q: { type: 'text', required: true, default: '' } }), []).needsReview).toContain('「q」');
+    expect(planParams(sql(1, 'SELECT {{p}}', { p: { type: 'text', required: true } }), [dash(20, 1, [{ id: 'f', type: 'string/=', default: '' }], [['f', 'variable', 'p']])]).needsReview).toContain('「p」');
+  });
+
+  it('1 つのダッシュカードに質問を重ねたときは、この質問へのつなぎだけを使う', () => {
+    const d: JsonObject = {
+      id: 20,
+      name: '重ねた',
+      parameters: [{ id: 'fa', type: 'string/=', default: ['別の質問の値'] }, { id: 'fb', type: 'string/=', default: ['この質問の値'] }],
+      dashcards: [{ card_id: 1, parameter_mappings: [
+        { parameter_id: 'fa', card_id: 2, target: ['variable', ['template-tag', 'p']] },
+        { parameter_id: 'fb', card_id: 1, target: ['variable', ['template-tag', 'p']] },
+      ] }],
+    };
+    expect(planParams(sql(1, 'SELECT {{p}}', { p: { type: 'text', required: true } }), [d]).params?.values).toEqual([{ name: 'p', value: ['この質問の値'], from: 'dashboard' }]);
+  });
+});

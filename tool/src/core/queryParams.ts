@@ -30,6 +30,9 @@ const sqlOf = (card: JsonObject): string => {
   return isObj(q) && isObj(q['native']) && typeof q['native']['query'] === 'string' ? q['native']['query'] : '';
 };
 
+// 値がないとみなすもの：なし・null・空の配列・空の文字列（UI で既定値を入れて消すと "" が残ることがある）
+export const empty = (v: Json | undefined) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // SQL の質問の、値を入れる変数
@@ -45,7 +48,7 @@ export function valueTags(card: JsonObject): ValueTag[] {
         name,
         type: String(tag['type']),
         required: tag['required'] === true,
-        default: d === undefined || (Array.isArray(d) && d.length === 0) ? null : d,
+        default: empty(d) ? null : (d as Json),
         optional: !new RegExp(`\\{\\{\\s*${escape(name)}\\s*\\}\\}`).test(outside),
       };
     });
@@ -87,8 +90,10 @@ export function planParams(card: JsonObject, dashboards: JsonObject[]): ParamPla
         const tag = Array.isArray(target) && Array.isArray(target[1]) && target[1][0] === 'template-tag' ? String(target[1][1]) : null;
         const p = params.get(m['parameter_id'] ?? null);
         const v = p?.['default'];
-        if (!tag || !names.has(tag) || !p || v == null || (Array.isArray(v) && v.length === 0) || values.has(tag)) continue;
-        values.set(tag, { id: p['id'] ?? null, type: p['type'] ?? null, target: target ?? null, value: v });
+        // 1 つのダッシュカードに質問を重ねたとき（series）は、つなぎ先の質問が違うことがある
+        if (m['card_id'] != null && m['card_id'] !== card['id']) continue;
+        if (!tag || !names.has(tag) || !p || empty(v) || values.has(tag)) continue;
+        values.set(tag, { id: p['id'] ?? null, type: p['type'] ?? null, target: target ?? null, value: v as Json });
       }
     }
     if (values.size > 0) {

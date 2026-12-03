@@ -4,7 +4,7 @@
 
 import { makeSnapshot, readCount, readQueryResponse, syncState, truncated, type QueryResult, type QuerySnapshot, type SnapshotCard, type Stage } from '../core/queryCheck';
 import type { SiteInfo } from '../core/backup';
-import { cardRefs, planParams, valueTags, type CardRef, type ParamUse } from '../core/queryParams';
+import { cardRefs, empty, planParams, valueTags, type CardRef, type ParamUse } from '../core/queryParams';
 import type { JsonObject } from '../core/types';
 
 // 質問の実行に使う呼び出し口（Metabase の一部。テストでは偽物を渡す）
@@ -43,7 +43,9 @@ export async function runCardQuery(api: QueryApi, id: number, timeoutMs: number,
   if (q.status !== 'completed' || !truncated(r)) return q;
   // 数え直す先は、実行した応答の database_id を先に使う。移行後に移行前のスナップショットの質問を渡すと、引数の databaseId は旧のままのため
   const db = q.databaseId ?? databaseId;
-  if (db === null) return q;
+  // 変数に値を渡して実行した質問は数え直さない。数え直しの問い合わせ（card__N）には値を渡せず、絞り込む前の行数を数えてしまうため。
+  // 「少なくとも 2000 行」のままにする（#57 のレビュー）
+  if (db === null || parameters.length > 0) return q;
   try {
     const n = readCount(await mb.post<JsonObject>('/api/dataset', { database: db, type: 'query', query: { 'source-table': `card__${id}`, aggregation: [['count']] } }));
     return n === null ? { ...q, ms: Date.now() - t0 } : { ...q, rowCount: n, rowCountExact: true, ms: Date.now() - t0 };
@@ -168,7 +170,7 @@ export async function cardsUsing(mb: { get<T>(path: string): Promise<T> }, datab
 
 // フィルターに既定値のある、アーカイブしていないダッシュボード（質問とフィルターのつなぎ方を読むため、1 つずつ取る）
 async function dashboardsWithDefaults(mb: { get<T>(path: string): Promise<T> }): Promise<JsonObject[]> {
-  const hasDefault = (d: JsonObject) => Array.isArray(d['parameters']) && d['parameters'].some((p) => typeof p === 'object' && p !== null && !Array.isArray(p) && p['default'] != null);
+  const hasDefault = (d: JsonObject) => Array.isArray(d['parameters']) && d['parameters'].some((p) => typeof p === 'object' && p !== null && !Array.isArray(p) && !empty(p['default']));
   const list = (await mb.get<JsonObject[]>('/api/dashboard')).filter((d) => d['archived'] !== true && hasDefault(d));
   const out: JsonObject[] = [];
   for (const d of list) out.push(await mb.get<JsonObject>(`/api/dashboard/${String(d['id'])}`));

@@ -32,6 +32,30 @@
 | S18 | 実行の前に保存した記録（結果を含まない）で元に戻すときは、新のテーブルに作ったセグメント・メトリックは外せないので手で外すよう知らせる | `steps/Rollback.tsx`（`!backup.results`） | 画面（記録に結果があるかは芯の記録の形で分かる） | ―（画面だけのもの） |
 | S19 | 確かめた版と違う Metabase につないだら、計画の中身をよく確かめるよう知らせる | `steps/Connect.tsx`（`TESTED_VERSIONS`） | 画面。段階 2 では R5（API キー接続は「未検証」と出す）と併せて出す | ―（画面だけのもの） |
 
+## 新しい画面での場所（#29）
+
+付け替えの安全策が、新しい画面（`tool/src/app/`）のどこにあるかです。判定の純粋関数は `switchModel.ts`（単体テスト `tool/test/switchModel.test.ts`）と `session.ts`（`tool/test/session.test.ts`）にあります。
+
+| # | 新しい画面での場所 |
+| --- | --- |
+| S1 | `switch/ExecuteStep.tsx`（「実行」と打つまで押せない。`runBlock`） |
+| S2 | `switch/ExecuteStep.tsx`（書き換える前の記録を保存するまで押せない。`runBlock`） |
+| S3 | 芯の `rerunStop` を `saveBlock`・`runBlock` と `executeSite` で使う。画面は実行したら前の段を固め（`SwitchFlow.tsx` の `locked`）、「計画を作り直す」は実行記録を保存してから |
+| S4 | `App.tsx`・`switch/SwitchFlow.tsx`（`navLocked`。読み込み中・実行中・元に戻している最中は、画面も段も移れない） |
+| S5 | `App.tsx`（`guardUnload`） |
+| S6 | `App.tsx`（`leaveBlock`。実行記録・元に戻した記録を保存するまで、サイトの切り替えとログアウトを止める。Q4） |
+| S7 | `switch/ExecuteStep.tsx`・`switch/RollbackView.tsx`（「途中で止める」。書き換える前に止めたら「何も書き換えていません」） |
+| S8 | `switch/parts.tsx` の `ResultTables`（芯の `rollbackAdvice` を出す。自動では戻さない） |
+| S9 | `switch/SwitchFlow.tsx`（組や対応を変えたら、その組の読み出しと外した質問を消す。読み出しは旧・新の ID が合うときだけ使う） |
+| S10 | 芯の `buildSitePlan` の `stops` を、`saveBlock` と内容の確認の段に出す。`blocked` の質問は選べない（`switch/ReviewStep.tsx`） |
+| S11 | `switch/RollbackView.tsx`（「元に戻す」と打つまで押せない。`rollbackBlock`） |
+| S12 | 芯の `rollbackSiteStop` を `rollbackBlock` で使い、ボタンを押せなくして理由を出す |
+| S13 | `App.tsx`（`canWork`。管理者でなければ付け替えと元に戻すの画面を開けない） |
+| S16 | `switchModel.ts` の `choosableDbs`（監査用を出さない）・`rowProblems`（旧と新が同じ、多重割り当て） |
+| S17 | `switchModel.ts` の `saveBlock`（0 件なら記録の保存も実行もできない） |
+| S18 | `switchModel.ts` の `rollbackNotes`（結果のない記録で戻すときに知らせる） |
+| F-6 | `switch/parts.tsx` の `SiteConfirm`（書き込みの前に環境区分・サイト名・URL・site-uuid を出し、サイト名を打ってもらう）。送る直前に site-uuid を取り直す（`liveSiteStop`）。DB の対応表は別のサイトのものを読み込まない（`parsePairTable`） |
+
 ## 環境の移行（新環境への登録）は持ち込まない
 
 `tool/` には移行モードの画面を持ち込みません（R4。F-3・F-7 の部品だけを移し、`app/` は残す）。そのため、移行の画面に固有の安全策は、段階 2 の要件にはしません。`app/` を使う間は、`app/` の中で効いています。

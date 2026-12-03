@@ -1,20 +1,21 @@
 // 画面の骨組み（#28）。サイトを選んでつなぎ、どのサイトにつないでいるかを常に出す（F-6）。
-// 付け替えの手順（組の選択・確認・実行・元に戻す）は #29 でここに載せる。
+// 付け替えの手順（組の選択・確認・実行）は switch/SwitchFlow.tsx、元に戻すは switch/RollbackView.tsx（#29）。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Metabase } from '../api/metabase';
-import type { SiteInfo } from '../core/backup';
+import { parseBackup, type Backup, type SiteInfo } from '../core/backup';
+import { checkSiteIdentity } from '../core/guards';
 import type { Site } from '../relay/sites';
-import { Notice } from '../ui/ui';
+import { Notice, readFileText } from '../ui/ui';
 import { connectSite, fetchSites, type Credentials } from './connect';
 import { canWork, guardUnload, idleWork, leaveBlock, navLocked, reviewConnection, type Connection, type Work } from './session';
+import { emptyRollback, RollbackView, type RollbackState } from './switch/RollbackView';
+import { mergeRecords } from './switchModel';
+import { SwitchFlow } from './switch/SwitchFlow';
+import { useWork, WorkContext } from './work';
 
-// 書き込みの作業の状態を、各画面から知らせる（実行中・未保存など）
-export const WorkContext = createContext<{ work: Work; setWork: Dispatch<SetStateAction<Work>> }>({ work: idleWork, setWork: () => {} });
-export const useWork = () => useContext(WorkContext);
-
-type View = 'connect' | 'switch';
+type View = 'connect' | 'switch' | 'rollback';
 
 export function App() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -22,13 +23,29 @@ export function App() {
   const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [conn, setConn] = useState<{ mb: Metabase; info: Connection } | null>(null);
-  // 前の記録にあるサイト（site-uuid の突き合わせ。記録の読み込みは #29 で足す）
-  const [known] = useState<SiteInfo[]>([]);
+  // 前の記録（読み込んだものと、この作業で実行したもの）。サイトの突き合わせ（F-6）と、同じ計画の再実行の確かめ（S3）に使う。
+  // 作業用 PC のファイルなので、サイトを切り替えても残す
+  const [records, setRecords] = useState<Backup[]>([]);
+  const [recordError, setRecordError] = useState('');
   const [work, setWork] = useState<Work>(idleWork);
+  const [unsavedExec, setUnsavedExec] = useState(false);
+  const [rb, setRb] = useState<RollbackState>(emptyRollback);
   const [view, setView] = useState<View>('connect');
   const [blockedRaw, setBlocked] = useState('');
   // 選んでいるサイト（つなぎ終えたときに、つなぎ始めたサイトのままかを確かめる。F-6）
   const selectedRef = useRef<string | null>(null);
+  const [connId, setConnId] = useState(0); // つなぐたびに増やし、付け替えの画面の状態を作り直す
+
+  // この画面でつないだサイト（取り違えがなかったもの）
+  const [seen, setSeen] = useState<SiteInfo[]>([]);
+  const known = useMemo<SiteInfo[]>(() => [...records.map((r) => r.site).filter((s) => s.name), ...seen], [records, seen]);
+  const addRecords = useCallback((bs: Backup[]) => setRecords((rs) => mergeRecords(rs, bs)), []);
+  // 前の記録を読み込んだら、つないでいるサイトをもう一度突き合わせる（F-6）
+  const info = useMemo<Connection | null>(
+    () => (conn ? { ...conn.info, check: checkSiteIdentity({ name: conn.info.site.name, uuid: conn.info.siteUuid || null, url: conn.info.site.url }, known) } : null),
+    [conn, known],
+  );
+  const effective: Work = { ...work, unsaved: work.unsaved || unsavedExec || (!!rb.done && !rb.saved) };
 
   useEffect(() => {
     fetchSites()
@@ -40,7 +57,7 @@ export function App() {
   }, []);
 
   // 実行中や、実行記録をまだ保存していないときは、ページを閉じる前に確かめる（S5）
-  const unloadGuard = guardUnload(work);
+  const unloadGuard = guardUnload(effective);
   useEffect(() => {
     if (!unloadGuard) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -49,12 +66,12 @@ export function App() {
   }, [unloadGuard]);
 
   // 止めた理由は、止める理由がなくなったら消す（保存したあとに古い知らせを残さない）
-  const blocked = blockedRaw && leaveBlock(work) ? blockedRaw : '';
+  const blocked = blockedRaw && leaveBlock(effective) ? blockedRaw : '';
 
   // サイトを離れる（切り替え・ログアウト）。実行中や未保存の記録があれば止める（Q4・S6）。前のサイトのセッションは破棄する。
   // ログアウトの間は、サイトの一覧と画面の移動を止める（応答が遅いときに、二重に呼んだり作業の画面へ移ったりしない）
   const leave = useCallback(async (): Promise<boolean> => {
-    const why = leaveBlock(work);
+    const why = leaveBlock(effective);
     if (why) {
       setBlocked(why);
       return false;
@@ -66,9 +83,30 @@ export function App() {
       setWork((w) => ({ ...w, busy: '' }));
     }
     setConn(null);
+    setUnsavedExec(false);
+    setRb(emptyRollback);
     setView('connect');
     return true;
-  }, [work, conn]);
+    // effective は work・unsavedExec・rb から決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [work, unsavedExec, rb, conn]);
+
+  const loadRecords = async (input: HTMLInputElement) => {
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    setRecordError('');
+    const ok: Backup[] = [];
+    const bad: string[] = [];
+    for (const f of files) {
+      try {
+        ok.push(parseBackup(await readFileText(f)));
+      } catch (e) {
+        bad.push(`${f.name}：${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    addRecords(ok);
+    if (bad.length > 0) setRecordError(`読み込めなかった記録があります：${bad.join(' / ')}`);
+  };
 
   const choose = async (name: string) => {
     if (name === selected) return;
@@ -85,39 +123,50 @@ export function App() {
       return;
     }
     setConn(c);
+    setConnId((n) => n + 1);
+    // 取り違えなくつないだサイトは、この画面の中の突き合わせにも使う（記録がなくても、2 つのサイト定義が同じ Metabase を指していれば止まる。F-6）
+    if (c.info.siteUuid && c.info.check.stops.length === 0) setSeen((xs) => [...xs.filter((x) => x.name !== c.info.site.name), { name: c.info.site.name, uuid: c.info.siteUuid, url: c.info.site.url }]);
   };
 
   const chosen = sites.find((s) => s.name === selected) ?? null;
   // つないでいるときは、つないだサイトを出す（選んでいるサイトと食い違わないように。F-6）
   const site = conn?.info.site ?? chosen;
   const locked = navLocked(work);
-  const ready = canWork(conn?.info ?? null);
+  const ready = canWork(info);
+  // 作業の画面を開けるか。止める理由が出ても、保存していない結果があれば、保存できるように開ける
+  const open = ready || effective.unsaved;
+  // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
+  const shown: View = open ? view : 'connect';
 
   return (
     <WorkContext.Provider value={{ work, setWork }}>
       <div className="app">
-        <SiteBar site={site} conn={conn?.info ?? null} />
+        <SiteBar site={site} conn={info} />
         <div className="layout">
           <aside>
             <div className="brand">Metabase DB 移行支援ツール</div>
             <ol className="nav">
               <li>
-                <button className={view === 'connect' ? 'nav-on' : undefined} disabled={locked} onClick={() => setView('connect')}>
+                <button className={shown === 'connect' ? 'nav-on' : undefined} disabled={locked} onClick={() => setView('connect')}>
                   <span className={ready ? 'dot dot-done' : 'dot'}>{ready ? '✓' : 1}</span>
                   サイトにつなぐ
                 </button>
               </li>
               <li>
-                <button className={view === 'switch' ? 'nav-on' : undefined} disabled={locked || !ready} onClick={() => setView('switch')}>
+                <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !open} onClick={() => setView('switch')}>
                   <span className="dot">2</span>
                   データソースの付け替え
                 </button>
               </li>
             </ol>
+            <hr />
+            <button className={shown === 'rollback' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !ready} onClick={() => setView('rollback')}>
+              元に戻す
+            </button>
             {locked && <div className="side-note">{work.running || work.busy}の最中は、ほかの画面へ移れません。</div>}
           </aside>
           <main>
-            {view === 'connect' ? (
+            <div hidden={shown !== 'connect'}>
               <section>
                 <h2>サイトにつなぐ</h2>
                 <p className="lead">
@@ -131,7 +180,7 @@ export function App() {
                   <ConnectPanel
                     key={site.name}
                     site={site}
-                    conn={conn}
+                    conn={conn && info ? { mb: conn.mb, info } : null}
                     known={known}
                     disabled={locked}
                     blocked={blocked}
@@ -139,12 +188,50 @@ export function App() {
                     onLogout={() => void leave()}
                   />
                 )}
+                <h3>前の実行記録（任意）</h3>
+                <p className="muted small">
+                  前に保存した実行記録を読み込むと、つないだ Metabase が記録のサイトと同じかを突き合わせ（サイトの取り違えを止める）、同じ計画をもう一度実行しないように確かめます。いま使う記録：{records.length} 件（読み込んだものと、この画面で実行・元に戻したもの）
+                </p>
+                <label className="file">
+                  前の実行記録を読み込む
+                  <input type="file" accept="application/json" multiple disabled={locked} onChange={(e) => void loadRecords(e.target)} />
+                </label>
+                {recordError && <Notice tone="bad">{recordError}</Notice>}
               </section>
-            ) : (
-              <section>
-                <h2>データソースの付け替え</h2>
-                <Notice tone="info">付け替えの手順の画面は、次の作業（#29）で載せます。</Notice>
-              </section>
+            </div>
+            {/* 前の記録を読み込んで止める理由が出ても、保存していない結果は消さない（画面は出さないが、状態は持ったままにする） */}
+            {conn && site && open && (
+              <>
+                <div hidden={shown !== 'switch'}>
+                  <SwitchFlow
+                    key={connId}
+                    mb={conn.mb}
+                    site={site}
+                    siteUuid={conn.info.siteUuid}
+                    records={records}
+                    onExecuted={(b) => addRecords([b])}
+                    onUnsaved={setUnsavedExec}
+                    onRollback={(b) => {
+                      setRb({ record: b, done: null, saved: false });
+                      setView('rollback');
+                    }}
+                  />
+                </div>
+                <div hidden={shown !== 'rollback'}>
+                  <RollbackView
+                    key={connId}
+                    mb={conn.mb}
+                    site={site}
+                    siteUuid={conn.info.siteUuid}
+                    state={rb}
+                    onState={(s) => {
+                      setRb(s);
+                      if (s.done) addRecords([s.done]);
+                    }}
+                    onLoaded={(b) => addRecords([b])}
+                  />
+                </div>
+              </>
             )}
           </main>
         </div>

@@ -15,11 +15,14 @@ import type {
   PermissionGroup,
   RunResult,
 } from '../core/types';
+import { toRunResult } from '../core/queryCheck';
+import { runCardQuery } from './queryRun';
 
 export class MetabaseError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly timedOut = false, // 時間切れで中断した（止めた・つながらないとは分ける）
   ) {
     super(message);
   }
@@ -72,6 +75,8 @@ export class Metabase {
 
   // 「途中で止める」で、待っている呼び出しも止められるようにしたもの
   withSignal = (signal: AbortSignal) => new Metabase(this.url, this.auth, this.base, signal, this.timeoutMs);
+  // 呼び出しごとの待ち時間を変えたもの（質問の実行で、1 件ごとに時間を区切る）
+  withTimeout = (timeoutMs: number) => new Metabase(this.url, this.auth, this.base, this.signal, timeoutMs);
 
   async call<T>(method: string, path: string, body?: Json | object): Promise<T> {
     if (this.signal?.aborted) throw new MetabaseError(`${method} ${path} は止めたので送っていません`, 0);
@@ -107,6 +112,7 @@ export class Metabase {
             ? `${method} ${path} は ${Math.round(this.timeoutMs / 60000)} 分たっても応答がないので中断しました（Metabase 側で反映されたかは分かりません）`
             : `${method} ${path} は途中で止めました（Metabase 側で反映されたかは分かりません）`,
           0,
+          timedOut,
         );
       throw new MetabaseError(
         this.base !== this.url
@@ -205,10 +211,11 @@ export class Metabase {
   archiveLegacy = (kind: LegacyKind, id: number) =>
     this.call<unknown>('DELETE', `/api/${kind}/${id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`);
 
+  // 付け替えの前後の実行（executor.ts の runCards）。質問の実行は api/queryRun.ts の runCardQuery に 1 つにまとめてある。
+  // つながらない・ログインが切れたなどで実行できなかったときも、ここでは質問ごとのエラーとして返す（付け替えの記録に残す）
   runCard = async (id: number): Promise<RunResult> => {
     try {
-      const r = await this.post<{ status?: string; row_count?: number; error?: string }>(`/api/card/${id}/query`, {});
-      return { status: r.status ?? 'error', rowCount: r.row_count ?? 0, ...(r.error ? { error: String(r.error) } : {}) };
+      return toRunResult(await runCardQuery(this, id, this.timeoutMs));
     } catch (e) {
       return { status: 'error', rowCount: 0, error: e instanceof Error ? e.message : String(e) };
     }

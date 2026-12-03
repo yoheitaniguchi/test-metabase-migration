@@ -37,6 +37,7 @@ describe('readQueryResponse：/api/card/:id/query の応答を読む（v0.48 の
     expect(r.rowCount).toBeNull();
     expect(r.columns).toBeNull();
     expect(r.error).toHaveLength(300);
+    expect(readQueryResponse({ status: 'failed', error: 'x', database_id: 5 }, 1).databaseId).toBe(5);
   });
 
   it('2000 行で切られたら、行数は正確でない（rows_truncated）', () => {

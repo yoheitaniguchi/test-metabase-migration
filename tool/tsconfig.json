@@ -14,7 +14,9 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "test", "integration", "vite.config.ts", "vitest.integration.config.ts"]
+  "include": ["src", "test", "integration", "relay", "vite.config.ts", "vitest.integration.config.ts"]
 }

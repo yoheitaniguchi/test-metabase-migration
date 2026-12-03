@@ -1,6 +1,6 @@
 // 画面の骨組み（#28）。サイトを選んでつなぎ、どのサイトにつないでいるかを常に出す（F-6）。
 // 付け替えの手順（組の選択・確認・実行）は switch/SwitchFlow.tsx、元に戻すは switch/RollbackView.tsx（#29）。
-// データソースの一括登録は register/RegisterView.tsx（#30）、構成の出力は export/ExportView.tsx（#31）。
+// データソースの一括登録は register/RegisterView.tsx（#30）、構成の出力は configExport/ExportView.tsx（#31）。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +15,7 @@ import { emptyRollback, RollbackView, type RollbackState } from './switch/Rollba
 import { mergeRecords } from './switchModel';
 import { SwitchFlow } from './switch/SwitchFlow';
 import { RegisterView } from './register/RegisterView';
-import { ExportView } from './export/ExportView';
+import { ExportView } from './configExport/ExportView';
 import { useWork, WorkContext } from './work';
 
 type View = 'connect' | 'register' | 'switch' | 'rollback' | 'export';

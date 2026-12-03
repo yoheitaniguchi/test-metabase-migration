@@ -76,7 +76,7 @@
 | 移行の内容の確認を見るまで、実行へ進めない | `MigrateApp.tsx`（`planSeen`） | 持ち込まない |
 | 実行の前に、書き込むことに同意する印を付ける | `steps/migrate/RunStep.tsx`（`agree`） | 持ち込まない |
 | 終わったとき・止めたとき・失敗したときに、記録を保存する | `MigrateApp.tsx` | 持ち込まない |
-| 読み出しを途中で止めたら、読み出しかけたものは使わない | `steps/migrate/ExportStep.tsx` | F-3 の構成の出力（#31）で同じようにした（`api/configRead.ts` は止めたら例外にし、`export/ExportView.tsx` は何も出さない） |
+| 読み出しを途中で止めたら、読み出しかけたものは使わない | `steps/migrate/ExportStep.tsx` | F-3 の構成の出力（#31）で同じようにした（`api/configRead.ts` は止めたら例外にし、`configExport/ExportView.tsx` は何も出さない） |
 
 ## 段階 2 で新しく足すもの
 

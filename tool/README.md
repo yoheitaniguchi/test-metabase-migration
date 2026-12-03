@@ -75,7 +75,7 @@ npm run test:integration -- --silent=false
 
 つないだあと左の「構成の出力」で、サイトの構成（データソース、コレクション、質問・モデル、ダッシュボード、セグメント・メトリック、テーブル・列のメタデータ、権限）を読み出して JSON で保存します。書き込みはしません。ユーザー・サイトの設定・パスワードは出さず、権限は 0.48 の旧形式にグループ名だけを添えて出します。毎回変わる項目（更新日時など）は除くので、同じ構成なら同じファイルになります。
 
-- 作りは `src/api/configRead.ts`（読み出し）、`src/core/configExport.ts`（範囲の絞り込み、秘密情報の除去、並べ替え）、`src/app/export/ExportView.tsx`（画面）です
+- 作りは `src/api/configRead.ts`（読み出し）、`src/core/configExport.ts`（範囲の絞り込み、秘密情報の除去、並べ替え）、`src/app/configExport/ExportView.tsx`（画面）です
 - 出す範囲と決めごとは [config-export.md](../docs/tool/config-export.md) にあります
 
 ## 中継（サイトごとの宛先）

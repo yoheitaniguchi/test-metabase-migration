@@ -10,6 +10,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [decisions.md](decisions.md) | 決定の記録（Q2〜Q6、R1〜R7、D1〜D6） |
 | [execution-plan.md](execution-plan.md) | 実行計画（Metabase に送る呼び出しの一覧）の形 |
 | [record-format.md](record-format.md) | 記録の形（書き換える前の記録と実行記録） |
+| [script.md](script.md) | スクリプトの書き出し（F-5。流し方、送る前の確かめ、実行記録） |
 | [site-drift.md](site-drift.md) | サイト間のずれの確かめと、サイトごとの棚卸し（K-8） |
 | [registration.md](registration.md) | データソースの一括登録（定義ファイルの形、判定、パスワードの扱い、外す手順） |
 | [config-export.md](config-export.md) | 構成の出力（出す範囲、秘密情報、権限の形、ID の持ち方と除く項目） |

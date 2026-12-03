@@ -45,6 +45,9 @@ function cyrb53(s: string, seed = 0): string {
 // 境界：見るのは「書き換える前」だけ。対応のし直し（書き換えたあとの値や、新のテーブルに作るセグメント・メトリック）だけを変えた計画は同じ指紋になり、
 // 一部の質問を外した計画は違う指紋になる。同じ抽出での実行し直しは、画面が前の段を固めることでも防ぐ（#29）。
 // 元に戻すと定義が書き換える前に戻るので、読み直して作り直した計画も同じ指紋になる。そのため、元に戻し終えた記録は比べない（rerunStop）
+// 任意の JSON の指紋（項目の並びによらない）。スクリプトの計画の指紋などに使う（#43）
+export const fingerprint = (v: Json): string => cyrb53(canonical(v));
+
 export const planIdOf = (b: Pick<Backup, 'pairs' | 'dashboards'>): string =>
   cyrb53(canonical({ pairs: b.pairs, dashboards: b.dashboards } as unknown as Json));
 

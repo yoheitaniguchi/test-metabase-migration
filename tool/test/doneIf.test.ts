@@ -3,70 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { execute, rollback, runPlan } from '../src/api/executor';
-import { makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
+import { makeBackup, parseBackup } from '../src/core/backup';
 import { buildExecutionPlan, buildRollbackPlan, contains, doneResult } from '../src/core/execplan';
-import { emptyOverrides } from '../src/core/mapping';
 import { buildRegistrationPlan, parseDefinitions, planRegistration } from '../src/core/register';
 import { sitePlanOf } from '../src/core/sitePlan';
-import { buildSwitchPlan } from '../src/core/switchPlan';
-import type { Card, Dashboard, Database, DatabaseMetadata, JsonObject, LegacyItems, PermissionGraph, PermissionGroup } from '../src/core/types';
+import type { Database, JsonObject } from '../src/core/types';
 import { fakeApi } from './fakeApi';
-import cardsJson from './fixtures/cards_old.json';
-import dashboardsJson from './fixtures/dashboards.json';
-import groupsJson from './fixtures/groups.json';
-import oldMdJson from './fixtures/metadata_old.json';
-import newMdJson from './fixtures/metadata_new.json';
-import graphJson from './fixtures/permissions_graph.json';
 import { memApi, writes } from './memApi';
-
-const NEW_DB = (newMdJson as { id: number }).id;
-const opts = { onProgress: () => {}, shouldStop: () => false };
-const SITE = { name: 'test-site-1', uuid: 'site-uuid-1', url: 'http://localhost:3000' };
-
-const legacy = {
-  supported: true,
-  segments: [{ id: 1, name: '大口の注文', table_id: 10, definition: { 'source-table': 10 }, caveats: '返品を含む' }],
-  metrics: [],
-} as unknown as LegacyItems;
-const useSegment = {
-  id: 900, name: 'セグメントを使う質問', database_id: 2, table_id: 10, query_type: 'query', type: 'question', collection_id: null,
-  dataset_query: { type: 'query', database: 2, query: { 'source-table': 10, filter: ['segment', 1] } },
-  visualization_settings: {}, result_metadata: [],
-} as unknown as Card;
-const cards = () => [...(structuredClone(cardsJson) as unknown as Card[]), useSegment];
-const dashPlan = {
-  dashboard: { id: 77, name: 'ダッシュボード' } as Dashboard,
-  changed: 1,
-  warnings: [],
-  before: { dashcards: [{ id: 1, card_id: 900, row: 0 }], parameters: [] },
-  after: { dashcards: [{ id: 1, card_id: 900, row: 1 }], parameters: [] },
-} as unknown as MigrationPlan['dashboards'][number];
-
-const switchPlan = (): MigrationPlan => {
-  const p = buildSwitchPlan(
-    {
-      md: structuredClone(oldMdJson) as unknown as DatabaseMetadata,
-      cards: cards(),
-      dashboards: structuredClone(dashboardsJson) as unknown as Dashboard[],
-      graph: structuredClone(graphJson) as unknown as PermissionGraph,
-      groups: structuredClone(groupsJson) as unknown as PermissionGroup[],
-      legacy,
-    },
-    structuredClone(newMdJson) as unknown as DatabaseMetadata,
-    emptyOverrides(),
-    new Set(),
-  ).plan;
-  return { ...p, dashboards: [...p.dashboards, dashPlan] };
-};
-
-// 付け替える前のサイト：質問とダッシュボードは書き換える前のまま
-const site = () =>
-  memApi({
-    objects: new Map<string, JsonObject>([
-      ...cards().map((c) => [`/api/card/${c.id}`, c as unknown as JsonObject] as [string, JsonObject]),
-      ['/api/dashboard/77', structuredClone(dashPlan.before) as unknown as JsonObject],
-    ]),
-  });
+import { NEW_DB, opts, site, SITE, switchPlan } from './planFixture';
 
 describe('含むかの比べ方', () => {
   const top = { loose: 1 };

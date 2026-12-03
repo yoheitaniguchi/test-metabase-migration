@@ -119,3 +119,7 @@
 ## 登録の記録（#30）
 
 データソースの一括登録（F-2）の記録は、付け替えの記録とは別の形（`kind: "metabase-database-registration"`）です。形とパスワードを入れないことは [registration.md](registration.md) の「登録の記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。
+
+## スクリプトの実行記録（#43）
+
+書き出したスクリプト（F-5）で送ったときの記録は `kind: "metabase-script-result"` です。形と、二重実行の防止での使い方は [script.md](script.md) の「実行記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。

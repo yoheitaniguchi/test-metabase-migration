@@ -167,7 +167,8 @@ describe('元に戻す計画', () => {
   };
 
   it('質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限 の順', async () => {
-    const rp: ExecutionPlan = buildRollbackPlan(await backupWith());
+    const b = await backupWith();
+    const rp: ExecutionPlan = buildRollbackPlan(b, b.site);
     expect(JSON.parse(JSON.stringify(rp))).toEqual(rp);
     const phases = [...new Set(rp.steps.map((s) => s.phase))];
     expect(phases).toEqual(['質問', 'ダッシュボード', '列とテーブルのメタデータ', 'セグメントとメトリック', 'データの権限']);

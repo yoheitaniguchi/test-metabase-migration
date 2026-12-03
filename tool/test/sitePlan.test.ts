@@ -199,7 +199,7 @@ describe('記録と元に戻す', () => {
     const b = parseBackup(JSON.stringify(makeBackup(r.plan, { name: 's', uuid: 'u', url: 'http://localhost:3000' }, { via: 'session', email: 'admin@example.com' }, new Date(0))));
     expect(b.pairs.map((p) => p.newDb.id)).toEqual([5, 6]);
     expect(b.dashboards.map((d) => d.id)).toEqual([9]);
-    const keys = buildRollbackPlan(b).steps.map((s) => s.key);
+    const keys = buildRollbackPlan(b, b.site).steps.map((s) => s.key);
     expect(keys.filter((k) => k.startsWith('card:')).sort()).toEqual(['card:10', 'card:11', 'card:20']);
     expect(keys.filter((k) => k.startsWith('dashboard:'))).toEqual(['dashboard:9']);
   });

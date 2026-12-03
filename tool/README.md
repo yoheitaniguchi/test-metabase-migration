@@ -71,6 +71,13 @@ npm run test:integration -- --silent=false
 - 作りは `src/core/register.ts`（定義ファイルの確かめ、判定、実行計画、記録）、`src/app/register/RegisterView.tsx`（画面）、`src/app/registerModel.ts`（登録のボタンを押せるまでの順番）です
 - 定義ファイルの形、判定、外す手順は [registration.md](../docs/tool/registration.md) にあります
 
+## 構成の出力（#31）
+
+つないだあと左の「構成の出力」で、サイトの構成（データソース、コレクション、質問・モデル、ダッシュボード、セグメント・メトリック、テーブル・列のメタデータ、権限）を読み出して JSON で保存します。書き込みはしません。ユーザー・サイトの設定・パスワードは出さず、権限は 0.48 の旧形式にグループ名だけを添えて出します。毎回変わる項目（更新日時など）は除くので、同じ構成なら同じファイルになります。
+
+- 作りは `src/api/configRead.ts`（読み出し）、`src/core/configExport.ts`（範囲の絞り込み、秘密情報の除去、並べ替え）、`src/app/export/ExportView.tsx`（画面）です
+- 出す範囲と決めごとは [config-export.md](../docs/tool/config-export.md) にあります
+
 ## 中継（サイトごとの宛先）
 
 v0.48 の Metabase は localhost の画面からの呼び出しを許していないので、開発サーバーが中継します（K-1、#26）。
@@ -88,5 +95,5 @@ v0.48 の Metabase は localhost の画面からの呼び出しを許してい�
 本番の接続先や中身が分かるファイルは、作業用 PC だけに置きます（`.gitignore` で除外）。
 
 - サイト定義：`sites.json`（形は `sites.example.json` を参照）
-- データソースの定義ファイル（形は `register.example.json` を参照）：`work/` に置く
+- データソースの定義ファイル（形は `register.example.json` を参照）・構成の出力：`work/` に置く
 - DB の対応表・実行記録・読み出した構成・出力したスクリプト：`work/` に書き出す

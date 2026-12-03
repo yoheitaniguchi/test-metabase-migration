@@ -29,6 +29,8 @@ export function ExecuteStep({
   sp,
   records,
   result,
+  scripted,
+  onScripted,
   onResult,
   canRollback,
   onRollback,
@@ -39,6 +41,8 @@ export function ExecuteStep({
   sp: SitePlan;
   records: Backup[]; // この作業で実行した記録と、読み込んだ記録（S3）
   result: ExecResult | null;
+  scripted: string; // スクリプトとして保存したファイル名（SwitchFlow が持つ。段を行き来しても消えない）
+  onScripted: (name: string) => void;
   onResult: (r: ExecResult) => void;
   canRollback: boolean;
   onRollback: (b: Backup) => void;
@@ -56,7 +60,6 @@ export function ExecuteStep({
   const info = currentSite(site, siteUuid);
   const total = planTotal(sp);
   const cantSave = saveBlock(sp, info, records);
-  const [scripted, setScripted] = useState('');
   // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
   const block = scripted ? 'スクリプトとして保存したので、画面からは実行しません' : runBlock(sp, site, info, records, { saved: !!backup, siteTyped, confirm });
   const scriptBlock = switchScriptBlock(sp, site, info, records, { saved: !!backup, siteTyped });
@@ -87,12 +90,12 @@ export function ExecuteStep({
   };
 
   const saveScript = () => {
-    if (!backup || !dry.plan || scriptBlock) return;
+    if (!backup || !dry.plan || scriptBlock || scripted) return;
     setError('');
     try {
       const s = switchScript(dry.plan, site, info, backup, new Date());
       downloadText(s.name, s.text, 'text/x-python');
-      setScripted(s.name);
+      onScripted(s.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -181,11 +184,11 @@ export function ExecuteStep({
       {dry.plan && <DryRun plan={dry.plan} />}
       <ol className="steps-list">
         <li>
-          <SiteConfirm site={site} siteUuid={siteUuid} action="書き込みます" typed={siteTyped} onTyped={setSiteTyped} disabled={running} />
+          <SiteConfirm site={site} siteUuid={siteUuid} action="書き込みます" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!scripted} />
         </li>
         <li>
           <div>書き換える前の定義を JSON で保存します。「元に戻す」で使うので、なくさないでください。</div>
-          <button onClick={() => void save()} disabled={running || saving || !!cantSave || total === 0}>
+          <button onClick={() => void save()} disabled={running || saving || !!cantSave || total === 0 || !!scripted}>
             書き換える前の記録を保存
           </button>
           {backup && <Badge tone="ok">保存しました</Badge>}
@@ -194,7 +197,7 @@ export function ExecuteStep({
           <div>
             確認のため、<b>実行</b> と打ってください。
           </div>
-          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="確認の入力" disabled={!backup || running} />
+          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="確認の入力" disabled={!backup || running || !!scripted} />
         </li>
         <li>
           <div>書き換える前に対象の質問を実行して結果を記録し、書き換えたあとにもう一度実行して比べます。実行中はほかの画面へ移れません。</div>

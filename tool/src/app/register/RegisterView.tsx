@@ -110,8 +110,11 @@ export function RegisterView({
   const block = !rp ? '定義ファイルを読み込んでください' : scripted ? 'スクリプトとして保存したので、画面からは登録しません' : registerBlock(rp, site, { siteTyped, passwords, confirm });
   const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped) : '定義ファイルを読み込んでください';
   const saveScript = () => {
-    if (!rp || scriptBlock) return;
+    if (!rp || scriptBlock || scripted) return;
     setError('');
+    // スクリプトにはパスワードを入れない。入れてあったものも消す（K-3・S15）
+    setPasswords({});
+    setConfirm('');
     try {
       const s = registerScript(rp, site, currentSite(site, siteUuid), new Date());
       downloadText(s.name, s.text, 'text/x-python');
@@ -324,11 +327,11 @@ export function RegisterView({
           {toRegister(rp).length > 0 && rp.stops.length === 0 && (
             <ol className="steps-list">
               <li>
-                <SiteConfirm site={site} siteUuid={siteUuid} action="データソースを登録します" typed={siteTyped} onTyped={setSiteTyped} disabled={running} />
+                <SiteConfirm site={site} siteUuid={siteUuid} action="データソースを登録します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!scripted} />
               </li>
               <li>
                 <div>
-                  パスワードを入れてください。定義ファイルの passwordEnv ごとに 1 つです。送ったらすぐ消し、どこにも保存しません（記録にも入れません）。
+                  パスワードを入れてください。定義ファイルの passwordEnv ごとに 1 つです。送ったらすぐ消し、どこにも保存しません（記録にも入れません）。下の「スクリプトとして保存」を使うときは、ここでは入れません。
                 </div>
                 {envs.map((k) => (
                   <label key={k} className="field">
@@ -338,7 +341,7 @@ export function RegisterView({
                       autoComplete="off"
                       aria-label={`${k} のパスワード`}
                       value={passwords[k] ?? ''}
-                      disabled={running}
+                      disabled={running || !!scripted}
                       onChange={(e) => setPasswords((p) => ({ ...p, [k]: e.target.value }))}
                     />
                   </label>
@@ -348,7 +351,7 @@ export function RegisterView({
                 <div>
                   確認のため、<b>登録</b> と打ってください。
                 </div>
-                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="登録の確認の入力" disabled={running} />
+                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="登録の確認の入力" disabled={running || !!scripted} />
               </li>
               <li>
                 <div>送る直前にサイトの登録を読み直し、上の一覧と変わっていれば送りません。登録中はほかの画面へ移れません。</div>

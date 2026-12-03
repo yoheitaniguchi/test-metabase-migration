@@ -13,7 +13,7 @@ import { makeBackup, parseBackup, sitePlanId, type ExecutionLog } from '../src/c
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, contains, maskSecrets, type ExecutionPlan } from '../src/core/execplan';
 import { rollbackScript, switchScript } from '../src/app/scriptModel';
 import { mergeRecords } from '../src/app/switchModel';
-import type { Site } from '../src/relay/sites';
+import type { Environment, Site } from '../src/relay/sites';
 import { buildRegistrationPlan, parseDefinitions, planRegistration } from '../src/core/register';
 import { buildScript, scriptLeak, scriptPayload, secretNamesOf } from '../src/core/script';
 import { sitePlanOf } from '../src/core/sitePlan';
@@ -21,7 +21,7 @@ import type { Json, JsonObject, RunResult } from '../src/core/types';
 import { memApi, writes } from './memApi';
 import { NEW_DB, opts, site, SITE, switchPlan } from './planFixture';
 
-const SITE_INFO = { ...SITE, environment: '検証' };
+const SITE_INFO = { ...SITE, environment: '検証' as Environment };
 const AT = new Date('2026-12-03T00:00:00Z');
 
 // HTTP で答える偽の Metabase。ログイン・サイトの情報・質問の実行のほかは memApi に渡す
@@ -101,7 +101,7 @@ const tmp = () => {
 let child: ChildProcess | null = null;
 async function runScript(
   plan: ExecutionPlan,
-  o: { dir?: string; args?: string[]; env?: Record<string, string | undefined>; planId?: string; before?: Map<number, RunResult>; input?: string; text?: string; environment?: string } = {},
+  o: { dir?: string; args?: string[]; env?: Record<string, string | undefined>; planId?: string; before?: Map<number, RunResult>; input?: string; text?: string; environment?: Environment } = {},
 ) {
   const dir = o.dir ?? tmp();
   const file = join(dir, 'run.py');
@@ -442,6 +442,10 @@ describe('画面から保存したスクリプト（#44）', () => {
     expect(current.api.calls).toEqual([]);
     const typed = await runScript(plan, { environment: '本番', args: [], input: `${SITE.name}\n` });
     expect(typed.code).toBe(0);
+    // 環境区分が検証でも本番でもない（PAYLOAD を書き換えたなど）ときも、止める側に倒す
+    const odd = await runScript(plan, { environment: 'その他' as Environment });
+    expect(odd.code).toBe(2);
+    expect(odd.err).toContain('--site を使えません');
   });
 });
 

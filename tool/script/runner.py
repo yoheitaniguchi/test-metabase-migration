@@ -565,9 +565,10 @@ def main(argv=None):
     mb = None
     state = {"stop": False, "writing": False}
     try:
-        if a.site is not None and site.get("environment") == "本番":
-            # 履歴や手順書の写しから、打たずに本番へ流せてしまわないように（F-6）
-            raise Refused("本番のサイトでは --site を使えません。流したときにサイト名を打ってください")
+        if a.site is not None and site.get("environment") != "検証":
+            # 履歴や手順書の写しから、打たずに本番へ流せてしまわないように（F-6）。環境区分は「検証」か「本番」。
+            # ほかの値（壊れた・書き換えた PAYLOAD）でも止める側に倒す
+            raise Refused("本番のサイトでは --site を使えません（検証のサイトでだけ使えます）。流したときにサイト名を打ってください")
         check_records_dir(records_dir)
         mb, executor = connect(url, secrets)
         masked.update(mb.secrets)

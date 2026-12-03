@@ -68,7 +68,7 @@ export function RollbackView({
   const scriptBlock = record ? rollbackScriptBlock(record, site, info, siteTyped) : null;
 
   const saveScript = () => {
-    if (!record || scriptBlock) return;
+    if (!record || scriptBlock || scripted) return;
     setError('');
     try {
       const s = rollbackScript(record, site, info, new Date());
@@ -162,13 +162,13 @@ export function RollbackView({
           />
           <ol className="steps-list">
             <li>
-              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!otherSite} />
+              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!otherSite || !!scripted} />
             </li>
             <li>
               <div>
                 確認のため、<b>元に戻す</b> と打ってください。
               </div>
-              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running || !!otherSite} />
+              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running || !!otherSite || !!scripted} />
             </li>
             <li>
               <button className="danger" disabled={!!block || running} onClick={() => void run()}>

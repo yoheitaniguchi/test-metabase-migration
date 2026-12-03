@@ -59,6 +59,8 @@ export function SwitchFlow({
   const [excluded, setExcluded] = useState<Record<string, Set<number>>>({});
   const [tab, setTab] = useState('');
   const [result, setResult] = useState<ExecResult | null>(null);
+  // スクリプトとして保存したファイル名（#44）。段を行き来しても消えないよう、ここに置く。保存したら、この計画は画面からは送らない
+  const [scripted, setScripted] = useState('');
   const [error, setError] = useState('');
 
   const guard = async (label: string, f: () => Promise<void>) => {
@@ -86,7 +88,7 @@ export function SwitchFlow({
 
   useEffect(() => onUnsaved(!!result && !result.saved), [result, onUnsaved]);
 
-  const locked = !!result; // 実行したら前の段を固める（S3 の画面側）
+  const locked = !!result || !!scripted; // 実行した、またはスクリプトとして保存したら前の段を固める（S3 の画面側）
   const readOf = (r: PairRow) => {
     const x = reads[r.key];
     return x && x.oldId === r.oldId && x.newId === r.newId ? x : null;
@@ -170,6 +172,7 @@ export function SwitchFlow({
   // 実行したあとに、旧データソースを読み直して計画を作り直す（実行記録を保存してから）
   const restart = () => {
     setResult(null);
+    setScripted('');
     setReads({});
     setExcluded({});
     setStep(0);
@@ -197,12 +200,12 @@ export function SwitchFlow({
           </li>
         ))}
       </ol>
-      {result && (
+      {(result || scripted) && (
         <div className="actions">
-          <button onClick={restart} disabled={!result.saved || nav}>
+          <button onClick={restart} disabled={(!!result && !result.saved) || nav}>
             計画を作り直す（旧データソースを読み直す）
           </button>
-          {!result.saved && <span className="muted small">実行記録を保存してから作り直せます</span>}
+          {result && !result.saved && <span className="muted small">実行記録を保存してから作り直せます</span>}
         </div>
       )}
 
@@ -229,7 +232,11 @@ export function SwitchFlow({
         <section>
           <h2>内容の確認</h2>
           <p className="lead">次の「実行」で、ここに出ている内容をまとめて書き換えます。ここではまだ何も変えていません。組ごとに計画に入れるかを選べます。</p>
-          {locked && <Notice tone="info">この内容で実行しました。対象を変えるときは、「計画を作り直す」から旧データソースを読み直してください。</Notice>}
+          {locked && (
+            <Notice tone="info">
+              この内容で{result ? '実行しました' : 'スクリプトとして保存しました'}。対象を変えるときは、「計画を作り直す」から旧データソースを読み直してください。
+            </Notice>
+          )}
           {built.plan.stops.map((s) => (
             <Notice key={s} tone="bad">
               {s}
@@ -312,6 +319,8 @@ export function SwitchFlow({
           sp={built.plan}
           records={records}
           result={result}
+          scripted={scripted}
+          onScripted={setScripted}
           onResult={(r) => {
             if (!result) onExecuted(r.backup);
             setResult(r);

@@ -7,12 +7,13 @@ import runner from '../../script/runner.py?raw';
 import type { Backup, SiteInfo } from './backup';
 import { isSecret, type ExecutionPlan } from './execplan';
 import { fingerprint } from './guards';
+import type { Environment } from '../relay/sites';
 import type { Json, RunResult } from './types';
 
 export interface ScriptPayload {
   kind: 'metabase-script';
   version: 1;
-  site: SiteInfo & { environment: string }; // 書き込む先。送る前に site-uuid（なければ URL）を確かめる
+  site: SiteInfo & { environment: Environment }; // 書き込む先。送る前に site-uuid（なければ URL）を確かめる
   purpose: ExecutionPlan['purpose'];
   planId: string; // 計画の指紋。同じ指紋の計画を同じサイトで送った記録があれば、送らない（二重実行の防止）
   createdAt: string; // 計画（スクリプト）を作った日時
@@ -25,7 +26,7 @@ export interface ScriptPayload {
 
 export interface ScriptInput {
   plan: ExecutionPlan;
-  site: SiteInfo & { environment: string };
+  site: SiteInfo & { environment: Environment };
   // 計画の指紋。付け替えでは記録の planId（sitePlanId）を渡し、画面の記録とそろえる。省くと計画そのものの指紋
   planId?: string;
   createdAt: Date;

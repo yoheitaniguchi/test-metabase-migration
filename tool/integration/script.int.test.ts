@@ -16,6 +16,7 @@ import { extractOld } from '../src/api/extract';
 import { Metabase } from '../src/api/metabase';
 import { executorOf, siteInfo } from '../src/api/site';
 import { registerScript, rollbackScript, switchScript, type SavedScript } from '../src/app/scriptModel';
+import { mergeRecords } from '../src/app/switchModel';
 import { backupCards, makeBackup, parseBackup, type Backup, type ExecutionLog } from '../src/core/backup';
 import { rollback } from '../src/api/executor';
 import { buildSiteExecutionPlan } from '../src/core/execplan';
@@ -38,6 +39,15 @@ let mb: Metabase;
 const report: string[] = [];
 // 付け替えたまま途中で失敗したときは、片付けの前に元に戻す（ほかの結合テストのために、旧 1 を書き換える前に戻しておく）
 let pending: Backup | null = null;
+// 流したスクリプト・出力・実行記録。パスワード（管理者とデータソース）が入っていないかを、テストの終わりに確かめる
+const seen: string[] = [];
+function expectNoSecrets() {
+  for (const t of seen) {
+    expect(t).not.toContain(PASSWORD);
+    expect(t).not.toContain(DB_PASSWORD);
+  }
+  seen.length = 0;
+}
 const dirs: string[] = [];
 
 type Rec = JsonObject & { results: ExecutionLog };
@@ -63,6 +73,7 @@ function run(dir: string, s: SavedScript, o: { url?: string; env?: Record<string
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
       const made = readdirSync(dir).filter((f) => f.startsWith('script-result-') && !before.has(f));
       const recordText = made.length > 0 ? readFileSync(join(dir, made[0]!), 'utf8') : '';
+      seen.push(s.text, out, err, recordText);
       resolve({ code, out, err, ms: Date.now() - t, record: recordText ? (JSON.parse(recordText) as Rec) : null, recordText });
     });
     child.stdin!.end();
@@ -168,6 +179,8 @@ describe('書き出したスクリプトを検証環境で流す', () => {
 
     // 1. 流す
     const first = await run(dir, switchScript(plan, SITE, info, backup, new Date()));
+    // 付け替えたあとで失敗しても、片付けの前に元に戻す
+    if (first.recordText) pending = parseBackup(first.recordText);
     expect(first.err).toBe('');
     expect(first.code).toBe(0);
     const log = first.record!.results;
@@ -199,13 +212,18 @@ describe('書き出したスクリプトを検証環境で流す', () => {
     const other = await run(newDir(), switchScript(plan, SITE, info, backup, new Date()), { url: URL2 });
     expect(other.code).toBe(2);
     expect(other.err).toContain('site-uuid が違います');
+    expect(other.record).toBeNull();
     rows.push(`| 別のサイト（${URL2}）で | 終了コード ${other.code}：${firstLine(other.err)} |`);
 
     // 5. 実行記録を画面と同じに読み込み（parseBackup）、元に戻すスクリプトを作って流す
     const loaded = parseBackup(first.recordText);
-    pending = loaded;
     expect(() => buildSiteExecutionPlan(sp, { site: info, records: [loaded] })).toThrow('実行済み');
     const backDir = newDir();
+    // 元に戻すも、別のサイトにつないで流すと何も送らない
+    const backOther = await run(newDir(), rollbackScript(loaded, SITE, info, new Date()), { url: URL2 });
+    expect(backOther.code).toBe(2);
+    expect(backOther.err).toContain('site-uuid が違います');
+    expect(backOther.record).toBeNull();
     const back = await run(backDir, rollbackScript(loaded, SITE, info, new Date()));
     expect(back.err).toBe('');
     expect(back.code).toBe(0);
@@ -216,10 +234,12 @@ describe('書き出したスクリプトを検証環境で流す', () => {
     expect(blog.runs.every((r) => r.same && r.after?.status === 'completed')).toBe(true);
     for (const c of backupCards(loaded)) expect((await mb.card(c.id)).dataset_query).toEqual(c.before.dataset_query);
     for (const c of log.created ?? []) expect((await mb.get<{ archived: boolean }>(`/api/${c.kind}/${c.id}`)).archived).toBe(true);
+    rows.push(`| 元に戻すを別のサイト（${URL2}）で | 終了コード ${backOther.code}：${firstLine(backOther.err)} |`);
     rows.push(`| 元に戻す | ${summary(back)}。質問の結果が書き換える前と同じ：${blog.runs.filter((r) => r.same).length} / ${blog.runs.length} |`);
 
     const backAgain = await run(backDir, rollbackScript(loaded, SITE, info, new Date()));
     expect(backAgain.code).toBe(2);
+    expect(backAgain.record).toBeNull();
     rows.push(`| 元に戻すを同じフォルダでもう一度 | 終了コード ${backAgain.code}：${firstLine(backAgain.err)} |`);
     moveRecords(backDir);
     const backThird = await run(backDir, rollbackScript(loaded, SITE, info, new Date()));
@@ -233,7 +253,9 @@ describe('書き出したスクリプトを検証環境で流す', () => {
     // 元に戻した記録も画面で読める。読み込めば同じ計画をもう一度送れる（S3）
     const undone = parseBackup(back.recordText);
     expect(undone.rollback?.items.length).toBe(blog.items.length);
-    report.push(...rows, '');
+    expect(() => buildSiteExecutionPlan(sp, { site: info, records: mergeRecords([loaded], [undone]) })).not.toThrow();
+    expectNoSecrets();
+    report.push(...rows, '', 'スクリプト・出力・実行記録に、管理者のパスワードが入っていないこと：確かめた', '');
   });
 
   it('データソースの登録：パスワードは環境変数から。二重実行で止まり、記録を移すと全部済んでいた。別のサイトでは送らない', async () => {
@@ -254,6 +276,7 @@ describe('書き出したスクリプトを検証環境で流す', () => {
     const none = await run(dir, s);
     expect(none.code).toBe(2);
     expect(none.err).toContain('MB_TEST_DB_PASSWORD');
+    expect(none.record).toBeNull();
     rows.push(`| パスワードの環境変数なし | 終了コード ${none.code}：${firstLine(none.err)} |`);
 
     const first = await run(dir, s, { env: pw });
@@ -265,6 +288,7 @@ describe('書き出したスクリプトを検証環境で流す', () => {
 
     const again = await run(dir, s, { env: pw });
     expect(again.code).toBe(2);
+    expect(again.record).toBeNull();
     rows.push(`| 同じフォルダでもう一度 | 終了コード ${again.code}：${firstLine(again.err)} |`);
 
     moveRecords(dir);
@@ -277,7 +301,9 @@ describe('書き出したスクリプトを検証環境で流す', () => {
     const other = await run(newDir(), s, { url: URL2, env: pw });
     expect(other.code).toBe(2);
     expect(other.err).toContain('site-uuid が違います');
+    expect(other.record).toBeNull();
     rows.push(`| 別のサイト（${URL2}）で | 終了コード ${other.code}：${firstLine(other.err)} |`);
-    report.push(...rows, '', 'スクリプト・実行記録・出力にパスワードの値が入っていないこと：確かめた', '');
+    expectNoSecrets();
+    report.push(...rows, '', 'スクリプト・出力・実行記録（すべての回）に、管理者とデータソースのパスワードが入っていないこと：確かめた', '');
   });
 });

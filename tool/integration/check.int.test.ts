@@ -89,7 +89,7 @@ describe('移行後の確認（スナップショット → 付け替え → 確
     const cards = (await cardsUsing(mb, [old1])).filter((c) => c.name.startsWith(TAG));
     expect(cards).toHaveLength(4);
     before = parseSnapshot(JSON.stringify(await takeSnapshot(mb, '移行前', site, await mb.version(), cards, opts)));
-    expect(before.cards.map((c) => c.result.status)).toEqual(['completed', 'completed', 'completed', 'failed']);
+    expect(before.cards.map((c) => c.result.status)).toEqual(['completed', 'completed', 'completed', 'needs-review']); // 必須の変数に値がない SQL は実行せず要確認（3-4）
     expect(snapshotProblem(before, site)).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('移行後の確認（スナップショット → 付け替え → 確
     expect(after.cards.every((c) => c.databaseId === new1)).toBe(true);
     const r = compareSnapshots(before, after);
     expect(problemCount(r)).toBe(0);
-    expect(r.counts).toMatchObject({ same: 3, 'both-failed': 1, rows: 0, columns: 0, broke: 0 });
+    expect(r.counts).toMatchObject({ same: 3, 'needs-review': 1, 'both-failed': 0, rows: 0, columns: 0, broke: 0 });
     report.push(`## 移行後の確認（${await mb.version()}）`, '', '### スナップショット → 付け替え（旧1 → 新1）→ 確認', '', ...table(r), '');
 
     // わざと差を作る：新1 の orders に 1 行足す

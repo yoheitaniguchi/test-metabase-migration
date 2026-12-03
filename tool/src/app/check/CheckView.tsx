@@ -137,7 +137,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
       const now = await checkSync(api, databasesNow(before, cards));
       setSync(now);
       if (!now.ready) throw new Error('同期が済んでいないデータソースがあります。済んでから、もう一度確かめてください');
-      const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards), o);
+      const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards, (id) => dbs.find((d) => d.id === id)?.name), o);
       setResult({ report: compareSnapshots(before, after), after });
     });
 
@@ -349,7 +349,7 @@ function Result({ result, before, saved, onSave }: { result: { report: CheckRepo
           </tbody>
         </table>
       </div>
-      <p className="muted small">前も後もエラーの質問（必須の変数に既定値がない SQL など）は、パラメータ付き質問の「要確認」と一緒に 3-4 で分けて扱います。保存したファイルは作業用 PC の work/ に置き、リポジトリには入れないでください。</p>
+      <p className="muted small">変数のある SQL は、ダッシュボードのフィルターの既定値か、変数の既定値で実行します。値が決まらない質問は実行せず「要確認」にします。保存したファイルは作業用 PC の work/ に置き、リポジトリには入れないでください。</p>
     </>
   );
 }

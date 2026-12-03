@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cardsNow, checkFile, checkFileName, databasesNow, detailText, problemCount, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../src/app/checkModel';
 import type { SiteInfo } from '../src/core/backup';
+import type { JsonObject } from '../src/core/types';
 import { compareSnapshots, makeSnapshot, type QueryResult, type SnapshotCard } from '../src/core/queryCheck';
 
 const SITE: SiteInfo = { name: 'test-site-1', uuid: 'u-1', url: 'http://localhost:3000' };
@@ -124,5 +125,44 @@ describe('1 件ごとの待ち時間の入力（#56 のレビュー）', () => {
     expect(timeoutSeconds('45.6')).toBe(46);
     expect(timeoutSeconds('')).toBe(120);
     expect(timeoutSeconds('abc')).toBe(120);
+  });
+});
+
+describe('パラメータ付き・要確認・参照先の出し方（3-4、#48）', () => {
+  const params = { source: 'default' as const, values: [{ name: 'q', value: '3', from: 'default' as const }], request: [] };
+  const review: QueryResult = { status: 'needs-review', rowCount: null, rowCountExact: false, columns: null, error: '変数の値が決まらないので実行していません：「q」', ms: 0 };
+  const b = snap('移行前', [{ ...card(1, done(5)), params }, card(2, review), { ...card(3, done(5)), refs: [{ id: 9, name: '参照先', databaseId: 2, databaseName: '旧1' }] }]);
+
+  it('移行後も同じ値で実行し、要確認だった質問は実行しない。参照先は、いまの参照先とデータソースにする', () => {
+    const now: JsonObject[] = [
+      { id: 1, database_id: 5 },
+      { id: 2, database_id: 5 },
+      { id: 3, database_id: 5, dataset_query: { type: 'native', native: { query: 'SELECT * FROM {{#9}}', 'template-tags': { '#9': { type: 'card', 'card-id': 9 } } } } },
+      { id: 9, name: '参照先', database_id: 2 },
+    ];
+    expect(cardsNow(b, now, (id) => ({ 2: '旧1', 5: '新1' })[id])).toEqual([
+      { id: 1, name: '質問 1', databaseId: 5, params },
+      { id: 2, name: '質問 2', databaseId: 5, needsReview: review.error },
+      { id: 3, name: '質問 3', databaseId: 5, refs: [{ id: 9, name: '参照先', databaseId: 2, databaseName: '旧1' }] },
+    ]);
+  });
+
+  it('一覧の説明：どの値で実行したか、要確認の理由、エラーの参照先と原因', () => {
+    const a = snap('移行後', [
+      { ...card(1, done(5)), params },
+      card(2, review),
+      { ...card(3, failed('参照された質問#9は見つかりませんでした。')), databaseId: 5, refs: [{ id: 9, name: '参照先', databaseId: 2, databaseName: '旧1' }] },
+    ]);
+    const r = compareSnapshots(b, a);
+    const of = (id: number) => detailText(r.cards.find((c) => c.id === id)!);
+    expect(of(1)).toBe('既定値で実行（q=3）');
+    expect(of(2)).toBe('変数の値が決まらないので実行していません：「q」');
+    expect(of(3)).toBe('参照先の質問が、付け替えの対象外のデータソースを向いています／移行後：参照された質問#9は見つかりませんでした。／参照先：#9 参照先（旧1）');
+    expect(rowsText(review)).toBe('要確認');
+    expect(sortChecks(r.cards).map((c) => c.id)).toEqual([3, 2, 1]);
+    expect(resultSummary(compareSnapshots(b, snap('移行後', [{ ...card(1, done(5)), params }, card(2, review), card(3, done(5))])), b, a)).toEqual({
+      tone: 'warn',
+      text: expect.stringContaining('要確認）が 1 件'),
+    });
   });
 });

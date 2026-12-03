@@ -4,6 +4,7 @@
 
 import type { SiteInfo } from './backup';
 import { sameSite } from './guards';
+import { otherDbRefs, type CardRef, type ParamUse } from './queryParams';
 import type { Json, JsonObject, RunResult } from './types';
 
 // v0.48 の /api/card/:id/query は、行を 2000 行までしか返さない（row_count も 2000 になり、data.rows_truncated が付く）
@@ -14,9 +15,10 @@ export interface ColumnInfo {
   baseType: string; // base_type（type/Integer など）
 }
 
-// 質問を 1 回実行した結果。行の中身は持たない
+// 質問を 1 回実行した結果。行の中身は持たない。
+// needs-review：変数の値が決まらないので実行していない（要確認。理由は error。3-4、#48）
 export interface QueryResult {
-  status: 'completed' | 'failed' | 'timeout';
+  status: 'completed' | 'failed' | 'timeout' | 'needs-review';
   rowCount: number | null; // 実行できなかったときは null
   // 行数が正確か。2000 行で切られたときは、件数を数える問い合わせで数え直す。数え直せなければ false で、rowCount は「少なくともこの行数」
   rowCountExact: boolean;
@@ -73,7 +75,7 @@ export function readCount(r: JsonObject): number | null {
 
 // 付け替えの前後の比べ方（backup.ts の compareRuns）が使う形にする
 export const toRunResult = (q: QueryResult): RunResult => ({
-  status: q.status === 'timeout' ? 'error' : q.status,
+  status: q.status === 'completed' || q.status === 'failed' ? q.status : 'error',
   rowCount: q.rowCount ?? 0,
   ...(q.error ? { error: q.error } : {}),
 });
@@ -87,6 +89,8 @@ export interface SnapshotCard {
   name: string;
   databaseId: number | null; // 実行したときの質問のデータソース（移行後は新を指している）
   result: QueryResult;
+  params?: ParamUse; // 変数に入れた値と、どこから取ったか（3-4）。移行後も同じ値で実行する
+  refs?: CardRef[]; // SQL が参照する質問（{{#12}}）と、実行したときのそのデータソース（3-4）
 }
 
 export interface QuerySnapshot {
@@ -136,7 +140,7 @@ export function parseSnapshot(text: string): QuerySnapshot {
     const at = `cards[${i}]`;
     const r = isObj(c) ? c['result'] : null;
     if (!isObj(c) || typeof c['id'] !== 'number' || typeof c['name'] !== 'string' || !isObj(r)) throw bad(at);
-    if (!['completed', 'failed', 'timeout'].includes(String(r['status']))) throw bad(`${at}.result.status`);
+    if (!['completed', 'failed', 'timeout', 'needs-review'].includes(String(r['status']))) throw bad(`${at}.result.status`);
     if (typeof r['rowCountExact'] !== 'boolean') throw bad(`${at}.result.rowCountExact`);
     if (r['status'] === 'completed') {
       if (typeof r['rowCount'] !== 'number') throw bad(`${at}.result.rowCount`);
@@ -171,7 +175,8 @@ export type CheckKind =
   | 'rows' // 行数が違う
   | 'columns' // 列の数・名前・型が違う
   | 'broke' // 前は実行できて、後でエラー・時間切れ
-  | 'both-failed' // 前も後もエラー・時間切れ（3-4 で「要確認」と分ける）
+  | 'both-failed' // 前も後もエラー・時間切れ
+  | 'needs-review' // 変数の値が決まらないので実行していない（3-4）
   | 'fixed' // 前はエラーで、後は実行できた
   | 'not-run'; // 片方で実行していない（途中で止めた、移行の前後で質問が増えた・消えた）
 
@@ -190,6 +195,12 @@ export interface CardCheck {
   after: QueryResult | null;
   rows?: { before: number; after: number; diff: number; exact: boolean }; // exact：両方とも正確な行数
   columns?: ColumnDiff;
+  params?: ParamUse; // 変数に入れた値（移行前と移行後で同じ）
+  refs?: CardRef[]; // SQL が参照する質問（移行後。なければ移行前）
+  // エラーの原因が参照先にありそうなもの（3-4）。
+  // ref-other-db：移行前から別のデータソースの質問を参照していて、v0.48 ではもともと通らない（#40）
+  // ref-not-switched：移行後に、参照先の質問が付け替えの対象外のデータソースを向いている
+  cause?: 'ref-other-db' | 'ref-not-switched';
 }
 
 export interface CheckReport {
@@ -242,7 +253,12 @@ export function compareSnapshots(before: QuerySnapshot, after: QuerySnapshot): C
   for (const id of [...new Set([...a.keys(), ...b.keys()])].sort((x, y) => x - y)) {
     const [p, q] = [a.get(id) ?? null, b.get(id) ?? null];
     const check: CardCheck = { id, name: (q ?? p)!.name, kinds: [], before: p?.result ?? null, after: q?.result ?? null };
-    if (!p || !q) check.kinds.push('not-run');
+    const params = p?.params ?? q?.params;
+    const refs = q?.refs ?? p?.refs;
+    if (params) check.params = params;
+    if (refs?.length) check.refs = refs;
+    if (p?.result.status === 'needs-review' || q?.result.status === 'needs-review') check.kinds.push('needs-review');
+    else if (!p || !q) check.kinds.push('not-run');
     else if (ok(p.result) && ok(q.result)) {
       const rows = diffRows(p.result, q.result);
       const columns = diffColumns(p.result.columns ?? [], q.result.columns ?? []);
@@ -250,12 +266,17 @@ export function compareSnapshots(before: QuerySnapshot, after: QuerySnapshot): C
       if (columns) check.columns = columns;
       check.kinds.push(...(rows ? (['rows'] as const) : []), ...(columns ? (['columns'] as const) : []));
       if (check.kinds.length === 0) check.kinds.push('same');
-    } else if (ok(p.result)) check.kinds.push('broke');
-    else if (ok(q.result)) check.kinds.push('fixed');
-    else check.kinds.push('both-failed');
+    } else if (ok(p.result)) {
+      check.kinds.push('broke');
+      if (otherDbRefs(q.databaseId, q.refs).length > 0 && otherDbRefs(p.databaseId, p.refs).length === 0) check.cause = 'ref-not-switched';
+    } else if (ok(q.result)) check.kinds.push('fixed');
+    else {
+      check.kinds.push('both-failed');
+      if (otherDbRefs(p.databaseId, p.refs).length > 0) check.cause = 'ref-other-db';
+    }
     cards.push(check);
   }
-  const counts = { same: 0, rows: 0, columns: 0, broke: 0, 'both-failed': 0, fixed: 0, 'not-run': 0 } as Record<CheckKind, number>;
+  const counts = { same: 0, rows: 0, columns: 0, broke: 0, 'both-failed': 0, 'needs-review': 0, fixed: 0, 'not-run': 0 } as Record<CheckKind, number>;
   for (const c of cards) for (const k of c.kinds) counts[k]++;
   return { site: after.site, before: { takenAt: before.takenAt, stopped: before.stopped }, after: { takenAt: after.takenAt, stopped: after.stopped }, cards, counts };
 }

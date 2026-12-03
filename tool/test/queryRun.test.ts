@@ -194,3 +194,58 @@ describe('Metabase の時間切れと途中で止めたときの区別（fetch �
     await expect(runCardQuery(stoppable, 1, 60000)).rejects.toMatchObject({ status: 0, timedOut: false });
   });
 });
+
+describe('パラメータ付き・要確認・参照先（3-4、#48）', () => {
+  const params = { source: 'dashboard' as const, dashboard: { id: 20, name: '販売' }, values: [{ name: 'p', value: ['東京都'], from: 'dashboard' as const }], request: [{ id: 'f1', type: 'string/=', target: ['variable', ['template-tag', 'p']], value: ['東京都'] }] };
+
+  it('変数に入れる値を parameters で渡す。要確認の質問は実行しない', async () => {
+    const { api, log } = fakeApi(async () => completed(1));
+    const { results } = await runQueries(api, [{ id: 1, databaseId: 2, params }, { id: 2, databaseId: 2, needsReview: '値が決まらない' }, { id: 3, databaseId: 2 }], opts);
+    expect(log.calls.map((c) => [c.path, c.body])).toEqual([
+      ['/api/card/1/query', { parameters: params.request }],
+      ['/api/card/3/query', {}],
+    ]);
+    expect(results.get(2)).toEqual({ status: 'needs-review', rowCount: null, rowCountExact: false, columns: null, error: '値が決まらない', ms: 0 });
+  });
+
+  it('スナップショットに、入れた値と参照先を残す', async () => {
+    const { api } = fakeApi(async () => completed(1));
+    const refs = [{ id: 7, name: 'a', databaseId: 2, databaseName: '旧1' }];
+    const s = await takeSnapshot(api, '移行前', SITE, 'v0.48.5', [{ id: 1, name: 'x', databaseId: 2, params, refs }], opts);
+    expect(s.cards[0]).toMatchObject({ params, refs });
+  });
+
+  it('確かめる質問を選ぶとき、変数の値（ダッシュボードの既定値）と参照先を決める', async () => {
+    const sqlCard = (id: number, query: string, tags: JsonObject) => ({ id, name: `q${id}`, database_id: 2, archived: false, dataset_query: { type: 'native', native: { query, 'template-tags': tags } } });
+    const res: Record<string, unknown> = {
+      '/api/card': [
+        sqlCard(1, 'SELECT {{p}}', { p: { name: 'p', type: 'text', required: true } }),
+        sqlCard(2, 'SELECT {{q}}', { q: { name: 'q', type: 'number', required: true } }),
+        sqlCard(3, 'SELECT * FROM {{#9}}', { '#9': { name: '#9', type: 'card', 'card-id': 9 } }),
+        { id: 9, name: '参照先', database_id: 3, archived: false },
+      ],
+      '/api/dashboard': [
+        { id: 20, name: '販売', archived: false, parameters: [{ id: 'f1', type: 'string/=', default: ['東京都'] }] },
+        { id: 21, name: '既定値なし', archived: false, parameters: [{ id: 'f2', type: 'string/=' }] },
+      ],
+      '/api/dashboard/20': {
+        id: 20,
+        name: '販売',
+        parameters: [{ id: 'f1', type: 'string/=', default: ['東京都'] }],
+        dashcards: [{ card_id: 1, parameter_mappings: [{ parameter_id: 'f1', card_id: 1, target: ['variable', ['template-tag', 'p']] }] }],
+      },
+      '/api/database': { data: [{ id: 3, name: '旧2' }] },
+    };
+    const paths: string[] = [];
+    const get = async <T,>(path: string) => {
+      paths.push(path);
+      return res[path] as T;
+    };
+    expect(await cardsUsing({ get }, [2])).toEqual([
+      { id: 1, name: 'q1', databaseId: 2, params: { ...params, values: [{ name: 'p', value: ['東京都'], from: 'dashboard' }] } },
+      { id: 2, name: 'q2', databaseId: 2, needsReview: expect.stringContaining('「q」') },
+      { id: 3, name: 'q3', databaseId: 2, refs: [{ id: 9, name: '参照先', databaseId: 3, databaseName: '旧2' }] },
+    ]);
+    expect(paths).not.toContain('/api/dashboard/21'); // 既定値のないダッシュボードは読まない
+  });
+});

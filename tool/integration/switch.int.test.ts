@@ -191,7 +191,7 @@ async function switchAndBack(names: [string, string][], made: number[]) {
   );
 
   let t = Date.now();
-  const log = await executeSite(mb, sp, before, opts);
+  const log = await executeSite(mb, sp, before, opts, { site: backup.site, records: [] });
   writeLog('付け替え', log, Date.now() - t);
   expect(log.items.filter((i) => !i.ok)).toEqual([]);
   expect(rollbackAdvice(log)).toBeNull();
@@ -207,7 +207,9 @@ async function switchAndBack(names: [string, string][], made: number[]) {
 
   // 記録を JSON にして読み込み直してから元に戻す（画面で保存・読み込みするのと同じ）
   const saved = parseBackup(JSON.stringify({ ...backup, results: log }));
-  const rp = buildRollbackPlan(saved);
+  // 同じ計画は、このサイトでもう送ったので作れない（S3）
+  expect(() => buildSiteExecutionPlan(sp, { site: backup.site, records: [saved] })).toThrow('実行済み');
+  const rp = buildRollbackPlan(saved, saved.site);
   t = Date.now();
   const back = await rollback(mb, saved, opts);
   writeLog(`元に戻す（呼び出し ${rp.steps.length} 件）`, back, Date.now() - t);

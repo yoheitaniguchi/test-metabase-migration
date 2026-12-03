@@ -57,7 +57,7 @@ describe('記録の形（version 2）', () => {
   });
 
   it('元に戻すときは、全部の組を戻す。権限は 1 回でまとめて送る', () => {
-    const rp = buildRollbackPlan(makeBackup(pairs, site, executor, new Date(0)));
+    const rp = buildRollbackPlan(makeBackup(pairs, site, executor, new Date(0)), site);
     expect(rp.steps.map((s) => s.key)).toEqual(['card:10', 'card:20', 'dashboard:9', 'field:100', 'field:200', 'permissions:graph', 'permissions']);
     const body = rp.steps.at(-1)!.request!.body as JsonObject;
     expect(body['groups']).toEqual({ '3': { '5': { data: { native: 'none', schemas: 'none' } }, '6': { data: { native: 'none', schemas: 'none' } } } });
@@ -114,7 +114,7 @@ describe('前の形の記録', () => {
     expect(b.executor).toEqual({ via: 'unknown' });
     expect(b.pairs).toEqual([{ oldDb: v1.oldDb, newDb: v1.newDb, cards: v1.cards, meta: [], permissions: v1.permissions }]);
     // 元に戻す呼び出しも、前と同じものになる
-    expect(buildRollbackPlan(b).steps.map((s) => s.key)).toEqual(['card:10', 'archive:segment:30', 'permissions:graph', 'permissions']);
+    expect(buildRollbackPlan(b, b.site).steps.map((s) => s.key)).toEqual(['card:10', 'archive:segment:30', 'permissions:graph', 'permissions']);
   });
 
   it('知らない版の記録は、読めないとはっきり出す', () => {

@@ -2,13 +2,14 @@
 // 失敗してもほかは続け、止める条件に当てはまるものは送らない。途中で止められる。
 // 送る順番や止める条件は計画の側で決まっているので、ここでは決めない。
 
-import type { Backup, ExecutionLog, MigrationPlan } from '../core/backup';
+import type { Backup, ExecutionLog, MigrationPlan, SiteInfo } from '../core/backup';
 import { compareRuns } from '../core/backup';
 import type { ExecutionPlan, Ref, StepState } from '../core/execplan';
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, isRef, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import type { SitePlan } from '../core/sitePlan';
 import type { Json, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
+import { siteInfo } from './site';
 
 export interface Progress {
   phase: string;
@@ -107,13 +108,21 @@ const resolveIdOr = (r: Ref, results: Map<string, StepState>, fallback: number |
   }
 };
 
-// サイトの計画（全部の組）を 1 回で送る（R1）
-export const executeSite = (mb: Api, sp: SitePlan, before: Map<number, RunResult>, o: RunOptions) =>
-  runPlan(mb, buildSiteExecutionPlan(sp), before, o);
+// サイトの計画（全部の組）を 1 回で送る（R1）。history は、同じ計画を 2 回送らないための記録（S3）
+export const executeSite = (
+  mb: Api,
+  sp: SitePlan,
+  before: Map<number, RunResult>,
+  o: RunOptions,
+  history: { site: SiteInfo; records: Backup[] },
+) => runPlan(mb, buildSiteExecutionPlan(sp, history), before, o);
 
 export const execute = (mb: Api, plan: MigrationPlan, newDbId: number, before: Map<number, RunResult>, o: RunOptions) =>
   runPlan(mb, buildExecutionPlan(plan, newDbId), before, o);
 
-// 元に戻す。前と比べる相手は、記録にある書き換える前の実行結果
-export const rollback = (mb: Api, b: Backup, o: RunOptions) =>
-  runPlan(mb, buildRollbackPlan(b), new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : []))), o);
+// 元に戻す。前と比べる相手は、記録にある書き換える前の実行結果。
+// いまつないでいるサイト（site-uuid と URL）を取り、記録を取ったサイトと違えば送らない（S12）
+export async function rollback(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, b: Backup, o: RunOptions) {
+  const current = await siteInfo(mb, b.site.name);
+  return runPlan(mb, buildRollbackPlan(b, current), new Map((b.results?.runs ?? []).flatMap((r) => (r.before ? [[r.id, r.before] as const] : []))), o);
+}

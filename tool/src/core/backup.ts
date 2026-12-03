@@ -3,6 +3,7 @@
 // 形の説明は docs/tool/record-format.md。
 
 import type { CardBody, CardPlan, DashboardBody, DashboardPlan, LegacyPlan, MetaChange, PermissionChange } from './plan';
+import { planIdOf } from './guards';
 import type { SitePlan } from './sitePlan';
 import type { JsonObject, LegacyKind, RunResult } from './types';
 
@@ -51,6 +52,8 @@ export interface Backup {
   pairs: PairBackup[]; // サイトの中の旧新の組（R1：1 回の実行で全部の組を送る）
   // ダッシュボードはサイトで 1 回だけ送るので、組ではなくサイトに付ける（複数の組の質問を載せていても 1 つ）
   dashboards: { id: number; name: string; before: DashboardBody }[];
+  // 計画の指紋（core/guards.ts の planIdOf）。同じ計画を 2 回送らないために使う（S3）。この項目より前に保存した記録にはない
+  planId?: string;
   results?: ExecutionLog;
   upgradedFrom?: 1; // 前の形の記録を読み込んで、この形に直したもの
 }
@@ -90,16 +93,10 @@ export interface PairPlan {
   plan: MigrationPlan;
 }
 
-// サイトの計画（core/sitePlan.ts）から、書き換える前の記録を作る。ダッシュボードはサイトで 1 回
-export function makeBackup(sp: SitePlan, site: SiteInfo, executor: Executor, now: Date): Backup {
-  const pairs = sp.pairs;
+// 記録の中身（組ごとの旧新と、書き換える前の定義）。ダッシュボードはサイトで 1 回
+function backupBody(sp: SitePlan): Pick<Backup, 'pairs' | 'dashboards'> {
   return {
-    kind: 'metabase-source-switch-backup',
-    version: 2,
-    createdAt: now.toISOString(),
-    site,
-    executor,
-    pairs: pairs.map(({ oldDb, newDb, plan }) => ({
+    pairs: sp.pairs.map(({ oldDb, newDb, plan }) => ({
       oldDb,
       newDb,
       cards: plan.cards.map((p) => ({ id: p.card.id, name: p.card.name, before: p.before })),
@@ -107,6 +104,23 @@ export function makeBackup(sp: SitePlan, site: SiteInfo, executor: Executor, now
       permissions: plan.permissions.map((c) => ({ groupId: c.groupId, groupName: c.groupName, before: c.restore })),
     })),
     dashboards: sp.dashboards.map((p) => ({ id: p.dashboard.id, name: p.dashboard.name, before: p.before })),
+  };
+}
+
+// サイトの計画の指紋（S3）。記録の planId と同じもの
+export const sitePlanId = (sp: SitePlan) => planIdOf(backupBody(sp));
+
+// サイトの計画（core/sitePlan.ts）から、書き換える前の記録を作る
+export function makeBackup(sp: SitePlan, site: SiteInfo, executor: Executor, now: Date): Backup {
+  const body = backupBody(sp);
+  return {
+    kind: 'metabase-source-switch-backup',
+    version: 2,
+    createdAt: now.toISOString(),
+    site,
+    executor,
+    ...body,
+    planId: planIdOf(body),
   };
 }
 
@@ -159,6 +173,7 @@ export function parseBackup(text: string): Backup {
     j['pairs'].length > 0 &&
     listOf(j['pairs'], (p) => isDb(p['oldDb']) && isDb(p['newDb']) && okCards(p['cards']) && okMeta(p['meta']) && okPerms(p['permissions'])) &&
     okDashboards(j['dashboards']) &&
+    (j['planId'] === undefined || typeof j['planId'] === 'string') &&
     okResults(j['results']);
   if (!ok) throw new Error(BROKEN);
   return j as unknown as Backup;

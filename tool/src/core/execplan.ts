@@ -4,8 +4,9 @@
 // 実行器（api/executor.ts）は、一覧を上から送り、参照を結果で埋め、止める条件を当てはめるだけにする。
 // 形の説明は docs/tool/execution-plan.md。
 
-import type { Backup, MigrationPlan } from './backup';
-import { backupCards } from './backup';
+import type { Backup, MigrationPlan, SiteInfo } from './backup';
+import { backupCards, sitePlanId } from './backup';
+import { rerunStop, rollbackSiteStop } from './guards';
 import { sitePlanOf, type SitePlan } from './sitePlan';
 import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
 import { legacyKey } from './remap';
@@ -114,9 +115,12 @@ export const buildExecutionPlan = (plan: MigrationPlan, newDbId: number): Execut
   buildSiteExecutionPlan(sitePlanOf({ oldDb: { id: 0, name: '' }, newDb: { id: newDbId, name: '' }, plan }));
 
 // サイトの計画（全部の組）から、送る呼び出しの一覧を作る。順番は メタデータ → セグメント・メトリック → 質問 → ダッシュボード → 権限。
-// どの段も全部の組をまとめて並べる（質問は組をまたいでも依存の順。ダッシュボードはサイトで 1 回。権限は 1 回でまとめて送る）
-export function buildSiteExecutionPlan(sp: SitePlan): ExecutionPlan {
+// どの段も全部の組をまとめて並べる（質問は組をまたいでも依存の順。ダッシュボードはサイトで 1 回。権限は 1 回でまとめて送る）。
+// history を渡すと、同じ計画を同じサイトですでに送った記録があるときは作らない（S3。画面と実行器は必ず渡す）
+export function buildSiteExecutionPlan(sp: SitePlan, history?: { site: SiteInfo; records: Backup[] }): ExecutionPlan {
   if (sp.stops.length > 0) throw new Error(`この計画は実行できません：${sp.stops.join('／')}`);
+  const again = history ? rerunStop(sitePlanId(sp), history.site, history.records) : null;
+  if (again) throw new Error(`この計画は実行できません：${again}`);
   const steps: Step[] = [];
   const plan = {
     meta: sp.pairs.flatMap((p) => p.plan.meta),
@@ -246,8 +250,11 @@ export function buildSiteExecutionPlan(sp: SitePlan): ExecutionPlan {
 }
 
 // 書き換える前の記録から、元に戻す呼び出しの一覧を作る。順番は 質問 → ダッシュボード → メタデータ → 作ったものを外す → 権限。
-// 組が複数あるときは、組の順に並べる（質問・メタデータ・権限）
-export function buildRollbackPlan(b: Backup): ExecutionPlan {
+// 組が複数あるときは、組の順に並べる（質問・メタデータ・権限）。
+// current はいまつないでいるサイト。記録を取ったサイトと違えば作らない（S12）
+export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
+  const other = rollbackSiteStop(b, current);
+  if (other) throw new Error(other);
   const steps: Step[] = [];
   const cards = backupCards(b);
   for (const c of cards)

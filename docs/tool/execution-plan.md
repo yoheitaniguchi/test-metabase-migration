@@ -2,7 +2,7 @@
 
 画面の実行と、あとで作る Python スクリプトの出力（段階 3）が、どちらも元にする形です（企画書 F-5・K-7、K-11 見極め報告 2 章 2）。#11 で決めました。
 
-- 作るのは `tool/src/core/execplan.ts` の純粋関数です。付け替えには `buildExecutionPlan(plan, newDbId)`、元に戻すには `buildRollbackPlan(backup)` を使います
+- 作るのは `tool/src/core/execplan.ts` の純粋関数です。付け替えには `buildExecutionPlan(plan, newDbId)`、元に戻すには `buildRollbackPlan(backup, current)` を使います（`current` はいまつないでいるサイト）
 - 送るのは `tool/src/api/executor.ts` の `runPlan` です。一覧を上から 1 件ずつ送り、参照を前の結果で埋めて、止める条件を当てはめます。送る順番、どの呼び出しで止めるか、ID の差し込み方は決めません
 - 計画は JSON にして保存し、受け渡しできます。関数や Map は含みません
 
@@ -84,7 +84,7 @@
 
 - 組ごとの計画は `buildSwitchPlan` で作り、`tool/src/core/sitePlan.ts` の `buildSitePlan` で組をまたぐところを合わせます。組ごとに「計画に入れるか」（`include`）を選べます
 - 実行計画は `buildSiteExecutionPlan(sitePlan)` で作ります。どの段も全部の組をまとめて並べます。質問は組をまたいでも依存の順、ダッシュボードはサイトで 1 回、権限は全部のグループ・データソースをまとめて 1 回で送ります。組 1 つの `buildExecutionPlan(plan, newDbId)` は、組 1 つのサイトの計画として作るだけです
-- 実行器は `executeSite(mb, sitePlan, before, o)` です
+- 実行器は `executeSite(mb, sitePlan, before, o, history)` です。`history`（サイトと記録）を渡し、同じ計画を同じサイトですでに送っていれば実行計画を作りません（S3、#27）。元に戻す `buildRollbackPlan(backup, current)` と `rollback` は、いまつないでいるサイトが記録のサイトと違えば作らず送りません（S12）。詳しくは [record-format.md](record-format.md) の「記録を使う前の確かめ」
 
 | 組をまたぐところ | 扱い |
 | --- | --- |

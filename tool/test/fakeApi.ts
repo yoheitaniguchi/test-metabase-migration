@@ -4,10 +4,16 @@ import type { JsonObject, RunResult } from '../src/core/types';
 
 type Handler = (m: RegExpMatchArray, body: JsonObject) => unknown;
 
-export function fakeApi(routes: Record<string, Handler>, runCard?: (id: number) => Promise<RunResult>): Api & { calls: string[] } {
+// url・siteUuid は、テストの記録のサイト（test-site-1）と同じにしてある（元に戻すときにサイトを確かめるため）
+export function fakeApi(
+  routes: Record<string, Handler>,
+  runCard?: (id: number) => Promise<RunResult>,
+): Api & { calls: string[]; url: string; siteUuid: () => Promise<string> } {
   const calls: string[] = [];
   return {
     calls,
+    url: 'http://localhost:3000',
+    siteUuid: async () => 'site-uuid-1',
     call: async <T,>(method: string, path: string, body?: unknown) => {
       calls.push(`${method} ${path}`);
       for (const [pat, f] of Object.entries(routes)) {
@@ -17,5 +23,5 @@ export function fakeApi(routes: Record<string, Handler>, runCard?: (id: number) 
       throw new Error(`想定していない呼び出し：${method} ${path}`);
     },
     runCard: runCard ?? (async () => ({ status: 'completed', rowCount: 1 })),
-  } as Api & { calls: string[] };
+  } as Api & { calls: string[]; url: string; siteUuid: () => Promise<string> };
 }

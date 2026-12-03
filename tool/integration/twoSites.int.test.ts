@@ -190,6 +190,9 @@ async function runSite(site: Site, other: SiteRun | null): Promise<SiteRun> {
     const registered = [byName(NEW1), byName(NEW2)] as const;
     expect(planRegistration(file, site.name, await mb.databases()).rows.map((r) => r.action)).toEqual(['skip', 'skip']);
     expect(buildRegistrationPlan(planRegistration(file, site.name, await mb.databases())).steps).toEqual([]);
+    // 一覧を出したときの計画をそのままもう一度送っても、登録済みのものは送らず、同じ ID を記録に残す（#42）
+    const regAgain = await runPlan(mb, buildRegistrationPlan(shown), new Map(), opts, { [DB_PASSWORD_ENV]: DB_PASSWORD });
+    expect(regAgain.items.map((i) => [i.id, i.done])).toEqual(reg.log.items.map((i) => [i.id, true]));
     const [old1, old2] = [await dbId(mb, '旧1（販売）'), await dbId(mb, '旧2（在庫）')];
     const [new1, new2] = [registered[0].id, registered[1].id];
     const [newMd1, newMd2] = [await waitSynced(mb, new1, old1), await waitSynced(mb, new2, old2)];
@@ -265,12 +268,17 @@ async function runSite(site: Site, other: SiteRun | null): Promise<SiteRun> {
     expect(sameRun.before?.status).toBe('completed');
     expect(sameRun.after?.status).toBe('completed');
     expect(sameRun.after?.rowCount).toBe(sameRun.before?.rowCount);
+    // 同じ計画をもう一度送っても、みな「済んでいた」で何も書き込まない（#42。実機で読み戻した値と送った値が同じに比べられること）
+    const again = await runPlan(mb, ep, before, opts);
+    expect(again.items.filter((i) => !(i.ok && i.done))).toEqual([]);
+    expect(again.created).toEqual(log.created);
     report.push(
       `- 付け替え：組 2、質問 ${cards.length}、呼び出し ${ep.steps.length} 件（JSON にして読み戻した計画を送った）。失敗 0 件、前後の結果は全部同じ（${(msRun / 1000).toFixed(1)} 秒）`,
       `- 権限：2 つの新 DB の分を 1 回の PUT で送り、両方に反映された`,
       `- 組をまたぐ {{#}} の SQL（販売の質問 ${made.cross} が在庫の質問 ${made.stockQ} を参照）：参照先のあとに送った。0.48 では書き換える前から通らず（${crossRun.before?.status}）、付け替えたあとも同じ（${crossRun.after?.status}）`,
       `- 同じ組の {{#}} の SQL（質問 ${made.same}）：前 ${sameRun.before?.status}・${sameRun.before?.rowCount} 行、後 ${sameRun.after?.status}・${sameRun.after?.rowCount} 行`,
       `- 新のテーブルに作ったメトリック（ID ${newMetric!.id}）に注意「返品を含む」が保存されていた`,
+      `- 同じ計画をもう一度送る：${again.items.length} 件とも「済んでいた」で、何も書き込まなかった（#42）`,
     );
 
     // 3. 元に戻す（記録を JSON にして読み戻してから）
@@ -281,6 +289,16 @@ async function runSite(site: Site, other: SiteRun | null): Promise<SiteRun> {
     expect(back.runs.every((r) => r.same)).toBe(true);
     for (const c of backupCards(saved)) expect((await mb.card(c.id)).dataset_query).toEqual(c.before.dataset_query);
     for (const c of log.created ?? []) expect((await mb.get<{ archived: boolean }>(`/api/${c.kind}/${c.id}`)).archived).toBe(true);
+    // もう一度送ると、みな「済んでいた」になる。ただし、テーブルの entity_type を null に戻したものは、Metabase が既定の値
+    // （entity/GenericTable）に置き換えるので「済んでいない」になり、もう一度送る（送っても結果は同じ）
+    const backAgain = await rollback(mb, saved, opts, site.name);
+    const nullType = new Set(saved.pairs.flatMap((p) => p.meta).filter((x) => x.kind === 'table' && x.before['entity_type'] === null).map((x) => x.id));
+    const resent = backAgain.items.filter((i) => !i.done);
+    expect(resent.filter((i) => !(i.ok && i.kind === 'テーブル' && nullType.has(i.id as number)))).toEqual([]);
+    report.push(
+      `- 元に戻すをもう一度送る：${backAgain.items.length} 件のうち ${backAgain.items.length - resent.length} 件が「済んでいた」。` +
+        `残る ${resent.length} 件は、entity_type を null に戻したテーブル（Metabase が既定の値に置き換えるので、もう一度送った。結果は同じ）（#42）`,
+    );
     report.push(`- 元に戻す：失敗 0 件、前後の結果は全部同じ。質問の定義は書き換える前と同じ、作ったセグメント・メトリックはアーカイブ（${((Date.now() - t) / 1000).toFixed(1)} 秒）`, '');
     return { site, info, registered, saved, cards: made.cards };
   } finally {

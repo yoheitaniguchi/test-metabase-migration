@@ -77,7 +77,7 @@ export function ResultTables({ log, advise = true, subject = '書き換えた' }
               <td>{i.kind}</td>
               <td className="num">{i.id}</td>
               <td>{i.name}</td>
-              <td>{i.ok ? <Badge tone="ok">成功</Badge> : <span className="small">{i.error}</span>}</td>
+              <td>{i.ok ? i.done ? <Badge tone="info">済んでいた</Badge> : <Badge tone="ok">成功</Badge> : <span className="small">{i.error}</span>}</td>
             </tr>
           ))}
         </tbody>

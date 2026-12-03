@@ -219,6 +219,8 @@ export function buildRegistrationPlan(rp: RegistrationPlan): ExecutionPlan {
         is_full_sync: true,
       },
     },
+    // 同じ名前・同じ接続先のものがもう登録されていれば済んでいる（前に送ったときに登録したもの）
+    doneIf: { path: ['/api/database'], list: ['data'], has: { name: def.name, engine: def.engine, details: { host: def.host, port: def.port, dbname: def.dbname } } },
   }));
   return { kind: 'metabase-execution-plan', version: 1, purpose: 'register', doneLabel: '登録', steps, runAfter: { label: '', cards: [] } };
 }

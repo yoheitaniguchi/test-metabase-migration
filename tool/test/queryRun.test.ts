@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { MetabaseError } from '../src/api/metabase';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Metabase, MetabaseError } from '../src/api/metabase';
 import { cardsUsing, checkSync, runCardQuery, runQueries, takeSnapshot, type QueryApi } from '../src/api/queryRun';
 import type { JsonObject } from '../src/core/types';
 
@@ -42,6 +42,13 @@ describe('runCardQuery：質問を 1 件実行する', () => {
     const r = await runCardQuery(api, 7, 30000, 2);
     expect(r).toMatchObject({ rowCount: 2500, rowCountExact: true });
     expect(log.calls[1]).toEqual({ path: '/api/dataset', body: { database: 2, type: 'query', query: { 'source-table': 'card__7', aggregation: [['count']] } }, timeoutMs: 30000 });
+  });
+
+  it('数え直す先は、実行した応答のデータソース（移行後に旧の ID を渡しても、新で数える）', async () => {
+    const { api, log } = fakeApi(async (path): Promise<JsonObject> => (path === '/api/dataset' ? { status: 'completed', data: { rows: [[2500]] } } : { ...completed(2000), database_id: 5, data: { rows: [], rows_truncated: 2000, cols: [] } }));
+    const r = await runCardQuery(api, 7, 30000, 2);
+    expect(r).toMatchObject({ rowCount: 2500, databaseId: 5 });
+    expect(log.calls[1]!.body).toMatchObject({ database: 5 });
   });
 
   it('数え直せなければ「少なくとも 2000 行」のままにする', async () => {
@@ -140,6 +147,12 @@ describe('takeSnapshot・checkSync・cardsUsing', () => {
     expect(s.cards).toEqual([{ id: 3, name: 'b', databaseId: 2, result: expect.objectContaining({ status: 'completed', rowCount: 2 }) }]);
   });
 
+  it('記録するデータソースは、実行したときのもの（移行前のスナップショットの旧の ID を渡しても、移行後は新を記録する）', async () => {
+    const { api } = fakeApi(async () => ({ ...completed(2), database_id: 5 }));
+    const s = await takeSnapshot(api, '移行後', SITE, 'v0.48.5', [{ id: 1, name: 'a', databaseId: 2 }], opts);
+    expect(s.cards[0]).toMatchObject({ databaseId: 5, result: { databaseId: 5 } });
+  });
+
   it('同期が済んでいないデータソースを挙げる', async () => {
     const get = async <T,>(path: string) =>
       (path.startsWith('/api/database/5') ? { name: '新1', initial_sync_status: 'complete', tables: [] } : { name: '新2', initial_sync_status: 'incomplete', tables: [] }) as T;
@@ -155,5 +168,29 @@ describe('takeSnapshot・checkSync・cardsUsing', () => {
         { id: 6, name: 'other', database_id: 3, archived: false },
       ] as T;
     expect(await cardsUsing({ get }, [2])).toEqual([{ id: 4, name: 'a', databaseId: 2 }, { id: 9, name: 'c', databaseId: 2 }]);
+  });
+});
+
+describe('Metabase の時間切れと途中で止めたときの区別（fetch を差し替えて確かめる）', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // 応答を返さず、中断されたら失敗する fetch
+  const hang = () =>
+    vi.stubGlobal('fetch', (_: string, init: { signal: AbortSignal }) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))));
+  const mb = new Metabase('http://mb.example.com', { kind: 'session', id: 's' });
+
+  it('withTimeout の時間が過ぎれば timedOut 付きで中断し、runCardQuery はその質問の timeout にする', async () => {
+    hang();
+    const e = await mb.withTimeout(20).post('/api/card/1/query', {}).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MetabaseError);
+    expect((e as MetabaseError).timedOut).toBe(true);
+    expect(await runCardQuery(mb, 1, 20)).toMatchObject({ status: 'timeout' });
+  });
+
+  it('途中で止めたとき（withSignal）は timedOut が付かず、runCardQuery は全体を止める（投げる）', async () => {
+    hang();
+    const ctrl = new AbortController();
+    const stoppable = mb.withSignal(ctrl.signal);
+    setTimeout(() => ctrl.abort(), 10);
+    await expect(runCardQuery(stoppable, 1, 60000)).rejects.toMatchObject({ status: 0, timedOut: false });
   });
 });

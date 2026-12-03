@@ -1,3 +1,4 @@
+import type { SiteInfo } from '../src/core/backup';
 import { describe, expect, it } from 'vitest';
 import {
   compareSnapshots,
@@ -13,7 +14,7 @@ import {
   type SnapshotCard,
 } from '../src/core/queryCheck';
 
-const SITE = { name: 'test-site-1', uuid: 'u-1', url: 'http://localhost:3000' };
+const SITE: SiteInfo = { name: 'test-site-1', uuid: 'u-1', url: 'http://localhost:3000' };
 const cols = (...xs: [string, string][]) => xs.map(([name, baseType]) => ({ name, baseType }));
 const done = (rowCount: number, columns = cols(['id', 'type/Integer']), rowCountExact = true): QueryResult => ({ status: 'completed', rowCount, rowCountExact, columns, ms: 5 });
 const failed = (error = 'ERROR: relation does not exist'): QueryResult => ({ status: 'failed', rowCount: null, rowCountExact: false, columns: null, error, ms: 5 });
@@ -27,7 +28,7 @@ describe('readQueryResponse：/api/card/:id/query の応答を読む（v0.48 の
       { status: 'completed', row_count: 3, database_id: 2, data: { rows: [[1], [2], [3]], cols: [{ name: 'n', base_type: 'type/Integer', display_name: 'n' }, { name: 't', base_type: 'type/Text' }] } },
       12,
     );
-    expect(r).toEqual({ status: 'completed', rowCount: 3, rowCountExact: true, columns: cols(['n', 'type/Integer'], ['t', 'type/Text']), ms: 12 });
+    expect(r).toEqual({ status: 'completed', rowCount: 3, rowCountExact: true, columns: cols(['n', 'type/Integer'], ['t', 'type/Text']), ms: 12, databaseId: 2 });
   });
 
   it('失敗は HTTP 202 の status: failed で来る。エラー文を 300 文字までにして持つ', () => {
@@ -42,6 +43,11 @@ describe('readQueryResponse：/api/card/:id/query の応答を読む（v0.48 の
     const r = readQueryResponse({ status: 'completed', row_count: 2000, data: { rows: [], rows_truncated: 2000, cols: [] } }, 1);
     expect(r.rowCountExact).toBe(false);
     expect(r.rowCount).toBe(2000);
+  });
+
+  it('rows_truncated が 0・false なら、切られていない', () => {
+    expect(readQueryResponse({ status: 'completed', row_count: 5, data: { rows: [], rows_truncated: 0, cols: [] } }, 1).rowCountExact).toBe(true);
+    expect(readQueryResponse({ status: 'completed', row_count: 5, data: { rows: [], rows_truncated: false, cols: [] } }, 1).rowCountExact).toBe(true);
   });
 
   it('件数を数える問い合わせの応答から行数を読む', () => {
@@ -74,8 +80,17 @@ describe('スナップショット：保存して読み戻す', () => {
     expect(() => parseSnapshot(JSON.stringify({ ...s, kind: 'metabase-backup' }))).toThrow('kind');
     expect(() => parseSnapshot(JSON.stringify({ ...s, version: 2 }))).toThrow('version 2');
     expect(() => parseSnapshot(JSON.stringify({ ...s, stage: 'before' }))).toThrow('stage');
-    expect(() => parseSnapshot(JSON.stringify({ ...s, cards: [{ id: 1, name: 'x', result: { status: 'completed', rowCount: 1 } }] }))).toThrow('cards[0].result');
-    expect(() => parseSnapshot(JSON.stringify({ ...s, cards: [{ id: 1, name: 'x', result: { status: 'ok' } }] }))).toThrow('cards[0].result.status');
+    const res = (result: object) => JSON.stringify({ ...s, cards: [{ id: 1, name: 'x', result }] });
+    expect(() => parseSnapshot(res({ status: 'ok' }))).toThrow('cards[0].result.status');
+    // 行数が正確かが無いと、比べるときに行数の差を見逃すので止める
+    expect(() => parseSnapshot(res({ status: 'completed', rowCount: 1, columns: [] }))).toThrow('cards[0].result.rowCountExact');
+    expect(() => parseSnapshot(res({ status: 'completed', rowCountExact: true, columns: [] }))).toThrow('cards[0].result.rowCount');
+    expect(() => parseSnapshot(res({ status: 'completed', rowCount: 1, rowCountExact: true }))).toThrow('cards[0].result.columns');
+    expect(() => parseSnapshot(res({ status: 'completed', rowCount: 1, rowCountExact: true, columns: [null] }))).toThrow('cards[0].result.columns[0]');
+    expect(() => parseSnapshot(res({ status: 'completed', rowCount: 1, rowCountExact: true, columns: [{ name: 'id' }] }))).toThrow('cards[0].result.columns[0]');
+    expect(() => parseSnapshot(JSON.stringify({ ...s, takenAt: 5 }))).toThrow('takenAt');
+    expect(() => parseSnapshot(JSON.stringify({ ...s, stopped: 'no' }))).toThrow('stopped');
+    expect(() => parseSnapshot(JSON.stringify({ ...s, site: { ...SITE, uuid: 1 } }))).toThrow('site');
   });
 });
 
@@ -87,8 +102,12 @@ describe('syncState：新データソースの同期が済んでいるか', () =
   it('同期中のものがあれば、どれかを挙げて済んでいないとする', () => {
     expect(syncState({ name: '新1', initial_sync_status: 'incomplete', tables: [{ name: 'orders', schema: 'public', initial_sync_status: 'incomplete' }, { name: 'x' }] })).toEqual({
       ready: false,
-      waiting: ['データソース「新1」（incomplete）', 'テーブル「public.orders」（incomplete）', 'テーブル「x」（状態なし）'],
+      waiting: ['データソース「新1」（incomplete）', 'テーブル「新1/public.orders」（incomplete）', 'テーブル「新1/x」（状態なし）'],
     });
+  });
+
+  it('テーブルの一覧が応答にないときは、確かめられないので済んでいないとする', () => {
+    expect(syncState({ name: '新1', initial_sync_status: 'complete' })).toEqual({ ready: false, waiting: ['データソース「新1」のテーブルの一覧（応答にない）'] });
   });
 });
 
@@ -103,6 +122,20 @@ describe('diffColumns：列の違い', () => {
       removed: ['amount'],
       typeChanged: [{ name: 'id', before: 'type/Integer', after: 'type/BigInteger' }],
       reordered: false,
+    });
+  });
+
+  describe('同じ名前の列が複数ある質問（JOIN した SQL など）', () => {
+    const dup = cols(['id', 'type/Integer'], ['id', 'type/Text']);
+
+    it('まったく同じなら違いなし', () => expect(diffColumns(dup, cols(['id', 'type/Integer'], ['id', 'type/Text']))).toBeNull());
+
+    it('同じ名前の列が減れば、減った列として挙げる', () => {
+      expect(diffColumns(cols(['id', 'type/Integer'], ['id', 'type/Integer']), cols(['id', 'type/Integer']))).toEqual({ added: [], removed: ['id (2)'], typeChanged: [], reordered: false });
+    });
+
+    it('何番目の列の型が変わったかを挙げる', () => {
+      expect(diffColumns(dup, cols(['id', 'type/Integer'], ['id', 'type/Integer']))).toEqual({ added: [], removed: [], typeChanged: [{ name: 'id (2)', before: 'type/Text', after: 'type/Integer' }], reordered: false });
     });
   });
 
@@ -167,6 +200,13 @@ describe('compareSnapshots：移行前と移行後を比べて区分する', () 
     expect(of(9).kinds).toEqual(['same']);
   });
 
+  it('行数の比べ方の残りの場合：前が正確で後が「少なくとも」なら、前の方が少ないときだけ違い。両方「少なくとも」なら比べない', () => {
+    const cmp = (a: QueryResult, b: QueryResult) => compareSnapshots(snap('移行前', [card(1, a)]), snap('移行後', [card(1, b)])).cards[0]!;
+    expect(cmp(done(1500), done(2000, undefined, false)).rows).toEqual({ before: 1500, after: 2000, diff: 500, exact: false });
+    expect(cmp(done(2500), done(2000, undefined, false)).kinds).toEqual(['same']);
+    expect(cmp(done(2000, undefined, false), done(2000, undefined, false)).kinds).toEqual(['same']);
+  });
+
   it('区分ごとの件数', () => {
     expect(r.counts).toEqual({ same: 2, rows: 3, columns: 1, broke: 1, 'both-failed': 1, fixed: 1, 'not-run': 2 });
     expect(r.cards.map((c) => c.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -177,5 +217,8 @@ describe('compareSnapshots：移行前と移行後を比べて区分する', () 
     expect(() => compareSnapshots(before, snap('移行後', [], { name: 'test-site-2', uuid: 'u-2', url: 'http://localhost:3001' }))).toThrow('サイトが違います');
     // サイト名が違っても、同じ Metabase（uuid が同じ）なら比べる
     expect(() => compareSnapshots(before, snap('移行後', [], { ...SITE, name: '別名' }))).not.toThrow();
+    // uuid がなく URL も空なら、同じサイトとはみなさない（guards.ts の sameSite と同じ基準）
+    const noId = { name: 'x', uuid: null, url: '' };
+    expect(() => compareSnapshots(snap('移行前', [], noId), snap('移行後', [], noId))).toThrow('サイトが違います');
   });
 });

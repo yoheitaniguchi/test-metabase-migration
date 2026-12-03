@@ -23,6 +23,7 @@ function fatal(e: unknown): boolean {
 const timedOut = (e: unknown) => (e as { timedOut?: unknown })?.timedOut === true;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
+// databaseId は、応答に database_id がないときだけ数え直しに使う。
 // 質問を 1 件実行する。行が上限（2000 行）で切られたら、件数を数える問い合わせで数え直す（数え直しも同じ時間で区切る）。
 // 時間切れは、その質問の結果（timeout）にする。全体を止めるエラーは投げる
 export async function runCardQuery(api: QueryApi, id: number, timeoutMs: number, databaseId: number | null = null): Promise<QueryResult> {
@@ -39,7 +40,8 @@ export async function runCardQuery(api: QueryApi, id: number, timeoutMs: number,
   }
   const q = readQueryResponse(r, Date.now() - t0);
   if (q.status !== 'completed' || !truncated(r)) return q;
-  const db = databaseId ?? (typeof r['database_id'] === 'number' ? r['database_id'] : null);
+  // 数え直す先は、実行した応答の database_id を先に使う。移行後に移行前のスナップショットの質問を渡すと、引数の databaseId は旧のままのため
+  const db = q.databaseId ?? databaseId;
   if (db === null) return q;
   try {
     const n = readCount(await mb.post<JsonObject>('/api/dataset', { database: db, type: 'query', query: { 'source-table': `card__${id}`, aggregation: [['count']] } }));
@@ -102,7 +104,13 @@ export async function takeSnapshot(
   now: () => Date = () => new Date(),
 ): Promise<QuerySnapshot> {
   const { results, stopped } = await runQueries(api, cards, o);
-  const done: SnapshotCard[] = cards.filter((c) => results.has(c.id)).map((c) => ({ ...c, result: results.get(c.id)! }));
+  // 記録するデータソースは、実行したときのもの（応答の database_id）。移行後は新を指す
+  const done: SnapshotCard[] = cards
+    .filter((c) => results.has(c.id))
+    .map((c) => {
+      const result = results.get(c.id)!;
+      return { ...c, databaseId: result.databaseId ?? c.databaseId, result };
+    });
   return makeSnapshot(stage, site, metabaseVersion, done, { concurrency: Math.min(MAX_CONCURRENCY, Math.max(1, Math.floor(o.concurrency ?? 1))), timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS }, stopped, now());
 }
 

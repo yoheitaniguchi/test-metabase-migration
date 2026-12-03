@@ -3,6 +3,7 @@
 // 決めごとは docs/tool/post-migration-check.md
 
 import type { SiteInfo } from './backup';
+import { sameSite } from './guards';
 import type { Json, JsonObject, RunResult } from './types';
 
 // v0.48 の /api/card/:id/query は、行を 2000 行までしか返さない（row_count も 2000 になり、data.rows_truncated が付く）
@@ -22,6 +23,7 @@ export interface QueryResult {
   columns: ColumnInfo[] | null; // 実行できなかったときは null
   error?: string; // 300 文字まで
   ms: number; // かかった時間
+  databaseId?: number; // 実行したデータソース（応答の database_id。移行後は新を指している）
 }
 
 const short = (s: string) => s.slice(0, 300);
@@ -42,13 +44,15 @@ export function readQueryResponse(r: JsonObject, ms: number): QueryResult {
     rowCountExact: !truncated(r),
     columns: cols.map((c) => ({ name: String(c['name'] ?? ''), baseType: String(c['base_type'] ?? '') })),
     ms,
+    ...(typeof r['database_id'] === 'number' ? { databaseId: r['database_id'] } : {}),
   };
 }
 
 // 行が上限で切られたか
 export function truncated(r: JsonObject): boolean {
   const data = isObj(r['data']) ? r['data'] : {};
-  return data['rows_truncated'] != null || (typeof r['row_count'] === 'number' && r['row_count'] >= ROW_LIMIT);
+  const t = data['rows_truncated'];
+  return (typeof t === 'number' ? t > 0 : t === true) || (typeof r['row_count'] === 'number' && r['row_count'] >= ROW_LIMIT);
 }
 
 // 件数を数える問い合わせ（{source-table: card__N, aggregation: count}）の応答から、行数を読む。読めなければ null
@@ -116,13 +120,22 @@ export function parseSnapshot(text: string): QuerySnapshot {
   if (j['version'] !== 1) throw bad(`version ${String(j['version'])} は読めない`);
   if (j['stage'] !== '移行前' && j['stage'] !== '移行後') throw bad('stage');
   const site = j['site'];
-  if (!isObj(site) || typeof site['name'] !== 'string' || typeof site['url'] !== 'string') throw bad('site');
+  if (!isObj(site) || typeof site['name'] !== 'string' || typeof site['url'] !== 'string' || !(site['uuid'] === null || typeof site['uuid'] === 'string')) throw bad('site');
+  if (typeof j['takenAt'] !== 'string' || Number.isNaN(Date.parse(j['takenAt']))) throw bad('takenAt');
+  if (typeof j['stopped'] !== 'boolean') throw bad('stopped');
   if (!Array.isArray(j['cards'])) throw bad('cards');
   for (const [i, c] of (j['cards'] as Json[]).entries()) {
+    const at = `cards[${i}]`;
     const r = isObj(c) ? c['result'] : null;
-    if (!isObj(c) || typeof c['id'] !== 'number' || typeof c['name'] !== 'string' || !isObj(r)) throw bad(`cards[${i}]`);
-    if (!['completed', 'failed', 'timeout'].includes(String(r['status']))) throw bad(`cards[${i}].result.status`);
-    if (r['status'] === 'completed' && (typeof r['rowCount'] !== 'number' || !Array.isArray(r['columns']))) throw bad(`cards[${i}].result`);
+    if (!isObj(c) || typeof c['id'] !== 'number' || typeof c['name'] !== 'string' || !isObj(r)) throw bad(at);
+    if (!['completed', 'failed', 'timeout'].includes(String(r['status']))) throw bad(`${at}.result.status`);
+    if (typeof r['rowCountExact'] !== 'boolean') throw bad(`${at}.result.rowCountExact`);
+    if (r['status'] === 'completed') {
+      if (typeof r['rowCount'] !== 'number') throw bad(`${at}.result.rowCount`);
+      if (!Array.isArray(r['columns'])) throw bad(`${at}.result.columns`);
+      for (const [k, col] of r['columns'].entries())
+        if (!isObj(col) || typeof col['name'] !== 'string' || typeof col['baseType'] !== 'string') throw bad(`${at}.result.columns[${k}]`);
+    }
   }
   return j as unknown as QuerySnapshot;
 }
@@ -134,9 +147,11 @@ export function parseSnapshot(text: string): QuerySnapshot {
 export function syncState(db: JsonObject): { ready: boolean; waiting: string[] } {
   const waiting: string[] = [];
   if (db['initial_sync_status'] !== 'complete') waiting.push(`データソース「${String(db['name'])}」（${String(db['initial_sync_status'] ?? '状態なし')}）`);
+  // テーブルの一覧がなければ（?include=tables を付けていない応答など）、確かめられないので済んでいないとする
+  if (!Array.isArray(db['tables'])) waiting.push(`データソース「${String(db['name'])}」のテーブルの一覧（応答にない）`);
   for (const t of Array.isArray(db['tables']) ? (db['tables'] as Json[]).filter(isObj) : [])
     if (t['active'] !== false && t['initial_sync_status'] !== 'complete')
-      waiting.push(`テーブル「${t['schema'] ? `${String(t['schema'])}.` : ''}${String(t['name'])}」（${String(t['initial_sync_status'] ?? '状態なし')}）`);
+      waiting.push(`テーブル「${String(db['name'])}/${t['schema'] ? `${String(t['schema'])}.` : ''}${String(t['name'])}」（${String(t['initial_sync_status'] ?? '状態なし')}）`);
   return { ready: waiting.length === 0, waiting };
 }
 
@@ -179,13 +194,24 @@ export interface CheckReport {
 
 const ok = (r: QueryResult | null) => r?.status === 'completed';
 
+// 同じ名前の列が複数ある質問（JOIN した SQL など）があるので、列は「名前と、その名前の何番目か」で突き合わせる。
+// 2 つ目からは「id (2)」のように番号を添えて挙げる
+const keyed = (cs: ColumnInfo[]) => {
+  const seen = new Map<string, number>();
+  return cs.map((c) => {
+    const n = (seen.get(c.name) ?? 0) + 1;
+    seen.set(c.name, n);
+    return { key: n === 1 ? c.name : `${c.name} (${n})`, baseType: c.baseType };
+  });
+};
+
 export function diffColumns(a: ColumnInfo[], b: ColumnInfo[]): ColumnDiff | null {
-  const bn = new Map(b.map((c) => [c.name, c.baseType]));
-  const an = new Map(a.map((c) => [c.name, c.baseType]));
-  const added = b.filter((c) => !an.has(c.name)).map((c) => c.name);
-  const removed = a.filter((c) => !bn.has(c.name)).map((c) => c.name);
-  const typeChanged = a.filter((c) => bn.has(c.name) && bn.get(c.name) !== c.baseType).map((c) => ({ name: c.name, before: c.baseType, after: bn.get(c.name)! }));
-  const reordered = added.length === 0 && removed.length === 0 && a.length === b.length && a.some((c, i) => c.name !== b[i]!.name);
+  const [ka, kb] = [keyed(a), keyed(b)];
+  const [an, bn] = [new Map(ka.map((c) => [c.key, c.baseType])), new Map(kb.map((c) => [c.key, c.baseType]))];
+  const added = kb.filter((c) => !an.has(c.key)).map((c) => c.key);
+  const removed = ka.filter((c) => !bn.has(c.key)).map((c) => c.key);
+  const typeChanged = ka.filter((c) => bn.has(c.key) && bn.get(c.key) !== c.baseType).map((c) => ({ name: c.key, before: c.baseType, after: bn.get(c.key)! }));
+  const reordered = added.length === 0 && removed.length === 0 && ka.some((c, i) => c.key !== kb[i]!.key);
   return added.length || removed.length || typeChanged.length || reordered ? { added, removed, typeChanged, reordered } : null;
 }
 
@@ -197,14 +223,10 @@ function diffRows(a: QueryResult, b: QueryResult): CardCheck['rows'] | null {
   return differs ? { before: x, after: y, diff: y - x, exact } : null;
 }
 
-export function sameSnapshotSite(a: SiteInfo, b: SiteInfo) {
-  return a.uuid && b.uuid ? a.uuid === b.uuid : a.url.replace(/\/+$/, '') === b.url.replace(/\/+$/, '');
-}
-
 // 移行前と移行後のスナップショットを、質問の ID で突き合わせる（付け替えは同じサイトの中で質問を書き換えるので、ID は変わらない）
 export function compareSnapshots(before: QuerySnapshot, after: QuerySnapshot): CheckReport {
   if (before.stage !== '移行前' || after.stage !== '移行後') throw new Error('移行前のスナップショットと移行後のスナップショットを渡してください');
-  if (!sameSnapshotSite(before.site, after.site))
+  if (!sameSite(before.site, after.site))
     throw new Error(`サイトが違います（移行前：${before.site.name}、移行後：${after.site.name}）。同じサイトのスナップショットどうしで比べます`);
   const a = new Map(before.cards.map((c) => [c.id, c]));
   const b = new Map(after.cards.map((c) => [c.id, c]));

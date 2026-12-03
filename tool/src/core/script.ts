@@ -7,7 +7,7 @@ import runner from '../../script/runner.py?raw';
 import type { SiteInfo } from './backup';
 import { isSecret, type ExecutionPlan } from './execplan';
 import { fingerprint } from './guards';
-import type { Json } from './types';
+import type { Json, RunResult } from './types';
 
 export interface ScriptPayload {
   kind: 'metabase-script';
@@ -17,6 +17,8 @@ export interface ScriptPayload {
   planId: string; // 計画の指紋。同じ指紋の計画を同じサイトで送った記録があれば、送らない（二重実行の防止）
   createdAt: string; // 計画（スクリプト）を作った日時
   plan: ExecutionPlan;
+  // 元に戻すときの「前」：記録にある書き換える前の実行結果（質問の ID → 結果）。画面の rollback と同じく、直前には実行しない
+  before?: Record<string, RunResult>;
 }
 
 export interface ScriptInput {
@@ -25,6 +27,8 @@ export interface ScriptInput {
   // 計画の指紋。付け替えでは記録の planId（sitePlanId）を渡し、画面の記録とそろえる。省くと計画そのものの指紋
   planId?: string;
   createdAt: Date;
+  // 元に戻すときの「前」（記録の results.runs[].before）。省くと、元に戻したあとの結果と比べる相手がない
+  before?: Map<number, RunResult>;
 }
 
 export const scriptPayload = (i: ScriptInput): ScriptPayload => ({
@@ -35,7 +39,31 @@ export const scriptPayload = (i: ScriptInput): ScriptPayload => ({
   planId: i.planId ?? fingerprint(i.plan as unknown as Json),
   createdAt: i.createdAt.toISOString(),
   plan: i.plan,
+  ...(i.before && i.before.size > 0 ? { before: Object.fromEntries([...i.before].map(([k, v]) => [String(k), v])) } : {}),
 });
+
+// 送る中身に生のパスワードが入っていないか、URL に資格情報が入っていないかを確かめる（K-3）。
+// 計画を作る関数はパスワードを置き場（{ $secret }）にするので、ここで見つかるのは呼び出し方の誤り
+export function scriptLeak(i: Pick<ScriptInput, 'plan' | 'site'>): string | null {
+  try {
+    const u = new URL(i.site.url);
+    if (u.username || u.password) return 'サイトの URL に、ユーザー名かパスワードが入っています';
+  } catch {
+    return `サイトの URL が正しくありません：${i.site.url}`;
+  }
+  const walk = (v: unknown, key: string): string | null => {
+    if (isSecret(v)) return null;
+    if (typeof v === 'string') return /(^|[-_])(password|pass)$|^api[-_]?key$/i.test(key) && v !== '' ? `送る中身の ${key} に、置き場（$secret）ではない値が入っています` : null;
+    if (Array.isArray(v)) return v.map((x) => walk(x, key)).find((x) => x) ?? null;
+    if (v !== null && typeof v === 'object') return Object.entries(v).map(([k, x]) => walk(x, k)).find((x) => x) ?? null;
+    return null;
+  };
+  for (const s of i.plan.steps) {
+    const m = walk(s.request?.body, '');
+    if (m) return m;
+  }
+  return null;
+}
 
 // 計画の中のパスワードの置き場の名前（スクリプトを流す前に設定する環境変数）
 export function secretNamesOf(plan: ExecutionPlan): string[] {
@@ -57,6 +85,8 @@ const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ');
 // スクリプトの中身。PAYLOAD は JSON の文字列を Python の文字列として埋め込み、json.loads で読む
 // （JSON の文字列のエスケープは、Python の文字列でもそのまま使える）
 export function buildScript(i: ScriptInput): string {
+  const leak = scriptLeak(i);
+  if (leak) throw new Error(`スクリプトに書き出せません：${leak}`);
   const p = scriptPayload(i);
   const envs = secretNamesOf(p.plan);
   const head = [
@@ -64,11 +94,11 @@ export function buildScript(i: ScriptInput): string {
     '# -*- coding: utf-8 -*-',
     `# Metabase DB 移行支援ツールが書き出したスクリプト（${PURPOSE[p.purpose]}）。Metabase に書き込みます。`,
     `# 書き込む先：${oneLine(p.site.environment)}「${oneLine(p.site.name)}」（${oneLine(p.site.url)}）`,
-    `# 計画の指紋：${p.planId}　作った日時：${p.createdAt}　呼び出し：${p.plan.steps.length} 件`,
+    `# 計画の指紋：${oneLine(p.planId)}　作った日時：${p.createdAt}　呼び出し：${p.plan.steps.length} 件`,
     '#',
     '# 流し方（Python 3.9 以降、標準ライブラリだけで動く。詳しくは docs/tool/script.md）：',
     '#   MB_USER=<作業用管理者のメールアドレス> MB_PASSWORD=<パスワード> python3 <このファイル>',
-    ...(envs.length > 0 ? [`#   パスワードの置き場（データソースの登録）：環境変数 ${envs.join('・')} も設定する`] : []),
+    ...(envs.length > 0 ? [`#   パスワードの置き場（データソースの登録）：環境変数 ${oneLine(envs.join('・'))} も設定する`] : []),
     '# 送る前に、つないだ Metabase がこのサイトか（site-uuid）を確かめ、サイト名を打ってもらいます。',
     '# 送ったら、このファイルと同じフォルダに実行記録（script-result-…json）を書きます。同じ記録があれば、もう一度は送りません。',
     '# このファイルにパスワードは入っていません。中身（PAYLOAD）は書き換えないでください。',

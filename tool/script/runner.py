@@ -46,11 +46,19 @@ class MetabaseError(Exception):
 
 
 class Metabase:
-    def __init__(self, url, headers):
+    def __init__(self, url, headers, secrets=None):
         self.url = url.rstrip("/")
         self.headers = headers
+        # エラー文から伏せる値（パスワード・API キー・セッション）。名前は何でもよい
+        self.secrets = dict(secrets or {})
 
     def call(self, method, path, body=None):
+        try:
+            return self._call(method, path, body)
+        except MetabaseError as e:
+            raise MetabaseError(mask_secrets(str(e), self.secrets), e.status)
+
+    def _call(self, method, path, body=None):
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers = dict(self.headers)
         if body is not None:
@@ -78,7 +86,10 @@ class Metabase:
             raise MetabaseError("{} {} が失敗しました（{}）：{}".format(method, path, e.code, msg), e.code)
         except (urllib.error.URLError, OSError) as e:
             raise MetabaseError("{} {} を送れませんでした（{}）。Metabase に反映されたかは分かりません".format(method, path, err_text(e)))
-        return json.loads(text) if text else None
+        try:
+            return json.loads(text) if text else None
+        except ValueError:
+            raise MetabaseError("{} {} の応答が JSON ではありません：{}".format(method, path, text[:300]))
 
     def run_card(self, card_id):
         try:
@@ -91,31 +102,50 @@ class Metabase:
             return {"status": "error", "rowCount": 0, "error": str(e)}
 
 
-def connect(url):
-    """環境変数でつなぐ。MB_API_KEY があれば API キー（v0.49 以降）、なければ MB_USER・MB_PASSWORD でログインする"""
+def connect(url, secrets):
+    """環境変数でつなぐ。MB_API_KEY があれば API キー（v0.49 以降）、なければ MB_USER・MB_PASSWORD でログインする。
+    つないだら、だれでつないだか（GET /api/user/current）を読み、管理者でなければ止める（S13）"""
     key = os.environ.get("MB_API_KEY")
     if key:
-        return Metabase(url, {"x-api-key": key}), {"via": "api-key", "label": os.environ.get("MB_API_KEY_LABEL", "（API キー）")}
-    user, password = os.environ.get("MB_USER"), os.environ.get("MB_PASSWORD")
-    if not user or not password:
-        raise Refused("環境変数 MB_USER と MB_PASSWORD（作業用管理者のメールアドレスとパスワード）を設定してください")
-    anon = Metabase(url, {})
+        mb = Metabase(url, {"x-api-key": key}, dict(secrets, MB_API_KEY=key))
+    else:
+        user, password = os.environ.get("MB_USER"), os.environ.get("MB_PASSWORD")
+        if not user or not password:
+            raise Refused("環境変数 MB_USER と MB_PASSWORD（作業用管理者のメールアドレスとパスワード）を設定してください")
+        anon = Metabase(url, {}, dict(secrets, MB_PASSWORD=password))
+        try:
+            r = anon.call("POST", "/api/session", {"username": user, "password": password})
+        except MetabaseError as e:
+            if e.status in (400, 401):
+                raise Refused("ログインできませんでした。MB_USER と MB_PASSWORD を確かめてください（何度も間違えると、しばらくログインできなくなります）")
+            raise
+        if not isinstance(r, dict) or not r.get("id"):
+            raise Refused("ログインの応答にセッション ID がありません")
+        mb = Metabase(url, {"X-Metabase-Session": r["id"]}, dict(anon.secrets, session=str(r["id"])))
     try:
-        r = anon.call("POST", "/api/session", {"username": user, "password": password})
-    except MetabaseError as e:
-        if e.status in (400, 401):
-            raise Refused("ログインできませんでした。MB_USER と MB_PASSWORD を確かめてください（何度も間違えると、しばらくログインできなくなります）")
+        # site-uuid（GET /api/session/properties）は、つながっていなくても読めるので、ここでつながったかを確かめる
+        try:
+            u = mb.call("GET", "/api/user/current")
+        except MetabaseError as e:
+            if key and e.status in (401, 403):
+                raise Refused("API キーでつなげませんでした。MB_API_KEY を確かめてください")
+            raise
+        if not isinstance(u, dict) or not u.get("is_superuser"):
+            raise Refused("管理者ではありません。管理者グループのアカウントでつないでください")
+    except (Refused, MetabaseError):
+        logout(mb)
         raise
-    if not r or not r.get("id"):
-        raise Refused("ログインの応答にセッション ID がありません")
-    return Metabase(url, {"X-Metabase-Session": r["id"]}), {"via": "session", "email": user}
+    if key:
+        label = u.get("common_name") or u.get("email") or os.environ.get("MB_API_KEY_LABEL") or "API キー"
+        return mb, {"via": "api-key", "label": label}
+    return mb, {"via": "session", "email": u.get("email") or os.environ.get("MB_USER")}
 
 
 def logout(mb):
     if "X-Metabase-Session" in mb.headers:
         try:
             mb.call("DELETE", "/api/session")
-        except MetabaseError:
+        except (MetabaseError, OSError):
             pass  # 期限が来れば消える
 
 
@@ -247,6 +277,8 @@ def contains(actual, expected, loose=1, absent=(), depth=0):
     if _is_matcher(expected, "$ci"):
         return isinstance(actual, str) and isinstance(expected["$ci"], str) and actual.lower() == expected["$ci"].lower()
     if _is_matcher(expected, "$any"):
+        if not isinstance(expected["$any"], list):
+            return False
         if actual is _MISSING:
             return None in expected["$any"]
         return any(_same_prim(x, actual) for x in expected["$any"])
@@ -258,7 +290,7 @@ def contains(actual, expected, loose=1, absent=(), depth=0):
         ids = [_id_of(e) for e in expected]
         by_id = len(expected) > 0 and all(isinstance(i, (int, str)) and not isinstance(i, bool) for i in ids) and len(set(ids)) == len(ids)
         if by_id:
-            return all(contains(next((a for a in actual if _id_of(a) == _id_of(e)), _MISSING), e, loose, absent, depth) for e in expected)
+            return all(contains(next((a for a in actual if _same_prim(_id_of(a), _id_of(e))), _MISSING), e, loose, absent, depth) for e in expected)
         return all(contains(actual[i], e, loose, absent, depth) for i, e in enumerate(expected))
     if isinstance(expected, dict):
         if not isinstance(actual, dict):
@@ -348,7 +380,7 @@ def run_plan(mb, plan, before, secrets, state):
             if is_ref(item["id"]):
                 try:
                     v = resolve_refs(item["id"], results)
-                    item["id"] = v if isinstance(v, (int, str)) else "-"
+                    item["id"] = v if isinstance(v, (int, str)) and not isinstance(v, bool) else "-"
                 except ValueError:
                     item["id"] = "-"
         skip = skip_reason(s, results, keys)
@@ -429,19 +461,35 @@ def site_label(site):
 def check_site(mb, site):
     """つないだ Metabase が計画のサイトと同じかを確かめる（F-6・S12）"""
     props = mb.call("GET", "/api/session/properties") or {}
-    uuid = props.get("site-uuid") or ""
+    uuid = props.get("site-uuid") or None
     if site.get("uuid"):
         if not uuid:
-            raise Refused("つないだ Metabase の site-uuid が取れないので、計画のサイト {} と同じか確かめられません。何も送りません".format(site_label(site)))
+            raise Refused("つないだ Metabase の site-uuid が取れないので、計画のサイト {} と同じか確かめられません".format(site_label(site)))
         if uuid != site["uuid"]:
-            raise Refused("つないだ Metabase は、計画のサイト {} とは別の Metabase です（site-uuid が違います）。何も送りません".format(site_label(site)))
+            raise Refused("つないだ Metabase は、計画のサイト {} とは別の Metabase です（site-uuid が違います）".format(site_label(site)))
     elif mb.url.rstrip("/") != site["url"].rstrip("/"):
-        raise Refused("つないだ URL（{}）が、計画のサイト {} の URL と違います。何も送りません".format(mb.url, site_label(site)))
+        raise Refused("つないだ URL（{}）が、計画のサイト {} の URL と違います".format(mb.url, site_label(site)))
     return uuid
 
 
+def same_site(a, b):
+    """同じサイトか（core/guards.ts の sameSite と同じ）。どちらにも site-uuid があれば site-uuid で、なければ URL で決める"""
+    if not a.get("url") or not b.get("url"):
+        return False
+    if a.get("uuid") and b.get("uuid"):
+        return a["uuid"] == b["uuid"]
+    return a["url"].rstrip("/") == b["url"].rstrip("/")
+
+
+def check_records_dir(records_dir):
+    if not os.path.isdir(records_dir):
+        raise Refused("実行記録を置くフォルダ {} がありません".format(records_dir))
+    if not os.access(records_dir, os.W_OK):
+        raise Refused("実行記録を置くフォルダ {} に書き込めません".format(records_dir))
+
+
 def previous_runs(records_dir, payload, uuid):
-    """同じ計画を同じサイトで送った記録（二重実行の防止）"""
+    """同じ計画を同じサイトで、同じ種類（付け替え・元に戻す・登録）で送った記録（二重実行の防止）"""
     found = []
     for path in sorted(glob.glob(os.path.join(records_dir, "*.json"))):
         try:
@@ -449,10 +497,9 @@ def previous_runs(records_dir, payload, uuid):
                 r = json.load(f)
         except (OSError, ValueError):
             continue
-        if not isinstance(r, dict) or r.get("kind") != RESULT_KIND or r.get("planId") != payload["planId"]:
+        if not isinstance(r, dict) or r.get("kind") != RESULT_KIND or r.get("planId") != payload["planId"] or r.get("purpose") != payload["purpose"]:
             continue
-        same_site = (r.get("site") or {}).get("uuid") == uuid if uuid else (r.get("site") or {}).get("url") == payload["site"]["url"]
-        if same_site:
+        if same_site(r.get("site") or {}, {"uuid": uuid, "url": payload["site"]["url"]}):
             found.append(path)
     return found
 
@@ -506,10 +553,18 @@ def main(argv=None):
         print("止めました：パスワードの環境変数 {} を設定してください（何も送っていません）".format("、".join(missing)), file=sys.stderr)
         return 2
     secrets = {n: os.environ[n] for n in names}
+    # エラー文から伏せる値。計画のパスワードに、つなぐときのパスワード・API キー・セッションを足していく
+    masked = dict(secrets)
+    for n in ("MB_PASSWORD", "MB_API_KEY"):
+        if os.environ.get(n):
+            masked[n] = os.environ[n]
 
     mb = None
+    state = {"stop": False, "writing": False}
     try:
-        mb, executor = connect(url)
+        check_records_dir(records_dir)
+        mb, executor = connect(url, secrets)
+        masked.update(mb.secrets)
         uuid = check_site(mb, site)
         prev = previous_runs(records_dir, payload, uuid)
         if prev:
@@ -518,9 +573,7 @@ def main(argv=None):
         if typed is None:
             typed = input("書き込む先のサイト名を打ってください（{}）：".format(site["name"])).strip()
         if typed != site["name"]:
-            raise Refused("サイト名が違います（打ったもの：{}）。何も送りません".format(typed))
-
-        state = {"stop": False}
+            raise Refused("サイト名が違います（打ったもの：{}）".format(typed))
 
         def on_sigint(_sig, _frame):
             if state["stop"]:
@@ -529,9 +582,19 @@ def main(argv=None):
             print("\n止めます。いま送っている呼び出しが終わったら止めます（もう一度押すと、すぐに止めます）", flush=True)
 
         signal.signal(signal.SIGINT, on_sigint)
-        print("送る前の実行：{} 件".format(len(plan["runAfter"]["cards"])), flush=True)
-        before = run_cards(mb, plan["runAfter"]["cards"], "前の実行", state)
+        cards = plan["runAfter"]["cards"]
+        if payload["purpose"] == "rollback":
+            # 元に戻すときの「前」は、記録にある書き換える前の実行結果（画面の rollback と同じ。直前には実行しない）
+            before = {int(k): v for k, v in (payload.get("before") or {}).items()}
+        else:
+            print("送る前の実行：{} 件".format(len(cards)), flush=True)
+            before = run_cards(mb, cards, "前の実行", state)
+        state["writing"] = True
         log = run_plan(mb, plan, before, secrets, state)
+        if log["stopped"] and len(log["items"]) == 0:
+            # まだ何も書き込んでいないので、記録は書かずにやり直せるようにする（画面と同じ）
+            print("書き込む前に止めました。何も書き込んでいません", file=sys.stderr)
+            return 130
         path = write_record(records_dir, payload, uuid, executor, log)
         failed = [i for i in log["items"] if not i["ok"]]
         skipped = [i for i in log["items"] if i.get("done")]
@@ -544,13 +607,16 @@ def main(argv=None):
             return 130
         return 1 if failed else 0
     except Refused as e:
-        print("止めました：{}".format(e), file=sys.stderr)
+        print("止めました：{}。何も送っていません".format(e), file=sys.stderr)
         return 2
-    except (MetabaseError, EOFError) as e:
-        print("止めました：{}".format(err_text(e)), file=sys.stderr)
-        return 2
+    except (MetabaseError, EOFError, OSError) as e:
+        print("止めました：{}{}".format(mask_secrets(err_text(e), masked), "" if state["writing"] else "。何も送っていません"), file=sys.stderr)
+        return 1 if state["writing"] else 2
     except KeyboardInterrupt:
-        print("\nすぐに止めました。送っている途中の呼び出しが Metabase に反映されたかは分かりません。実行記録は書いていません。もう一度流すと、済んでいるものを飛ばして続きから送ります", file=sys.stderr)
+        if not state["writing"]:
+            print("\n送る前に止めました。何も送っていません", file=sys.stderr)
+        else:
+            print("\nすぐに止めました。送っている途中の呼び出しが Metabase に反映されたかは分かりません。実行記録は書いていません。もう一度流すと、済んでいるものを飛ばして続きから送ります", file=sys.stderr)
         return 130
     finally:
         if mb is not None:

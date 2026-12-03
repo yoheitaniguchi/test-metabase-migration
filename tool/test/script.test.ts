@@ -2,8 +2,8 @@
 // 書き出したスクリプトを、偽の Metabase（HTTP で答える memApi）に対して実際に python3 で流し、
 // 画面の実行器（runPlan）と同じ呼び出しを同じ順に送ること、送る前の確かめ（サイト・二重実行・サイト名・パスワード）を確かめる
 
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
+import { execFile, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +12,9 @@ import { execute, runPlan } from '../src/api/executor';
 import { makeBackup, parseBackup, sitePlanId, type ExecutionLog } from '../src/core/backup';
 import { buildExecutionPlan, buildRollbackPlan, contains, maskSecrets, type ExecutionPlan } from '../src/core/execplan';
 import { buildRegistrationPlan, parseDefinitions, planRegistration } from '../src/core/register';
-import { buildScript, scriptPayload, secretNamesOf } from '../src/core/script';
+import { buildScript, scriptLeak, scriptPayload, secretNamesOf } from '../src/core/script';
 import { sitePlanOf } from '../src/core/sitePlan';
-import type { Json, JsonObject } from '../src/core/types';
+import type { Json, JsonObject, RunResult } from '../src/core/types';
 import { memApi, writes } from './memApi';
 import { NEW_DB, opts, site, SITE, switchPlan } from './planFixture';
 
@@ -25,8 +25,19 @@ const AT = new Date('2026-12-03T00:00:00Z');
 type Mem = ReturnType<typeof memApi>;
 let server: Server;
 let base = '';
-let current: { api: Mem; uuid: string; fail?: (m: string, p: string, b: JsonObject | undefined) => string | null } | null = null;
+let current: {
+  api: Mem;
+  uuid: string;
+  fail?: (m: string, p: string, b: JsonObject | undefined) => string | null;
+  onCall?: (m: string, p: string) => Promise<void> | void; // 呼び出しが届いたとき（Ctrl-C を送るのに使う）
+} | null = null;
 const sessions: string[] = [];
+// API キー（実機の v0.49 以降と同じく x-api-key で渡す）と、そのキーの実行者
+const KEYS: Record<string, JsonObject> = {
+  'good-key': { id: 9, email: 'api-key-user@example.com', common_name: '移行用キー', is_superuser: true },
+  'user-key': { id: 10, email: 'viewer@example.com', common_name: '閲覧用キー', is_superuser: false },
+};
+const ADMIN = { id: 1, email: 'admin@example.com', common_name: '管理者', is_superuser: true };
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -46,12 +57,17 @@ beforeAll(async () => {
           sessions.push('s1');
           return send(200, { id: 's1' });
         }
-        if (req.headers['x-metabase-session'] !== 's1') return send(401, 'Unauthenticated');
+        const key = req.headers['x-api-key'];
+        const user = req.headers['x-metabase-session'] === 's1' ? ADMIN : typeof key === 'string' ? KEYS[key] : undefined;
+        // 実機（v0.48）と同じく、サイトの情報はつながっていなくても読めるが、site-uuid はつながっているときだけ入る
+        if (path === '/api/session/properties') return send(200, user ? { 'site-uuid': current!.uuid } : {});
+        if (!user) return send(401, 'Unauthenticated');
         if (m === 'DELETE' && path === '/api/session') {
           sessions.pop();
           return send(204, undefined);
         }
-        if (path === '/api/session/properties') return send(200, { 'site-uuid': current!.uuid });
+        if (m === 'GET' && path === '/api/user/current') return send(200, user);
+        await current!.onCall?.(m, path);
         const q = path.match(/^\/api\/card\/(\d+)\/query$/);
         if (m === 'POST' && q) return send(202, { status: 'completed', row_count: 1 });
         const fail = current!.fail?.(m, path, body);
@@ -71,6 +87,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), 'mb-script-'));
   dirs.push(d);
@@ -78,18 +95,25 @@ const tmp = () => {
 };
 
 // スクリプトを書き出して python3 で流す
-async function runScript(plan: ExecutionPlan, o: { dir?: string; args?: string[]; env?: Record<string, string>; planId?: string; siteInfo?: typeof SITE_INFO } = {}) {
+let child: ChildProcess | null = null;
+async function runScript(
+  plan: ExecutionPlan,
+  o: { dir?: string; args?: string[]; env?: Record<string, string | undefined>; planId?: string; before?: Map<number, RunResult>; input?: string } = {},
+) {
   const dir = o.dir ?? tmp();
   const file = join(dir, 'run.py');
-  writeFileSync(file, buildScript({ plan, site: { ...(o.siteInfo ?? SITE_INFO), url: base }, createdAt: AT, ...(o.planId ? { planId: o.planId } : {}) }));
-  const env = { PATH: process.env['PATH'] ?? '', MB_USER: 'admin@example.com', MB_PASSWORD: 'admin-pass', ...o.env };
+  writeFileSync(file, buildScript({ plan, site: { ...SITE_INFO, url: base }, createdAt: AT, ...(o.planId ? { planId: o.planId } : {}), ...(o.before ? { before: o.before } : {}) }));
+  const env = Object.fromEntries(
+    Object.entries({ PATH: process.env['PATH'] ?? '', MB_USER: 'admin@example.com', MB_PASSWORD: 'admin-pass', ...o.env }).filter((x): x is [string, string] => x[1] !== undefined),
+  );
   return new Promise<{ code: number; out: string; err: string; dir: string; record: (JsonObject & { results: ExecutionLog }) | null }>((resolve) => {
-    execFile('python3', [file, ...(o.args ?? ['--site', SITE.name])], { env, timeout: 30000 }, (error, out, err) => {
+    child = execFile('python3', [file, ...(o.args ?? ['--site', SITE.name])], { env, timeout: 30000 }, (error, out, err) => {
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
       const rec = readdirSync(dir).filter((f) => f.startsWith('script-result-'));
       const record = rec.length > 0 ? (JSON.parse(readFileSync(join(dir, rec.at(-1)!), 'utf8')) as JsonObject & { results: ExecutionLog }) : null;
       resolve({ code, out, err, dir, record });
     });
+    child.stdin!.end(o.input ?? '');
   });
 }
 
@@ -109,6 +133,19 @@ describe('書き出したスクリプトの形', () => {
     expect(p.plan).toEqual(plan);
     expect(p.planId).toMatch(/^[0-9a-f]{14}$/);
     expect(scriptPayload({ plan, site: SITE_INFO, createdAt: AT, planId: 'x' }).planId).toBe('x');
+    expect(scriptPayload({ plan, site: SITE_INFO, createdAt: AT, before: new Map([[10, { status: 'completed', rowCount: 3 }]]) }).before).toEqual({
+      '10': { status: 'completed', rowCount: 3 },
+    });
+  });
+
+  it('生のパスワードや、資格情報の入った URL は書き出さない', () => {
+    expect(scriptLeak({ plan, site: SITE_INFO })).toBeNull();
+    expect(scriptLeak({ plan, site: { ...SITE_INFO, url: 'http://u:p@localhost:3000' } })).toContain('URL');
+    const raw: ExecutionPlan = {
+      ...plan,
+      steps: [{ key: 'db', phase: '登録', request: { method: 'POST', path: ['/api/database'], body: { details: { host: 'h', password: 'raw' } } } } as unknown as ExecutionPlan['steps'][number]],
+    };
+    expect(() => buildScript({ plan: raw, site: SITE_INFO, createdAt: AT })).toThrow('password');
   });
 
   it('パスワードは入れず、置き場の名前だけを入れる', () => {
@@ -168,6 +205,8 @@ describe('スクリプトを流す（python3）', () => {
     const other = await runScript(plan);
     expect(other.code).toBe(2);
     expect(other.err).toContain('別の Metabase です（site-uuid が違います）');
+    expect(current.api.calls).toEqual([]);
+    expect(other.record).toBeNull();
     current = { api: site(), uuid: SITE.uuid };
     const typo = await runScript(plan, { args: ['--site', 'test-site-2'] });
     expect(typo.code).toBe(2);
@@ -200,10 +239,27 @@ describe('スクリプトを流す（python3）', () => {
     const screen = clone();
     await runPlan(screen, rp, new Map(), opts);
     current = { api: clone(), uuid: SITE.uuid };
-    const r = await runScript(rp, { planId: sitePlanId(sitePlanOf({ oldDb: { id: 2, name: 'a' }, newDb: { id: NEW_DB, name: 'b' }, plan })) });
+    // 付け替えと同じ planId を渡す。同じフォルダに付け替えの記録があっても、種類が違うので止めない
+    const planId = sitePlanId(sitePlanOf({ oldDb: { id: 2, name: 'a' }, newDb: { id: NEW_DB, name: 'b' }, plan }));
+    const dir = tmp();
+    writeFileSync(
+      join(dir, 'script-result-test-site-1-execute-20261203-000000.json'),
+      JSON.stringify({ kind: 'metabase-script-result', version: 1, site: { name: SITE.name, uuid: SITE.uuid, url: base }, purpose: 'execute', planId }),
+    );
+    // 「前」は記録にある書き換える前の実行結果。直前には質問を実行しない（画面の rollback と同じ）
+    expect(rp.runAfter.cards.length).toBeGreaterThan(0);
+    const before = new Map(rp.runAfter.cards.map((c) => [c.id, { status: 'completed', rowCount: 1 } as RunResult]));
+    const r = await runScript(rp, { planId, dir, before });
+    expect(r.err).toBe('');
     expect(r.code).toBe(0);
     expect(sent(current.api)).toEqual(sent(screen));
     expect(r.record!.purpose).toBe('rollback');
+    expect(r.out).not.toContain('前の実行');
+    expect(r.record!.results.runs.map((x) => x.same)).toEqual(rp.runAfter.cards.map(() => true));
+    // 元に戻すをもう一度流すと、こんどは止める
+    const again = await runScript(rp, { planId, dir, before });
+    expect(again.code).toBe(2);
+    expect(again.err).toContain('この計画は、このサイトでもう送っています');
   });
 
   it('登録：パスワードは環境変数から読み、なければ何も送らない。Metabase のエラー文に入っていても記録と画面では伏せる', async () => {
@@ -241,6 +297,100 @@ describe('スクリプトを流す（python3）', () => {
   });
 });
 
+describe('スクリプトを流す：つなぎ方と止め方', () => {
+  const plan = () => buildExecutionPlan(switchPlan(), NEW_DB);
+  const noUser = { MB_USER: undefined, MB_PASSWORD: undefined };
+
+  it('API キーでつなぐ。実行者はキーの名前。キーがエラー文に入っていても伏せる', async () => {
+    current = { api: site(), uuid: SITE.uuid, fail: (m, p) => (m === 'PUT' && p.startsWith('/api/card/') ? 'キー good-key では断ります' : null) };
+    const r = await runScript(plan(), { env: { ...noUser, MB_API_KEY: 'good-key' } });
+    expect(r.code).toBe(1);
+    expect(r.record).toMatchObject({ executor: { via: 'api-key', label: '移行用キー' } });
+    expect(JSON.stringify(r.record) + r.out + r.err).not.toContain('good-key');
+    expect(JSON.stringify(r.record)).toContain('キー **** では断ります');
+  });
+
+  it('API キーが違う、管理者でない、MB_USER がないときは、何も送らない', async () => {
+    for (const [env, msg] of [
+      [{ ...noUser, MB_API_KEY: 'bad-key' }, 'API キーでつなげませんでした'],
+      [{ ...noUser, MB_API_KEY: 'user-key' }, '管理者ではありません'],
+      [noUser, 'MB_USER と MB_PASSWORD'],
+    ] as const) {
+      current = { api: site(), uuid: SITE.uuid };
+      const r = await runScript(plan(), { env });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain(msg);
+      expect(current.api.calls).toEqual([]);
+      expect(r.record).toBeNull();
+    }
+  });
+
+  it('記録のフォルダがなければ、何も送らない', async () => {
+    current = { api: site(), uuid: SITE.uuid };
+    const r = await runScript(plan(), { args: ['--site', SITE.name, '--records', join(tmp(), 'nothing')] });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('実行記録を置くフォルダ');
+    expect(current.api.calls).toEqual([]);
+  });
+
+  it('サイト名を打ってもらう。違う名前や、何も打たずに終えたときは送らない', async () => {
+    for (const [input, code] of [
+      ['test-site-2\n', 2],
+      ['', 2],
+      [`${SITE.name}\n`, 0],
+    ] as const) {
+      current = { api: site(), uuid: SITE.uuid };
+      const r = await runScript(plan(), { args: [], input });
+      expect(r.code).toBe(code);
+      if (code === 2) {
+        expect(r.err).toContain('何も送っていません');
+        expect(current.api.calls).toEqual([]);
+      }
+    }
+  });
+
+  it('Ctrl-C：送っている途中なら、いまの呼び出しが終わったところで止め、そこまでの記録を書く', async () => {
+    let sent1 = false;
+    current = {
+      api: site(),
+      uuid: SITE.uuid,
+      onCall: async (m) => {
+        if (m !== 'PUT' || sent1) return;
+        sent1 = true;
+        child!.kill('SIGINT');
+        await new Promise((r) => setTimeout(r, 300));
+      },
+    };
+    const r = await runScript(plan());
+    expect(r.code).toBe(130);
+    expect(r.record!.results.stopped).toBe(true);
+    expect(r.record!.results.items.length).toBeGreaterThan(0);
+    expect(r.record!.results.items.length).toBeLessThan(r.record!.results.total ?? 0);
+    expect(writes(current.api.calls)).toHaveLength(1);
+    expect(sessions).toEqual([]);
+  });
+
+  it('Ctrl-C：書き込む前なら、記録を書かない（もう一度流せる）', async () => {
+    let sent1 = false;
+    current = {
+      api: site(),
+      uuid: SITE.uuid,
+      onCall: async (_m, p) => {
+        if (!p.endsWith('/query') || sent1) return;
+        sent1 = true;
+        child!.kill('SIGINT');
+        await new Promise((r) => setTimeout(r, 300));
+      },
+    };
+    const r = await runScript(plan());
+    expect(r.code).toBe(130);
+    expect(r.err).toContain('書き込む前に止めました');
+    expect(r.record).toBeNull();
+    expect(writes(current.api.calls)).toEqual([]);
+    expect(sessions).toEqual([]);
+  });
+});
+
 describe('Python の実行部分は、TypeScript と同じに比べる', () => {
   // 比べ方（contains）と、パスワードの伏せ方（maskSecrets）を、同じ例で両方に当てる
   const cases: { actual: Json; expected: Json; loose: number; absent?: string[] }[] = [
@@ -262,6 +412,8 @@ describe('Python の実行部分は、TypeScript と同じに比べる', () => {
     { actual: {}, expected: { p: { $any: [5432, null] } }, loose: 1 },
     { actual: { p: null }, expected: { p: { $any: [5432, null] } }, loose: 1 },
     { actual: { p: 1 }, expected: { p: { $any: [5432, null] } }, loose: 1 },
+    { actual: { p: 5 }, expected: { p: { $any: 5 } }, loose: 1 },
+    { actual: { d: [{ id: true }] }, expected: { d: [{ id: 1 }] }, loose: 2 },
     { actual: { g: { '3': { '5': { data: { native: 'write' }, download: 'x' } } } }, expected: { g: { '3': { '6': { data: { native: 'none' } } } } }, loose: 3, absent: ['none', 'no'] },
     { actual: { g: { '3': { '5': { data: { native: 'write' } } } } }, expected: { g: { '3': { '5': { data: { native: 'none' } } } } }, loose: 3, absent: ['none', 'no'] },
     { actual: { g: { '3': { '5': { data: { native: 'write', schemas: 'none' } } } } }, expected: { g: { '3': { '5': { data: { native: 'write' } } } } }, loose: 3, absent: ['none', 'no'] },

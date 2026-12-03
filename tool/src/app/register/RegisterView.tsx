@@ -85,9 +85,14 @@ export function RegisterView({
     const f = input.files?.[0];
     input.value = ''; // 同じファイルを直して読み直しても読み込めるように
     if (!f) return;
+    // 前の定義ファイルのために入れたもの（パスワード・サイト名）と、前の知らせは持ち越さない（K-3・F-6）
     setLoadError([]);
     setFile(null);
     setConfirm('');
+    setPasswords({});
+    setSiteTyped('');
+    setError('');
+    setNotice('');
     try {
       const defs = parseDefinitions(JSON.parse(await readFileText(f)));
       setFile({ name: f.name, defs });
@@ -119,12 +124,14 @@ export function RegisterView({
       const live = await siteInfo(amb, site.name);
       const moved = liveSiteStop(site, siteUuid, live.uuid ?? '');
       if (moved) throw new Error(moved);
+      // 実行者も送る前に取る（送ったあとの読み取りが失敗して、登録の結果と記録を失わないように。F-8）
+      const executor = await executorOf(amb);
       const { plan, log } = await executeRegistration(amb, file.defs, site.name, rp, secrets, o);
       if (log.stopped && log.items.length === 0) {
         setNotice('登録する前に止めました。何も登録していません。');
         return;
       }
-      const record = makeRegistrationRecord(plan, currentSite(site, siteUuid), await executorOf(mb), log, new Date());
+      const record = makeRegistrationRecord(plan, currentSite(site, siteUuid), executor, log, new Date());
       setResult({ record, saved: false });
       onRegistered();
     } catch (e) {
@@ -269,18 +276,22 @@ export function RegisterView({
             <thead>
               <tr>
                 <th>名前</th>
+                <th>判定</th>
+                <th>理由</th>
                 <th>種類</th>
                 <th>接続先</th>
                 <th>ユーザー名</th>
                 <th>パスワードの置き場</th>
-                <th>判定</th>
-                <th>理由</th>
               </tr>
             </thead>
             <tbody>
               {rp.rows.map((r) => (
                 <tr key={r.def.name}>
                   <td>{r.def.name}</td>
+                  <td>
+                    <Badge tone={r.action === 'register' ? 'info' : r.action === 'skip' ? 'ok' : 'bad'}>{actionLabel[r.action]}</Badge>
+                  </td>
+                  <td className="small reason">{r.reason}</td>
                   <td className="small">{ENGINES[r.def.engine].label}</td>
                   <td className="small">
                     {r.def.host}:{r.def.port} / {r.def.dbname}
@@ -288,15 +299,11 @@ export function RegisterView({
                   </td>
                   <td className="small">{r.def.user}</td>
                   <td className="small">{r.def.passwordEnv}</td>
-                  <td>
-                    <Badge tone={r.action === 'register' ? 'info' : r.action === 'skip' ? 'ok' : 'bad'}>{actionLabel[r.action]}</Badge>
-                  </td>
-                  <td className="small">{r.reason}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {dry && <DryRun plan={dry} />}
+          {dry && dry.steps.length > 0 && <DryRun plan={dry} />}
           {toRegister(rp).length > 0 && rp.stops.length === 0 && (
             <ol className="steps-list">
               <li>

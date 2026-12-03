@@ -396,7 +396,7 @@ function ConnectPanel({
             {s}
           </Notice>
         ))}
-        {r.stops.length === 0 && <Notice tone="ok">このサイトで作業できます。「データソースの付け替え」へ進んでください。</Notice>}
+        {r.stops.length === 0 && <Notice tone="ok">このサイトで作業できます。「データソースの一括登録」か「データソースの付け替え」へ進んでください。</Notice>}
         {blocked && <Notice tone="bad">{blocked}</Notice>}
         <div className="actions">
           <button onClick={onLogout} disabled={disabled}>

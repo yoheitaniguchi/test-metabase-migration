@@ -83,12 +83,22 @@ export function fillSecrets(v: Json, secrets: Record<string, string>): Json {
   return v;
 }
 
-// 知らせる文や記録に、パスワードの値が混ざらないようにする（Metabase のエラー文に入っていても伏せる）
-export const maskSecrets = (text: string, secrets: Record<string, string>) =>
-  Object.values(secrets)
-    .filter((x) => x.length > 0)
-    .sort((a, b) => b.length - a.length)
-    .reduce((t, x) => t.split(x).join('****'), text);
+// 知らせる文や記録に、パスワードの値が混ざらないようにする（Metabase のエラー文に入っていても伏せる）。
+// そのままの値のほか、JSON の文字列にしたもの（" や \ がエスケープされる）と URL エンコードしたものも伏せる。
+// エラー文は Metabase の口（api/metabase.ts）で切り詰めてあるので、末尾が値の先頭の一部で終わっていれば、それも伏せる
+export function maskSecrets(text: string, secrets: Record<string, string>): string {
+  const forms = [
+    ...new Set(Object.values(secrets).flatMap((x) => (x.length > 0 ? [x, JSON.stringify(x).slice(1, -1), encodeURIComponent(x)] : []))),
+  ].sort((a, b) => b.length - a.length);
+  let t = forms.reduce((s, x) => s.split(x).join('****'), text);
+  for (const x of forms)
+    for (let n = Math.min(x.length - 1, t.length); n >= 1; n--)
+      if (t.endsWith(x.slice(0, n))) {
+        t = `${t.slice(0, t.length - n)}****`;
+        break;
+      }
+  return t;
+}
 
 export const isRef = (x: unknown): x is Ref =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);

@@ -213,3 +213,80 @@ describe('登録の実行計画と記録', () => {
     expect(log.items).toEqual([]);
   });
 });
+
+describe('境界の場合（レビューで足したもの）', () => {
+  it('伏せ字：JSON のエスケープ・URL エンコード・切り詰めた末尾も伏せる', () => {
+    const pw = 'a"b\\c/d?e';
+    expect(maskSecrets(`errors: {"password":${JSON.stringify(pw)}}`, { X: pw })).toBe('errors: {"password":"****"}');
+    expect(maskSecrets(`jdbc:postgresql://h/d?password=${encodeURIComponent(pw)}&x=1`, { X: pw })).toBe('jdbc:postgresql://h/d?password=****&x=1');
+    // Metabase の口で 300 文字に切り詰め、値の途中で終わったもの
+    expect(maskSecrets(`接続できません：password ${PASS.slice(0, 7)}`, { X: PASS })).toBe('接続できません：password ****');
+    expect(maskSecrets('値を含まない文', { X: PASS })).toBe('値を含まない文');
+  });
+
+  it('パスワードが渡されていなければ、Metabase に送らずに失敗として残す', async () => {
+    const rp = planRegistration(parseDefinitions(file([def()])), 'test-site-1', site);
+    const api = fakeApi({ 'POST /api/database': () => ({ id: 1 }) });
+    const log = await runPlan(api, buildRegistrationPlan(rp), new Map(), opts, {});
+    expect(api.calls).toEqual([]);
+    expect(log.items).toEqual([{ kind: 'データソース', id: '-', name: '新4（会計）', ok: false, error: 'パスワード（MB_DB_PASSWORD）が渡されていないので、送れません' }]);
+  });
+
+  it('定義ファイル：_comment は一番上だけ。パスワードらしい名前・ポートの文字列・ssl の null は読まない', () => {
+    expect(problems(file([def()], { _comment: 'メモ' }))).toEqual([]);
+    expect(problems(file([def({ _comment: 'x' })]))).toEqual(['1 件目に使わない項目「_comment」があります']);
+    const p = problems(file([def({ secret: 1, apiToken: 2, key: 3, port: '5432', ssl: null })]));
+    expect(p.filter((x) => x.includes('パスワードは定義ファイルに書かず'))).toHaveLength(3);
+    expect(p).toContain('1 件目「新4（会計）」のポート（port）は 1〜65535 の数にしてください');
+    expect(p).toContain('1 件目「新4（会計）」の ssl は true か false にしてください');
+    expect(problems(file([def({ port: 70000 })]))).toEqual(['1 件目「新4（会計）」のポート（port）は 1〜65535 の数にしてください']);
+  });
+
+  it('突き合わせ：接続先の読めない同じ名前は止め、種類が違えば別の接続先とみなす', () => {
+    const f = parseDefinitions(file([def({ name: 'Sample Database' }), def({ name: '新1 の MySQL', engine: 'mysql', host: 'data-new-1', dbname: 'data_new_1', port: 5432 })]));
+    const rp = planRegistration(f, 'test-site-1', site);
+    expect(rp.rows.map((r) => r.action)).toEqual(['stop', 'register']);
+  });
+
+  it('突き合わせ：同じ接続先が 2 件登録済みでも、同じ名前のものを登録済みとみなす。別のものに当たれば理由に出す', () => {
+    const dup = [db(5, '旧別名', 'data-new-1', 'data_new_1'), db(6, '新1（販売）', 'data-new-1', 'data_new_1'), db(7, '新9', 'other', 'other')];
+    const f = parseDefinitions(file([def({ name: '新1（販売）', host: 'data-new-1', dbname: 'data_new_1' }), def({ name: '新9', host: 'data-new-1', dbname: 'data_new_1', port: 5433 }), def({ name: '新9b', host: 'data-new-2', dbname: 'x' })]));
+    const rp = planRegistration(f, 'test-site-1', dup);
+    expect(rp.rows[0]).toMatchObject({ action: 'skip', reason: '同じ名前・同じ接続先で登録済みです（ID 6）' });
+    expect(rp.rows[1]!.action).toBe('stop');
+    const f2 = parseDefinitions(file([def({ name: '新9', host: 'data-new-1', dbname: 'data_new_1' })]));
+    expect(planRegistration(f2, 'test-site-1', dup).rows[0]!.reason).toBe(
+      '同じ名前のデータソース（ID 7）が、別の接続先を指しています（この接続先は「旧別名」ID 5 として登録済み）。名前を変えるか、登録済みのものを確かめてください',
+    );
+  });
+
+  it('飛ばすとき、登録済みのもののユーザー名・ssl が違えば知らせる', () => {
+    const other: Database[] = [{ id: 5, name: '新1（販売）', engine: 'postgres', details: { host: 'data-new-1', port: 5432, dbname: 'data_new_1', user: 'admin', ssl: true } }];
+    const f = parseDefinitions(file([def({ name: '新1（販売）', host: 'data-new-1', dbname: 'data_new_1' })]));
+    expect(planRegistration(f, 'test-site-1', other).rows[0]!.reason).toBe(
+      '同じ名前・同じ接続先で登録済みです（ID 5）。登録済みのものはユーザー名とsslが定義ファイルと違います（要るなら Metabase で直してください）',
+    );
+  });
+
+  it('別のサイトの定義ファイルは、どの行も「止める」にする', () => {
+    const rp = planRegistration(parseDefinitions(file([def(), def({ name: '新1（販売）', host: 'data-new-1', dbname: 'data_new_1' })])), 'test-site-2', site);
+    expect(rp.rows.map((r) => r.action)).toEqual(['stop', 'stop']);
+    expect(rp.stops).toHaveLength(1);
+  });
+
+  it('読み直したら止める理由が出たときは、その理由で止める', () => {
+    const f = parseDefinitions(file([def()]));
+    const shown = planRegistration(f, 'test-site-1', site);
+    const now = planRegistration(f, 'test-site-1', [...site, db(9, '新4（会計）', 'elsewhere', 'x')]);
+    expect(registrationChanged(shown, now)).toContain('読み直したら、登録できない理由が出ました：「新4（会計）」：同じ名前のデータソース（ID 9）');
+  });
+
+  it('送る前に止めたら、何も送らない', async () => {
+    const rp = planRegistration(parseDefinitions(file([def()])), 'test-site-1', site);
+    const api = { ...fakeApi({}), databases: async () => site };
+    const { log } = await executeRegistration(api, parseDefinitions(file([def()])), 'test-site-1', rp, { MB_DB_PASSWORD: PASS }, { onProgress: () => {}, shouldStop: () => true });
+    expect(log.stopped).toBe(true);
+    expect(log.items).toEqual([]);
+    expect(api.calls).toEqual([]);
+  });
+});

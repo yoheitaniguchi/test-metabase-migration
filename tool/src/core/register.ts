@@ -52,7 +52,8 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const SECRET_KEY = /pass|secret|token|key/i;
 
 // 定義ファイルの中身を確かめて、使う形にする。直すところがあれば、全部まとめて DefinitionError で知らせる。
-// 知らせる文には、ファイルにある値をそのまま出さない（誤ってパスワードを書いていても画面に出さない）。名前とサイト名だけは出す
+// 知らせる文には、ファイルにある値をそのまま出さない（誤ってパスワードを書いていても画面に出さない）。
+// 名前とサイト名、形を確かめ終えた接続先（ホスト・ポート・DB 名。接続先の重なりを知らせるとき）だけは出す
 export function parseDefinitions(json: unknown): DefinitionFile {
   const problems: string[] = [];
   if (!isObject(json) || json['kind'] !== 'metabase-database-definitions')
@@ -102,7 +103,7 @@ export function parseDefinitions(json: unknown): DefinitionFile {
     if (!dbname) bad.push(`${where}に DB 名（dbname）がありません`);
     const user = str('user');
     if (!user) bad.push(`${where}にユーザー名（user）がありません`);
-    const ssl = e['ssl'] ?? false;
+    const ssl = e['ssl'] === undefined ? false : e['ssl'];
     if (typeof ssl !== 'boolean') bad.push(`${where}の ssl は true か false にしてください`);
     const passwordEnv = e['passwordEnv'] === undefined ? DEFAULT_PASSWORD_ENV : str('passwordEnv');
     if (!ENV_NAME.test(passwordEnv)) bad.push(`${where}の passwordEnv は、環境変数の名前（英大文字・数字・_）にしてください`);
@@ -158,16 +159,21 @@ export interface RegistrationPlan {
 // 同じ名前で同じ接続先 → 飛ばす。別の名前で同じ接続先 → 飛ばす（二重に登録しない）。
 // 同じ名前で接続先が違う（または読めない） → 止める（取り違えのおそれ。名前を変えるか、登録済みのものを確かめる）
 export function planRegistration(file: DefinitionFile, siteName: string, databases: Database[]): RegistrationPlan {
-  const stops: string[] = [];
+  // 別のサイトの定義ファイルなら、突き合わせずに全部止める（本番のサイトに「登録する」と出さない。F-6）
   if (file.site !== siteName)
-    stops.push(`この定義ファイルはサイト「${file.site}」のものです。いまつないでいるサイト「${siteName}」には登録しません（サイトをまたいだ登録はしない。F-6）`);
+    return {
+      site: file.site,
+      rows: file.databases.map((def) => ({ def, action: 'stop', reason: `サイト「${file.site}」の定義ファイルなので、登録しません`, existing: null })),
+      stops: [`この定義ファイルはサイト「${file.site}」のものです。いまつないでいるサイト「${siteName}」には登録しません（サイトをまたいだ登録はしない。F-6）`],
+    };
   const rows = file.databases.map((def): RegistrationRow => {
     const t = targetKey(def.engine, def.host, def.port, def.dbname);
     const byName = databases.find((d) => d.name.trim() === def.name) ?? null;
     const byTarget = databases.find((d) => existingTarget(d) === t) ?? null;
     const ref = (d: Database) => ({ id: d.id, name: d.name });
-    if (byName && byTarget && byName.id === byTarget.id)
-      return { def, action: 'skip', reason: `同じ名前・同じ接続先で登録済みです（ID ${byName.id}）`, existing: ref(byName) };
+    // 同じ名前のものが同じ接続先を指していれば、それを登録済みとみなす（同じ接続先のものがほかにもあっても）
+    if (byName && existingTarget(byName) === t)
+      return { def, action: 'skip', reason: `同じ名前・同じ接続先で登録済みです（ID ${byName.id}）${settingsNote(def, byName)}`, existing: ref(byName) };
     if (byName)
       return {
         def,
@@ -176,11 +182,21 @@ export function planRegistration(file: DefinitionFile, siteName: string, databas
         existing: ref(byName),
       };
     if (byTarget)
-      return { def, action: 'skip', reason: `同じ接続先が「${byTarget.name}」（ID ${byTarget.id}）として登録済みです`, existing: ref(byTarget) };
+      return { def, action: 'skip', reason: `同じ接続先が「${byTarget.name}」（ID ${byTarget.id}）として登録済みです${settingsNote(def, byTarget)}`, existing: ref(byTarget) };
     return { def, action: 'register', reason: '', existing: null };
   });
-  for (const r of rows) if (r.action === 'stop') stops.push(`「${r.def.name}」：${r.reason}`);
+  const stops = rows.filter((r) => r.action === 'stop').map((r) => `「${r.def.name}」：${r.reason}`);
   return { site: file.site, rows, stops };
+}
+
+// 飛ばすときに、登録済みのもののユーザー名・ssl が定義ファイルと違えば知らせる（同じ接続先かの判定には使わない）
+function settingsNote(def: DbDefinition, d: Database): string {
+  const x = d.details ?? null;
+  const diff = [
+    ...(typeof x?.user === 'string' && x.user !== def.user ? ['ユーザー名'] : []),
+    ...(typeof x?.ssl === 'boolean' && x.ssl !== def.ssl ? ['ssl'] : []),
+  ];
+  return diff.length > 0 ? `。登録済みのものは${diff.join('と')}が定義ファイルと違います（要るなら Metabase で直してください）` : '';
 }
 
 export const toRegister = (rp: RegistrationPlan) => rp.rows.filter((r) => r.action === 'register');

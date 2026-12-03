@@ -522,6 +522,9 @@ def write_record(records_dir, payload, uuid, executor, log):
         "planCreatedAt": payload["createdAt"],
         "results": log,
     }
+    if payload.get("backup"):
+        # 書き換える前の記録に結果を足したもの。画面の「元に戻す」で読み込める（付け替えなら results、元に戻すなら rollback）
+        record["backup"] = dict(payload["backup"], **{"rollback" if payload["purpose"] == "rollback" else "results": log})
     with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
     return path
@@ -535,7 +538,7 @@ def main(argv=None):
     plan = payload["plan"]
     site = payload["site"]
     ap = argparse.ArgumentParser(description="{}（サイト {}）。Metabase に書き込みます".format(PURPOSE.get(payload["purpose"], payload["purpose"]), site["name"]))
-    ap.add_argument("--site", help="書き込む先のサイト名。打つ代わりに渡す（計画のサイト名と同じでなければ送らない）")
+    ap.add_argument("--site", help="書き込む先のサイト名。打つ代わりに渡す（計画のサイト名と同じでなければ送らない。本番のサイトでは使えない）")
     ap.add_argument("--records", help="実行記録を置くフォルダ（既定：このスクリプトと同じフォルダ）")
     ap.add_argument("--url", help="つなぐ URL（既定：環境変数 MB_URL、なければ計画のサイトの URL）")
     a = ap.parse_args(argv)
@@ -562,6 +565,10 @@ def main(argv=None):
     mb = None
     state = {"stop": False, "writing": False}
     try:
+        if a.site is not None and site.get("environment") != "検証":
+            # 履歴や手順書の写しから、打たずに本番へ流せてしまわないように（F-6）。環境区分は「検証」か「本番」。
+            # ほかの値（壊れた・書き換えた PAYLOAD）でも止める側に倒す
+            raise Refused("本番のサイトでは --site を使えません（検証のサイトでだけ使えます）。流したときにサイト名を打ってください")
         check_records_dir(records_dir)
         mb, executor = connect(url, secrets)
         masked.update(mb.secrets)

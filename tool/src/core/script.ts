@@ -4,31 +4,36 @@
 // パスワード・セッション・API キーは入れない（K-3）。パスワードの置き場（{ $secret }）は名前だけが入り、実行時に同じ名前の環境変数から読む
 
 import runner from '../../script/runner.py?raw';
-import type { SiteInfo } from './backup';
+import type { Backup, SiteInfo } from './backup';
 import { isSecret, type ExecutionPlan } from './execplan';
 import { fingerprint } from './guards';
+import type { Environment } from '../relay/sites';
 import type { Json, RunResult } from './types';
 
 export interface ScriptPayload {
   kind: 'metabase-script';
   version: 1;
-  site: SiteInfo & { environment: string }; // 書き込む先。送る前に site-uuid（なければ URL）を確かめる
+  site: SiteInfo & { environment: Environment }; // 書き込む先。送る前に site-uuid（なければ URL）を確かめる
   purpose: ExecutionPlan['purpose'];
   planId: string; // 計画の指紋。同じ指紋の計画を同じサイトで送った記録があれば、送らない（二重実行の防止）
   createdAt: string; // 計画（スクリプト）を作った日時
   plan: ExecutionPlan;
   // 元に戻すときの「前」：記録にある書き換える前の実行結果（質問の ID → 結果）。画面の rollback と同じく、直前には実行しない
   before?: Record<string, RunResult>;
+  // 付け替え・元に戻すの、書き換える前の記録。スクリプトは実行記録の backup に、結果を足して書く（画面の「元に戻す」で読める）
+  backup?: Backup;
 }
 
 export interface ScriptInput {
   plan: ExecutionPlan;
-  site: SiteInfo & { environment: string };
+  site: SiteInfo & { environment: Environment };
   // 計画の指紋。付け替えでは記録の planId（sitePlanId）を渡し、画面の記録とそろえる。省くと計画そのものの指紋
   planId?: string;
   createdAt: Date;
   // 元に戻すときの「前」（記録の results.runs[].before）。省くと、元に戻したあとの結果と比べる相手がない
   before?: Map<number, RunResult>;
+  // 書き換える前の記録（付け替え・元に戻す）。付け替えなら results を、元に戻すなら rollback を足して実行記録に入れる
+  backup?: Backup;
 }
 
 export const scriptPayload = (i: ScriptInput): ScriptPayload => ({
@@ -40,6 +45,7 @@ export const scriptPayload = (i: ScriptInput): ScriptPayload => ({
   createdAt: i.createdAt.toISOString(),
   plan: i.plan,
   ...(i.before && i.before.size > 0 ? { before: Object.fromEntries([...i.before].map(([k, v]) => [String(k), v])) } : {}),
+  ...(i.backup ? { backup: i.backup } : {}),
 });
 
 // 送る中身に生のパスワードが入っていないか、URL に資格情報が入っていないかを確かめる（K-3）。

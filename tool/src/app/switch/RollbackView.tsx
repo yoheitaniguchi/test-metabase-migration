@@ -1,5 +1,6 @@
 // 元に戻す：保存した実行記録（または書き換える前の記録）を読み込み、書き換える前の定義で送り直す。
 // 安全策（safety-measures.md）：S7・S11・S12（芯の rollbackSiteStop）・S13（管理者でつないだときだけ開ける）・S18、F-6（書き込む先の確かめ）
+// スクリプトで付け替えた実行記録（script-result-…json）も読める。送る代わりに、Python スクリプトとして保存することもできる（F-5、#44）
 
 import { useRef, useState } from 'react';
 import { rollback, type Progress } from '../../api/executor';
@@ -7,7 +8,8 @@ import type { Metabase } from '../../api/metabase';
 import { siteInfo } from '../../api/site';
 import { backupCards, parseBackup, withRollback, type Backup } from '../../core/backup';
 import type { Site } from '../../relay/sites';
-import { Badge, Counts, Notice, downloadJson, readFileText, stamp } from '../../ui/ui';
+import { Badge, Counts, Notice, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
+import { rollbackScript, rollbackScriptBlock } from '../scriptModel';
 import { useWork } from '../work';
 import { rollbackSiteStop } from '../../core/guards';
 import { currentSite, fileName, liveSiteStop, rollbackBlock, rollbackNotes } from '../switchModel';
@@ -47,9 +49,11 @@ export function RollbackView({
   const stop = useRef<AbortController | null>(null);
 
   // 記録が替わったら（読み込み、実行の結果の「この記録で元に戻す」）、打った確かめと知らせを消す（F-6・S11。別の記録で打ち直させる）
+  const [scripted, setScripted] = useState('');
   const [shownRecord, setShownRecord] = useState(record);
   if (record !== shownRecord) {
     setShownRecord(record);
+    setScripted('');
     setSiteTyped('');
     setConfirm('');
     setError('');
@@ -59,7 +63,21 @@ export function RollbackView({
   const info = currentSite(site, siteUuid);
   // 別のサイトの記録（S12）。打つ欄も使えなくし、記録の説明のすぐ下に理由を出す
   const otherSite = record ? rollbackSiteStop(record, info) : null;
-  const block = record ? rollbackBlock(record, site, info, { siteTyped, confirm }) : null;
+  // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
+  const block = !record ? null : scripted ? 'スクリプトとして保存したので、画面からは元に戻しません' : rollbackBlock(record, site, info, { siteTyped, confirm });
+  const scriptBlock = record ? rollbackScriptBlock(record, site, info, siteTyped) : null;
+
+  const saveScript = () => {
+    if (!record || scriptBlock || scripted) return;
+    setError('');
+    try {
+      const s = rollbackScript(record, site, info, new Date());
+      downloadText(s.name, s.text, 'text/x-python');
+      setScripted(s.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const load = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
@@ -144,13 +162,13 @@ export function RollbackView({
           />
           <ol className="steps-list">
             <li>
-              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!otherSite} />
+              <SiteConfirm site={site} siteUuid={siteUuid} action="書き換える前の定義を送り直します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!otherSite || !!scripted} />
             </li>
             <li>
               <div>
                 確認のため、<b>元に戻す</b> と打ってください。
               </div>
-              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running || !!otherSite} />
+              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="元に戻す確認の入力" disabled={running || !!otherSite || !!scripted} />
             </li>
             <li>
               <button className="danger" disabled={!!block || running} onClick={() => void run()}>
@@ -164,6 +182,20 @@ export function RollbackView({
               {!running && block && !otherSite && <div className="muted small">{block}</div>}
             </li>
           </ol>
+          <h3>または、スクリプトとして保存する</h3>
+          <p className="small">ここで送る代わりに、元に戻す計画を Python スクリプトとして保存し、ターミナルで流せます（1 は同じく要ります）。流し方は docs/tool/script.md にあります。</p>
+          <div className="actions">
+            <button onClick={saveScript} disabled={!!scriptBlock || !!scripted || running}>
+              スクリプトとして保存
+            </button>
+            {scripted && <Badge tone="ok">保存しました</Badge>}
+            {scripted && (
+              <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+                {scripted}
+              </span>
+            )}
+          </div>
+          {!running && !scripted && scriptBlock && !otherSite && <div className="muted small">{scriptBlock}</div>}
         </>
       )}
       <ProgressBar p={running ? progress : null} />

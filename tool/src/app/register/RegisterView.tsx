@@ -2,6 +2,7 @@
 // 定義ファイルを読み、つないでいるサイトの登録と突き合わせた一覧（登録する・飛ばす・止める）を出してから、
 // 書き込む先のサイトを確かめさせ（F-6）、パスワードを入れてもらい（K-3。送ったらすぐ消す）、「登録」と打ってから送る。
 // 登録したものは、この画面では外さない（docs/tool/registration.md の「登録したものを外す」）
+// 送る代わりに、Python スクリプトとして保存することもできる（F-5、#44）。パスワードはスクリプトを流すときに環境変数で渡す
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { executeRegistration, type Progress } from '../../api/executor';
@@ -21,7 +22,8 @@ import {
 } from '../../core/register';
 import type { Database } from '../../core/types';
 import type { Site } from '../../relay/sites';
-import { Badge, Counts, Notice, downloadJson, readFileText, stamp } from '../../ui/ui';
+import { Badge, Counts, Notice, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
+import { registerScript, registerScriptBlock } from '../scriptModel';
 import { actionLabel, registerBlock } from '../registerModel';
 import { currentSite, fileName, liveSiteStop } from '../switchModel';
 import { DryRun, ProgressBar, SiteConfirm } from '../switch/parts';
@@ -54,6 +56,7 @@ export function RegisterView({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [result, setResult] = useState<{ record: RegistrationRecord; saved: boolean } | null>(null);
+  const [scripted, setScripted] = useState('');
   const stop = useRef<AbortController | null>(null);
 
   useEffect(() => onUnsaved(!!result && !result.saved), [result, onUnsaved]);
@@ -91,6 +94,7 @@ export function RegisterView({
     setConfirm('');
     setPasswords({});
     setSiteTyped('');
+    setScripted('');
     setError('');
     setNotice('');
     try {
@@ -102,7 +106,23 @@ export function RegisterView({
     }
   };
 
-  const block = rp ? registerBlock(rp, site, { siteTyped, passwords, confirm }) : '定義ファイルを読み込んでください';
+  // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
+  const block = !rp ? '定義ファイルを読み込んでください' : scripted ? 'スクリプトとして保存したので、画面からは登録しません' : registerBlock(rp, site, { siteTyped, passwords, confirm });
+  const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped) : '定義ファイルを読み込んでください';
+  const saveScript = () => {
+    if (!rp || scriptBlock || scripted) return;
+    setError('');
+    // スクリプトにはパスワードを入れない。入れてあったものも消す（K-3・S15）
+    setPasswords({});
+    setConfirm('');
+    try {
+      const s = registerScript(rp, site, currentSite(site, siteUuid), new Date());
+      downloadText(s.name, s.text, 'text/x-python');
+      setScripted(s.name);
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
   const envs = rp ? passwordEnvs(rp) : [];
 
   const run = async () => {
@@ -307,11 +327,11 @@ export function RegisterView({
           {toRegister(rp).length > 0 && rp.stops.length === 0 && (
             <ol className="steps-list">
               <li>
-                <SiteConfirm site={site} siteUuid={siteUuid} action="データソースを登録します" typed={siteTyped} onTyped={setSiteTyped} disabled={running} />
+                <SiteConfirm site={site} siteUuid={siteUuid} action="データソースを登録します" typed={siteTyped} onTyped={setSiteTyped} disabled={running || !!scripted} />
               </li>
               <li>
                 <div>
-                  パスワードを入れてください。定義ファイルの passwordEnv ごとに 1 つです。送ったらすぐ消し、どこにも保存しません（記録にも入れません）。
+                  パスワードを入れてください。定義ファイルの passwordEnv ごとに 1 つです。送ったらすぐ消し、どこにも保存しません（記録にも入れません）。下の「スクリプトとして保存」を使うときは、ここでは入れません。
                 </div>
                 {envs.map((k) => (
                   <label key={k} className="field">
@@ -321,7 +341,7 @@ export function RegisterView({
                       autoComplete="off"
                       aria-label={`${k} のパスワード`}
                       value={passwords[k] ?? ''}
-                      disabled={running}
+                      disabled={running || !!scripted}
                       onChange={(e) => setPasswords((p) => ({ ...p, [k]: e.target.value }))}
                     />
                   </label>
@@ -331,7 +351,7 @@ export function RegisterView({
                 <div>
                   確認のため、<b>登録</b> と打ってください。
                 </div>
-                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="登録の確認の入力" disabled={running} />
+                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="登録の確認の入力" disabled={running || !!scripted} />
               </li>
               <li>
                 <div>送る直前にサイトの登録を読み直し、上の一覧と変わっていれば送りません。登録中はほかの画面へ移れません。</div>
@@ -346,6 +366,26 @@ export function RegisterView({
                 {!running && block && <div className="muted small">{block}</div>}
               </li>
             </ol>
+          )}
+          {toRegister(rp).length > 0 && rp.stops.length === 0 && (
+            <>
+              <h3>または、スクリプトとして保存する</h3>
+              <p className="small">
+                ここで送る代わりに、同じ登録を Python スクリプトとして保存し、ターミナルで流せます（1 は同じく要ります）。パスワードはここでは入れず、流すときに passwordEnv の名前の環境変数で渡します。流し方は docs/tool/script.md にあります。
+              </p>
+              <div className="actions">
+                <button onClick={saveScript} disabled={!!scriptBlock || !!scripted || running || busy}>
+                  スクリプトとして保存
+                </button>
+                {scripted && <Badge tone="ok">保存しました</Badge>}
+                {scripted && (
+                  <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+                    {scripted}
+                  </span>
+                )}
+              </div>
+              {!running && !scripted && scriptBlock && <div className="muted small">{scriptBlock}</div>}
+            </>
           )}
           {toRegister(rp).length === 0 && rp.stops.length === 0 && <Notice tone="ok">登録するものはありません（全部登録済みです）。</Notice>}
         </>

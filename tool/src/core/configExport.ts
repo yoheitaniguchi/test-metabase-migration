@@ -4,7 +4,7 @@
 // 形と決めごと（ID の持ち方、除く項目）は docs/tool/config-export.md。
 
 import type { SiteInfo } from './backup';
-import { databaseSummary, pickCollections } from './migrate/bundle';
+import { databaseSummary, pickCollections, SECRET_KEY } from './migrate/bundle';
 import type { Json, JsonObject } from './types';
 
 // 読み出したままの応答（K-5 の範囲。ユーザー・サイト設定は読まない）
@@ -20,6 +20,8 @@ export interface RawConfig {
   groups: JsonObject[]; // GET /api/permissions/group（名前だけを使う。R6）
   permissionsGraph: JsonObject; // GET /api/permissions/graph（0.48 の旧形式）
   collectionGraph: JsonObject; // GET /api/collection/graph
+  // 対象外のコレクションにあるので、中身を読まなかった質問・ダッシュボードの数（読み出しの段で数える）
+  skipped?: { cards: number; dashboards: number };
 }
 
 export interface ConfigExport {
@@ -66,7 +68,6 @@ export const VOLATILE_KEYS = [
   'can_upload',
   'dashboard_count',
   'parameter_usage_count',
-  'collection_preview',
   'moderation_reviews',
   'metabase_version',
   'param_values',
@@ -81,12 +82,10 @@ const DROP = new Set<string>([...VOLATILE_KEYS, ...PERSONAL_KEYS]);
 
 const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// 除く項目を取り、オブジェクトの項目を名前順、ID のある配列を ID 順に並べる（同じ構成なら同じ文字列になる）
+// 除く項目を取り、オブジェクトの項目を名前順に並べる（同じ構成なら同じ文字列になる）。
+// 配列の並びは変えない（列の並びなど、意味のある並びがあるため）。一覧の並びは buildConfigExport で ID 順にする
 export function canonical(v: Json, drop: Set<string> = DROP): Json {
-  if (Array.isArray(v)) {
-    const xs = v.map((x) => canonical(x, drop));
-    return xs.every((x) => isObj(x) && typeof x['id'] === 'number') ? [...xs].sort((a, b) => ((a as JsonObject)['id'] as number) - ((b as JsonObject)['id'] as number)) : xs;
-  }
+  if (Array.isArray(v)) return v.map((x) => canonical(x, drop));
   if (isObj(v)) {
     const out: JsonObject = {};
     for (const k of Object.keys(v).sort()) if (!drop.has(k)) out[k] = canonical(v[k] as Json, drop);
@@ -94,6 +93,9 @@ export function canonical(v: Json, drop: Set<string> = DROP): Json {
   }
   return v;
 }
+
+// ID の順に並べる（一覧の並びを、読み出した順によらず決める）
+const byId = <T extends Json>(xs: T[]): T[] => [...xs].sort((a, b) => Number((a as JsonObject)['id']) - Number((b as JsonObject)['id']));
 
 // 項目をいくつか除いたもの
 const without = (o: JsonObject, keys: string[]): JsonObject => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
@@ -115,6 +117,7 @@ export const EXPORT_NOTES = [
 
 // 読み出したものから、出力を作る
 export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): ConfigExport {
+  const auditIds = new Set(raw.databases.filter((d) => d['is_audit']).map((d) => d['id']));
   const dbs = raw.databases.filter((d) => !d['is_audit']);
   const dbIds = new Set(dbs.map((d) => String(d['id'])));
   const dbName = new Map(dbs.map((d) => [String(d['id']), str(d['name'])]));
@@ -123,14 +126,16 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
   const tables: JsonObject[] = [];
   for (const [id, md] of Object.entries(raw.metadata)) {
     if (!dbIds.has(id)) continue;
-    for (const t of (md['tables'] as JsonObject[] | undefined) ?? []) tables.push(without(t, ['segments', 'metrics', 'db']));
+    for (const t of (md['tables'] as JsonObject[] | undefined) ?? [])
+      tables.push({ ...without(t, ['segments', 'metrics', 'db']), fields: byId((t['fields'] as JsonObject[] | undefined) ?? []) });
   }
   const tableIds = new Set(tables.map((t) => t['id']));
 
   const { kept, others } = pickCollections(raw.collections);
   const colIds = new Set(kept.map((c) => c['id'] as number));
   const inScope = (id: Json | undefined) => id === null || id === undefined || colIds.has(id as number);
-  const cards = raw.cards.filter((c) => !c['archived'] && inScope(c['collection_id']));
+  // 監査用データソースの質問も出さない（データソース・テーブルを出さないので、参照先がなくなる）
+  const cards = raw.cards.filter((c) => !c['archived'] && inScope(c['collection_id']) && !auditIds.has(c['database_id'] ?? null));
   const dashboards = raw.dashboards.filter((d) => !d['archived'] && inScope(d['collection_id']));
   const legacy = (xs: JsonObject[]) => xs.filter((x) => !x['archived'] && tableIds.has(x['table_id'] ?? null));
 
@@ -171,42 +176,60 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     metabaseVersion: raw.version,
     notes: EXPORT_NOTES,
     // 接続設定は秘密の値を除く（bundle.ts の databaseSummary：パスワードなどの項目を除き、文字列の中の password=… も伏せる）
-    databases: c(dbs.map((d) => without(databaseSummary(d), ['tables']))),
-    tables: c(tables),
-    collections: c(kept.map((x) => without(x, ['effective_ancestors', 'effective_location']))),
-    cards: c(cards.map((x) => without(x, ['collection']))),
-    // 区画に載せた質問の写し（card）は除く（質問は cards にある）
-    dashboards: c(dashboards.map((d) => ({ ...without(d, ['collection']), dashcards: ((d['dashcards'] as JsonObject[] | undefined) ?? []).map((dc) => without(dc, ['card'])) }))),
-    segments: c(legacy(raw.segments).map((x) => without(x, ['table']))),
-    metrics: c(legacy(raw.metrics).map((x) => without(x, ['table']))),
-    permissions: { format: 'v0.48', groups: c(groups as unknown as Json) as unknown as { id: number; name: string }[], data: c(data), collections: c(colPerms) },
+    databases: c(byId(dbs.map((d) => without(databaseSummary(d), ['tables'])))),
+    tables: c(byId(tables)),
+    collections: c(byId(kept.map((x) => without(x, ['effective_ancestors', 'effective_location'])))),
+    cards: c(byId(cards.map((x) => without(x, ['collection'])))),
+    // 区画に載せた質問の写し（card と、系列の series）は ID だけにする（質問は cards にある。系列の順は変えない）。
+    // 写しには、対象外のコレクションの質問の定義やコレクションの名前が入っていることがある
+    dashboards: c(
+      byId(
+        dashboards.map((d) => ({
+          ...without(d, ['collection']),
+          dashcards: byId(((d['dashcards'] as JsonObject[] | undefined) ?? []).map((dc) => ({ ...without(dc, ['card', 'series']), series: seriesIds(dc['series']) }))),
+        })),
+      ),
+    ),
+    segments: c(byId(legacy(raw.segments).map((x) => without(x, ['table'])))),
+    metrics: c(byId(legacy(raw.metrics).map((x) => without(x, ['table'])))),
+    permissions: { format: 'v0.48', groups: byId(groups as unknown as JsonObject[]) as unknown as { id: number; name: string }[], data: c(data), collections: c(colPerms) },
     names,
     excluded: {
       collections: others.filter((x) => !x['archived']).length,
-      cards: raw.cards.filter((x) => !x['archived'] && !inScope(x['collection_id'])).length,
-      dashboards: raw.dashboards.filter((x) => !x['archived'] && !inScope(x['collection_id'])).length,
-      reason: '個人用コレクションとその下にあるもの（人に当たるため出さない）',
+      cards: raw.cards.filter((x) => !x['archived'] && !cards.includes(x)).length + (raw.skipped?.cards ?? 0),
+      dashboards: raw.dashboards.filter((x) => !x['archived'] && !inScope(x['collection_id'])).length + (raw.skipped?.dashboards ?? 0),
+      reason: '個人用コレクションなど対象外のコレクション（ゴミ箱・名前空間つきを含む）とその中身、監査用データソースの質問（人に当たるもの・範囲外のものは出さない）',
     },
   };
 }
 
-// 出力に秘密情報が残っていないかを確かめる（テストと、保存する前の確かめに使う）。
-// 接続設定（details）の中に秘密らしい名前の項目が残っていないか、渡された値（パスワードなど）がどこかに入っていないかを見る
+// 出力に秘密情報が残っていないかを確かめる（保存する前の関門。テストでも使う）。
+// - データソースの接続設定（databases[].details）に、秘密らしい名前の項目が伏せていない値のまま残っていないか（名前は bundle.ts と同じ）
+// - 接続設定の文字列に、伏せていない password=… や ://user:pass@ が残っていないか
+// - Metabase が伏せたパスワードの印（**MetabasePass**）や、渡された値（パスワードなど）がどこかに入っていないか
+const UNMASKED_INLINE = /[\w.-]*(?:password|passwd|pwd|secret|token)[\w.-]*\s*=\s*(?!\*\*\*(?:[;&\s]|$))[^;&\s]+/i;
+const UNMASKED_URI = /:\/\/[^:/@\s]*:(?!\*\*\*@)[^@/\s]+@/;
 export function secretProblems(out: ConfigExport, known: string[] = []): string[] {
   const problems: string[] = [];
-  const SECRET = /pass|pwd|secret|token|private|credential/i;
-  const walk = (v: Json, path: string, inDetails: boolean) => {
-    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, inDetails));
+  const walk = (v: Json, path: string) => {
+    if (typeof v === 'string') {
+      if (UNMASKED_INLINE.test(v) || UNMASKED_URI.test(v)) problems.push(`${path} に伏せていない認証情報が残っています`);
+    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
     else if (isObj(v))
       for (const [k, x] of Object.entries(v)) {
-        if (inDetails && SECRET.test(k)) problems.push(`${path}.${k} に秘密らしい項目が残っています`);
-        walk(x as Json, `${path}.${k}`, inDetails || k === 'details');
+        if (SECRET_KEY.test(k) && x !== '***') problems.push(`${path}.${k} に秘密らしい項目が残っています`);
+        else walk(x as Json, `${path}.${k}`);
       }
   };
-  walk(out as unknown as Json, '$', false);
+  out.databases.forEach((d, i) => walk((d['details'] ?? null) as Json, `$.databases[${i}].details`));
   const text = JSON.stringify(out);
   for (const s of known) if (s && text.includes(s)) problems.push('渡された秘密の値が出力に入っています');
-  if (/\*\*MetabasePass\*\*/.test(text)) problems.push('Metabase が伏せたパスワードの印（**MetabasePass**）が残っています');
+  if (text.includes('**MetabasePass**')) problems.push('Metabase が伏せたパスワードの印（**MetabasePass**）が残っています');
   return problems;
 }
 
+// 系列（series）の質問を ID だけにする。並びは変えない
+function seriesIds(v: Json | undefined): number[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => (typeof x === 'number' ? [x] : isObj(x) && typeof x['id'] === 'number' ? [x['id']] : []));
+}

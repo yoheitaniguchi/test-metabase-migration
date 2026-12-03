@@ -3,6 +3,7 @@
 // 途中で止めたら例外にし、読み出しかけたものは返さない（画面は使わない）
 
 import type { RawConfig } from '../core/configExport';
+import { pickCollections } from '../core/migrate/bundle';
 import type { JsonObject } from '../core/types';
 import { MetabaseError, type Metabase } from './metabase';
 
@@ -56,12 +57,19 @@ export async function readConfig(mb: Reader, o: ReadOptions): Promise<RawConfig>
   step('コレクションを読んでいます');
   const collections = asList(await mb.get<unknown>('/api/collection'));
 
-  step('セグメントとメトリックを読んでいます');
+  // 対象外のコレクション（個人用など）の質問・ダッシュボードは、中身を読まない（数だけ数える）
+  const { kept } = pickCollections(collections);
+  const colIds = new Set(kept.map((c) => c['id'] as number));
+  const inScope = (id: unknown) => id === null || id === undefined || colIds.has(id as number);
+
+  step('セグメントを読んでいます');
   const segments = await listOrEmpty(mb, '/api/segment');
+  step('メトリックを読んでいます');
   const metrics = await listOrEmpty(mb, '/api/metric');
 
   step('質問の一覧を読んでいます');
-  const cardList = asList(await mb.get<unknown>('/api/card?f=all')).filter((c) => !c['archived']);
+  const cardAll = asList(await mb.get<unknown>('/api/card?f=all')).filter((c) => !c['archived']);
+  const cardList = cardAll.filter((c) => inScope(c['collection_id']));
   const cards: JsonObject[] = [];
   for (const [i, c] of cardList.entries()) {
     step(`質問の定義を読んでいます（${i + 1} / ${cardList.length}）`);
@@ -69,19 +77,35 @@ export async function readConfig(mb: Reader, o: ReadOptions): Promise<RawConfig>
   }
 
   step('ダッシュボードの一覧を読んでいます');
-  const dashList = asList(await mb.get<unknown>('/api/dashboard/?f=all')).filter((d) => !d['archived']);
+  const dashAll = asList(await mb.get<unknown>('/api/dashboard/?f=all')).filter((d) => !d['archived']);
+  const dashList = dashAll.filter((d) => inScope(d['collection_id']));
   const dashboards: JsonObject[] = [];
   for (const [i, d] of dashList.entries()) {
     step(`ダッシュボードを読んでいます（${i + 1} / ${dashList.length}）`);
     dashboards.push(await mb.get<JsonObject>(`/api/dashboard/${String(d['id'])}`));
   }
 
-  step('権限を読んでいます');
+  step('権限のグループを読んでいます');
   // グループは権限に名前を添えるためだけに読む（メンバーは読まない。R6）
   const groups = asList(await mb.get<unknown>('/api/permissions/group'));
+  step('データの権限を読んでいます');
   const permissionsGraph = await mb.get<JsonObject>('/api/permissions/graph');
+  step('コレクションの権限を読んでいます');
   const collectionGraph = await mb.get<JsonObject>('/api/collection/graph');
   step('読み終えました');
 
-  return { version, databases, metadata, collections, cards, dashboards, segments, metrics, groups, permissionsGraph, collectionGraph };
+  return {
+    version,
+    databases,
+    metadata,
+    collections,
+    cards,
+    dashboards,
+    segments,
+    metrics,
+    groups,
+    permissionsGraph,
+    collectionGraph,
+    skipped: { cards: cardAll.length - cardList.length, dashboards: dashAll.length - dashList.length },
+  };
 }

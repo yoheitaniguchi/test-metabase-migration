@@ -76,7 +76,7 @@ export function pickSettings(list: { key: string; value?: Json }[]): JsonObject 
 // ---------------------------------------------------------------------------
 // 接続設定の秘密の値を伏せる（Python の redact_inline・database_summary と同じ）
 // ---------------------------------------------------------------------------
-const SECRET_KEY = /pass|pwd|secret|token|key|cert|private|credential|auth|json|service-account/i;
+export const SECRET_KEY = /pass|pwd|secret|token|key|cert|private|credential|auth|json|service-account/i;
 const INLINE_SECRET = /([\w.-]*(?:password|passwd|pwd|secret|token)[\w.-]*\s*=\s*)[^;&\s]*/gi;
 const URI_SECRET = /(:\/\/[^:/@\s]*:)[^@/\s]*(@)/g;
 

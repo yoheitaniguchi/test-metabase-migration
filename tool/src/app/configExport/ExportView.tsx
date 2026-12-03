@@ -1,7 +1,7 @@
 // 構成の出力の画面（F-3、#31）。つないでいるサイトの構成を K-5 の範囲で読み出し、JSON で保存する。書き込みはしない。
 // 途中で止めたら、読み出しかけたものは使わない（何も出さない）。保存する前に、秘密情報が残っていないかを確かめる
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readConfig, ReadStopped } from '../../api/configRead';
 import type { Metabase } from '../../api/metabase';
 import { buildConfigExport, secretProblems, type ConfigExport } from '../../core/configExport';
@@ -21,6 +21,8 @@ export function ExportView({ mb, site, siteUuid }: { mb: Metabase; site: Site; s
   const [saved, setSaved] = useState(false);
   const [reading, setReading] = useState(false);
   const stop = useRef<AbortController | null>(null);
+  // 読み出しの途中で画面が消えたら（つなぎ直しなど）、裏の読み出しも止める
+  useEffect(() => () => stop.current?.abort(), []);
 
   const read = async () => {
     const ctrl = new AbortController();
@@ -54,7 +56,8 @@ export function ExportView({ mb, site, siteUuid }: { mb: Metabase; site: Site; s
         サイト「{site.name}」の構成（データソース、コレクション、質問・モデル、ダッシュボード、セグメント・メトリック、テーブル・列のメタデータ、権限）を読み出して、JSON で保存します。棚卸し・差分確認・付け替えの前の記録に使うもので、ここから元に戻すことはできません。ユーザー・サイトの設定・パスワードは出しません。
       </p>
       <div className="actions">
-        <button className="primary" disabled={reading} onClick={() => void read()}>
+        {/* 読み出したあとの主な操作は「構成を保存」。読み直しは、読み出したものを捨てるので控えめに出す */}
+        <button className={out ? undefined : 'primary'} disabled={reading} onClick={() => void read()}>
           {reading ? '読み出しています…' : out ? 'もう一度読み出す' : '構成を読み出す'}
         </button>
         {reading && (
@@ -98,7 +101,7 @@ export function ExportView({ mb, site, siteUuid }: { mb: Metabase; site: Site; s
           )}
           {(out.excluded.collections > 0 || out.excluded.cards > 0 || out.excluded.dashboards > 0) && (
             <Notice tone="info">
-              個人用コレクションとその中身（コレクション {out.excluded.collections} 件・質問 {out.excluded.cards} 件・ダッシュボード {out.excluded.dashboards} 件）は出していません。
+              個人用コレクションなど対象外のコレクションとその中身（コレクション {out.excluded.collections} 件・質問 {out.excluded.cards} 件・ダッシュボード {out.excluded.dashboards} 件）は出していません。
             </Notice>
           )}
           <h3>出力に付けた注記</h3>

@@ -1,0 +1,99 @@
+// 移行後の確認の画面（F-7、3-3b、#47）の決まり。画面から切り離して単体テストで固定する。
+// 芯（比べ方・スナップショットの形）は core/queryCheck.ts、質問の実行は api/queryRun.ts
+
+import type { SiteInfo } from '../core/backup';
+import { sameSite } from '../core/guards';
+import { ROW_LIMIT, type CardCheck, type CheckKind, type CheckReport, type QueryResult, type QuerySnapshot } from '../core/queryCheck';
+import type { JsonObject } from '../core/types';
+
+// 区分の名前と、結果の一覧に並べる順（差があるものを上に）
+export const KIND_ORDER: CheckKind[] = ['broke', 'columns', 'rows', 'not-run', 'fixed', 'both-failed', 'same'];
+export const KIND_LABEL: Record<CheckKind, string> = {
+  broke: '移行後にエラー',
+  columns: '列が違う',
+  rows: '行数が違う',
+  'not-run': '片方だけ',
+  fixed: '移行後に通った',
+  'both-failed': '前も後もエラー',
+  same: '違いなし',
+};
+export const KIND_TONE: Record<CheckKind, 'bad' | 'warn' | 'info' | 'ok'> = {
+  broke: 'bad',
+  columns: 'bad',
+  rows: 'bad',
+  'not-run': 'warn',
+  fixed: 'info',
+  'both-failed': 'warn',
+  same: 'ok',
+};
+
+// 差があるものを上に。同じ区分の中は質問の ID の順
+export function sortChecks(cards: CardCheck[]): CardCheck[] {
+  const rank = (c: CardCheck) => Math.min(...c.kinds.map((k) => KIND_ORDER.indexOf(k)));
+  return [...cards].sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+}
+
+// 確かめて違いがあった（直す・見る必要がある）質問の数。前も後もエラーは 3-4 で「要確認」と分けるので、ここでは数えない
+export const problemCount = (r: CheckReport) => r.cards.filter((c) => c.kinds.some((k) => k === 'broke' || k === 'columns' || k === 'rows')).length;
+
+// 読み込んだスナップショットで確認してよいか。止める理由を返す（なければ null）。
+// 別のサイトのもの（F-6）、移行後のもの、途中で止めたもの（止めた場合は、実行できた質問だけで確かめることを知らせる）
+export function snapshotProblem(s: QuerySnapshot, site: SiteInfo): string | null {
+  if (s.stage !== '移行前') return 'これは移行後のスナップショットです。付け替えの前に取ったスナップショットを読み込んでください';
+  if (!sameSite(s.site, site))
+    return `このスナップショットはサイト「${s.site.name}」（${s.site.url}）のものです。いまつないでいるサイト「${site.name}」とは別の Metabase なので、確認しません（F-6）`;
+  return null;
+}
+
+// 移行後に実行する質問：移行前のスナップショットの質問を、いまのデータソース（付け替えたあとは新）にしたもの。
+// cards は GET /api/card の応答。実行に失敗した質問は応答にデータソースが入らないことがあるので、記録するデータソースもここで決める
+export function cardsNow(s: QuerySnapshot, cards: JsonObject[]): { id: number; name: string; databaseId: number | null }[] {
+  const now = new Map(cards.filter((c) => typeof c['database_id'] === 'number').map((c) => [c['id'] as number, c['database_id'] as number]));
+  return s.cards.map((c) => ({ id: c.id, name: c.name, databaseId: now.get(c.id) ?? c.databaseId }));
+}
+
+// 同期を確かめるデータソース：スナップショットにある質問が、いま使っているデータソース
+export const databasesNow = (s: QuerySnapshot, cards: JsonObject[]): number[] =>
+  [...new Set(cardsNow(s, cards).flatMap((c) => (c.databaseId === null ? [] : [c.databaseId])))].sort((a, b) => a - b);
+
+// 行数の出し方。正確でない（2000 行で切られて数え直せなかった）ときは「2000 行以上」
+export const rowsText = (r: QueryResult | null) =>
+  !r ? '—' : r.status !== 'completed' ? (r.status === 'timeout' ? '時間切れ' : 'エラー') : r.rowCountExact ? `${r.rowCount}` : `${ROW_LIMIT} 以上`;
+
+// 質問ごとの違いの説明（1 行）
+export function detailText(c: CardCheck): string {
+  const parts: string[] = [];
+  if (c.rows) parts.push(`行数 ${c.rows.before} → ${c.rows.after}（${c.rows.diff > 0 ? '+' : ''}${c.rows.diff}${c.rows.exact ? '' : '。2000 行以上の側は数え直せなかった'}）`);
+  if (c.columns) {
+    const x = c.columns;
+    if (x.added.length) parts.push(`増えた列：${x.added.join('、')}`);
+    if (x.removed.length) parts.push(`減った列：${x.removed.join('、')}`);
+    for (const t of x.typeChanged) parts.push(`型：${t.name} ${t.before} → ${t.after}`);
+    if (x.reordered) parts.push('列の並びが違う');
+  }
+  if (c.kinds.includes('broke')) parts.push(`移行後：${c.after?.error ?? ''}`);
+  if (c.kinds.includes('both-failed')) parts.push(`移行前：${c.before?.error ?? ''}／移行後：${c.after?.error ?? ''}`);
+  if (c.kinds.includes('fixed')) parts.push(`移行前：${c.before?.error ?? ''}`);
+  if (c.kinds.includes('not-run')) parts.push(c.before ? '移行後に実行していない（途中で止めた）' : '移行前のスナップショットにない');
+  if (c.kinds.includes('same') && (!c.before?.rowCountExact || !c.after?.rowCountExact)) parts.push('2000 行以上（行数は未確定）');
+  return parts.join('／');
+}
+
+// 結果のファイル。比べた結果と、移行後のスナップショットを入れる（移行前のスナップショットは別に保存してある）
+export interface CheckFile {
+  kind: 'metabase-post-migration-check';
+  version: 1;
+  checkedAt: string;
+  report: CheckReport;
+  after: QuerySnapshot;
+}
+
+export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date): CheckFile => ({
+  kind: 'metabase-post-migration-check',
+  version: 1,
+  checkedAt: now.toISOString(),
+  report: { ...report, cards: sortChecks(report.cards) },
+  after,
+});
+
+export const checkFileName = (site: string, at: string) => `check-${site}-${at}.json`;

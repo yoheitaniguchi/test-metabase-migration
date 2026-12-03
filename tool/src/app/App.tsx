@@ -16,9 +16,10 @@ import { mergeRecords } from './switchModel';
 import { SwitchFlow } from './switch/SwitchFlow';
 import { RegisterView } from './register/RegisterView';
 import { ExportView } from './configExport/ExportView';
+import { CheckView } from './check/CheckView';
 import { useWork, WorkContext } from './work';
 
-type View = 'connect' | 'register' | 'switch' | 'rollback' | 'export';
+type View = 'connect' | 'register' | 'switch' | 'check' | 'rollback' | 'export';
 
 export function App() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -33,6 +34,7 @@ export function App() {
   const [work, setWork] = useState<Work>(idleWork);
   const [unsavedExec, setUnsavedExec] = useState(false);
   const [unsavedReg, setUnsavedReg] = useState(false);
+  const [unsavedSnap, setUnsavedSnap] = useState(false); // 移行前のスナップショットをまだ保存していない（付け替えたあとでは取り直せない）
   const [dbsVersion, setDbsVersion] = useState(0); // 登録したら増やし、付け替えの画面のデータソースの一覧を読み直す
   const [rb, setRb] = useState<RollbackState>(emptyRollback);
   const [view, setView] = useState<View>('connect');
@@ -62,7 +64,7 @@ export function App() {
   }, []);
 
   // 実行中や、実行記録をまだ保存していないときは、ページを閉じる前に確かめる（S5）
-  const unloadGuard = guardUnload(effective);
+  const unloadGuard = guardUnload(effective) || unsavedSnap;
   useEffect(() => {
     if (!unloadGuard) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -71,12 +73,14 @@ export function App() {
   }, [unloadGuard]);
 
   // 止めた理由は、止める理由がなくなったら消す（保存したあとに古い知らせを残さない）
-  const blocked = blockedRaw && leaveBlock(effective) ? blockedRaw : '';
+  const blocked = blockedRaw && (leaveBlock(effective) || unsavedSnap) ? blockedRaw : '';
 
   // サイトを離れる（切り替え・ログアウト）。実行中や未保存の記録があれば止める（Q4・S6）。前のサイトのセッションは破棄する。
   // ログアウトの間は、サイトの一覧と画面の移動を止める（応答が遅いときに、二重に呼んだり作業の画面へ移ったりしない）
   const leave = useCallback(async (): Promise<boolean> => {
-    const why = leaveBlock(effective);
+    const why =
+      leaveBlock(effective) ??
+      (unsavedSnap ? '移行前のスナップショットをまだ保存していません。保存してから、サイトの切り替えやログアウトをしてください（付け替えたあとでは取り直せません）' : null);
     if (why) {
       setBlocked(why);
       return false;
@@ -90,12 +94,13 @@ export function App() {
     setConn(null);
     setUnsavedExec(false);
     setUnsavedReg(false);
+    setUnsavedSnap(false);
     setRb(emptyRollback);
     setView('connect');
     return true;
     // effective は work・unsavedExec・rb から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work, unsavedExec, unsavedReg, rb, conn]);
+  }, [work, unsavedExec, unsavedReg, unsavedSnap, rb, conn]);
 
   const loadRecords = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
@@ -144,9 +149,10 @@ export function App() {
   const openSwitch = ready || unsavedExec;
   const openRegister = ready || unsavedReg;
   const openRollback = ready || (!!rb.done && !rb.saved);
+  const openCheck = ready || unsavedSnap;
   // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
   const shown: View =
-    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'rollback' && openRollback) || (view === 'export' && ready)
+    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'check' && openCheck) || (view === 'rollback' && openRollback) || (view === 'export' && ready)
       ? view
       : 'connect';
 
@@ -174,6 +180,12 @@ export function App() {
                 <button className={shown === 'switch' ? 'nav-on' : undefined} disabled={locked || !openSwitch} onClick={() => setView('switch')}>
                   <span className="dot">3</span>
                   データソースの付け替え
+                </button>
+              </li>
+              <li>
+                <button className={shown === 'check' ? 'nav-on' : undefined} disabled={locked || !openCheck} onClick={() => setView('check')}>
+                  <span className="dot">4</span>
+                  移行後の確認
                 </button>
               </li>
             </ol>
@@ -250,6 +262,11 @@ export function App() {
                     }}
                   />
                 </div>
+            )}
+            {conn && site && openCheck && (
+              <div hidden={shown !== 'check'}>
+                <CheckView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} onUnsaved={setUnsavedSnap} />
+              </div>
             )}
             {conn && site && openRollback && (
                 <div hidden={shown !== 'rollback'}>

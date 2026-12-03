@@ -203,3 +203,4 @@ code { background: var(--code); padding: 1px 4px; border-radius: 4px; word-break
 .regs td, .regs th { min-width: 6em; }
 .regs th { white-space: nowrap; }
 .regs td.reason { min-width: 14em; }
+.checks { min-width: 760px; }

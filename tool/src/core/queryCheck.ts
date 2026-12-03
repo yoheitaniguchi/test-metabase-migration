@@ -33,7 +33,15 @@ const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== nu
 export function readQueryResponse(r: JsonObject, ms: number): QueryResult {
   if (r['status'] !== 'completed') {
     const e = r['error'];
-    return { status: 'failed', rowCount: null, rowCountExact: false, columns: null, error: short(typeof e === 'string' ? e : e == null ? `status: ${String(r['status'] ?? 'なし')}` : JSON.stringify(e)), ms };
+    return {
+      status: 'failed',
+      rowCount: null,
+      rowCountExact: false,
+      columns: null,
+      error: short(typeof e === 'string' ? e : e == null ? `status: ${String(r['status'] ?? 'なし')}` : JSON.stringify(e)),
+      ms,
+      ...(typeof r['database_id'] === 'number' ? { databaseId: r['database_id'] } : {}),
+    };
   }
   const data = isObj(r['data']) ? r['data'] : {};
   const cols = Array.isArray(data['cols']) ? (data['cols'] as Json[]).filter(isObj) : [];

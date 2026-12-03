@@ -1,6 +1,6 @@
 # 実行計画（Metabase に送る呼び出しの一覧）
 
-画面の実行と、あとで作る Python スクリプトの出力（段階 3）が、どちらも元にする形です（企画書 F-5・K-7、K-11 見極め報告 2 章 2）。#11 で決めました。
+画面の実行と、Python スクリプトの書き出し（[script.md](script.md)、#43）が、どちらも元にする形です（企画書 F-5・K-7、K-11 見極め報告 2 章 2）。#11 で決めました。
 
 - 作るのは `tool/src/core/execplan.ts` の純粋関数です。付け替えには `buildExecutionPlan(plan, newDbId)`、元に戻すには `buildRollbackPlan(backup, current)` を使います（`current` はいまつないでいるサイト）
 - 送るのは `tool/src/api/executor.ts` の `runPlan` です。一覧を上から 1 件ずつ送り、参照を前の結果で埋めて、止める条件を当てはめます。送る順番、どの呼び出しで止めるか、ID の差し込み方は決めません

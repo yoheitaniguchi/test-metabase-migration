@@ -270,7 +270,8 @@ describe('検証環境での結合テスト（実行と元に戻す）', () => {
     const { sp, log } = await switchAndBack([['旧1（販売）', '新1（販売）']], made);
     expect(sp.dashboards.length).toBe(1);
     expect(sp.pairs[0]!.plan.meta.length).toBe(2);
-    expect(sp.pairs[0]!.plan.permissions.map((p) => p.groupName)).toEqual([`${TAG} 営業チーム`]);
+    // setup.py のテスト用一般ユーザーのグループ（検証の閲覧者、3-5a）も旧 1 の権限を持つので、一緒に移す
+    expect(sp.pairs[0]!.plan.permissions.map((p) => p.groupName).sort()).toEqual([`${TAG} 営業チーム`, '検証の閲覧者'].sort());
     expect(log.created?.map((c) => c.kind).sort()).toEqual(['metric', 'segment']);
   });
 

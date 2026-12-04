@@ -4,14 +4,17 @@
 // 決めごとは docs/tool/post-migration-check.md
 
 import { useEffect, useRef, useState } from 'react';
-import type { Metabase } from '../../api/metabase';
+import { allDashboards, checkAsUser, checkDeliveries } from '../../api/accessRun';
+import { Metabase } from '../../api/metabase';
+import { deliveryProblems, userProblems, type DeliveryCheck, type UserCheck } from '../../core/accessCheck';
 import { cardsUsing, checkSync, databaseNames, DEFAULT_TIMEOUT_MS, takeSnapshot } from '../../api/queryRun';
 import { compareSnapshots, parseSnapshot, snapshotFileName, type CheckReport, type QuerySnapshot } from '../../core/queryCheck';
 import type { Database, JsonObject } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, Tabs, downloadJson, readFileText, stamp } from '../../ui/ui';
-import { cardsNow, checkFile, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../checkModel';
+import { cardsNow, checkFile, userCredentials, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../checkModel';
 import { ProgressBar } from '../switch/parts';
+import { DeliveryResult, UserResult } from './AccessResult';
 import { currentSite } from '../switchModel';
 import { useWork } from '../work';
 
@@ -33,7 +36,10 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   const [sync, setSync] = useState<{ ready: boolean; waiting: string[] } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncFailed, setSyncFailed] = useState(''); // 同期を確かめられなかった（通信のエラーなど）。もう一度確かめられるようにする
-  const [result, setResult] = useState<{ report: CheckReport; after: QuerySnapshot } | null>(null);
+  const [result, setResult] = useState<{ report: CheckReport; after: QuerySnapshot; user: UserCheck | null; deliveries: DeliveryCheck } | null>(null);
+  // テスト用の一般ユーザー（K-2）。パスワードは画面のメモリにだけ持ち、保存しない（結果のファイルにも入れない）
+  const [userEmail, setUserEmail] = useState('');
+  const [userPassword, setUserPassword] = useState('');
   const [resultSaved, setResultSaved] = useState(false);
   // 「途中で止める」は、次の質問を始めないようにするだけ（走っている質問は終わりを待ち、実行できたものを使う）。
   // 走っている呼び出しを中断するのは、画面が消えたとき（つなぎ直しなど）だけ
@@ -57,7 +63,8 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   useEffect(() => onUnsaved(!!taken && !takenSaved), [taken, takenSaved, onUnsaved]);
 
   // 質問を実行する。読み取りだけ。途中で止めたら、実行できたものだけを使う
-  const run = async (phase: string, f: (api: Metabase, o: { concurrency: number; timeoutMs: number; shouldStop: () => boolean; onProgress: (d: number, t: number) => void }) => Promise<void>) => {
+  type RunOpts = { concurrency: number; timeoutMs: number; shouldStop: () => boolean; onProgress: (d: number, t: number) => void; signal: AbortSignal; phase: (p: string) => void };
+  const run = async (phase: string, f: (api: Metabase, o: RunOpts) => Promise<void>) => {
     const ctrl = new AbortController();
     unmount.current = ctrl;
     stopRef.current = false;
@@ -72,7 +79,9 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
         concurrency,
         timeoutMs: sec * 1000,
         shouldStop: () => stopRef.current || ctrl.signal.aborted,
-        onProgress: (done, total) => setProgress({ phase, done, total }),
+        onProgress: (done, total) => setProgress((p) => ({ phase: p?.phase ?? phase, done, total })),
+        signal: ctrl.signal,
+        phase: (p) => setProgress({ phase: p, done: 0, total: 0 }),
       });
     } catch (e) {
       setError(`${phase}できませんでした：${e instanceof Error ? e.message : String(e)}`);
@@ -129,18 +138,50 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
     }
   };
 
-  const check = (before: QuerySnapshot) =>
-    run('移行後の確認', async (api, o) => {
+  const check = (before: QuerySnapshot) => {
+    // 一般ユーザーのパスワードは、押したらすぐ入力欄から消す（S15・K-3）。片方だけ入っていれば、黙って飛ばさずに止める
+    const email = userEmail.trim();
+    const password = userPassword;
+    setUserPassword('');
+    return run('移行後の確認', async (api, o) => {
       setResult(null);
       setResultSaved(false);
+      const cred = userCredentials(email, password);
+      // 一般ユーザーは先にログインして確かめる（パスワードの誤りや管理者の入力を、全質問を実行する前に知らせる）
+      const user = cred ? await loginUser(cred) : null;
+      try {
+        await checkAll(api, o, before, user, email);
+      } finally {
+        await user?.logout();
+      }
+    });
+  };
+
+  const loginUser = async (cred: { email: string; password: string }) => {
+    const user = await Metabase.login(mb.url, mb.base, cred.email, cred.password);
+    if ((await user.currentUser()).is_superuser) {
+      await user.logout();
+      throw new Error(`${cred.email} は管理者です。一般ユーザー（K-2 のテスト用ユーザー）を入れてください`);
+    }
+    return user;
+  };
+
+  const checkAll = async (api: Metabase, o: RunOpts, before: QuerySnapshot, user: Metabase | null, email: string) => {
       const cards = await api.get<JsonObject[]>('/api/card');
       const now = await checkSync(api, databasesNow(before, cards));
       setSync(now);
       if (!now.ready) throw new Error('同期が済んでいないデータソースがあります。済んでから、もう一度確かめてください');
       const names = await databaseNames(api); // 参照先のデータソースの名前。この画面を開いたあとに登録したデータソースも入るように、ここで読む
       const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards, (id) => names.get(id)), o);
-      setResult({ report: compareSnapshots(before, after), after });
-    });
+      const deliveries = await checkDeliveries(api, before, await api.get<JsonObject[]>('/api/card'), names);
+      const report = compareSnapshots(before, after);
+      // 一般ユーザーの確かめが失敗しても、ここまでの結果は残す。途中で止めたときは、一般ユーザーの確かめをしない
+      setResult({ report, after, user: null, deliveries });
+      if (!user || o.shouldStop()) return;
+      o.phase('一般ユーザーでの確認');
+      const u = await checkAsUser(user.withSignal(o.signal), email, before, after, await allDashboards(api), names, o);
+      setResult({ report, after, user: u, deliveries });
+  };
 
   const usable = dbs.filter((d) => chosen.includes(d.id));
   const options = (
@@ -276,6 +317,17 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
             </table>
             {sync && !sync.ready && <Notice tone="warn">同期が済んでいないデータソースがあるので、まだ確認しません。しばらく待ってから、もう一度確かめてください。</Notice>}
             {options}
+            <fieldset className="form">
+              <legend>一般ユーザーでも確かめる（任意。K-2 のテスト用ユーザー）</legend>
+              <label className="field">
+                <span className="small">メールアドレス</span>
+                <input type="email" aria-label="一般ユーザーのメールアドレス" autoComplete="off" value={userEmail} disabled={running} onChange={(e) => setUserEmail(e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="small">パスワード（保存しません）</span>
+                <input type="password" aria-label="一般ユーザーのパスワード" autoComplete="new-password" value={userPassword} disabled={running} onChange={(e) => setUserPassword(e.target.value)} />
+              </label>
+            </fieldset>
             <div className="actions">
               {!syncing && (syncFailed || !sync || !sync.ready) ? (
                 <button disabled={running} onClick={() => void confirmSync(loaded)}>
@@ -296,7 +348,7 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
           </>
         )}
         {result && loaded && <Result result={result} before={loaded} saved={resultSaved} onSave={() => {
-          downloadJson(checkFileName(site.name, stamp()), checkFile(result.report, result.after, new Date()));
+          downloadJson(checkFileName(site.name, stamp()), checkFile(result.report, result.after, new Date(), { user: result.user, deliveries: result.deliveries }));
           setResultSaved(true);
         }} />}
       </div>
@@ -304,14 +356,17 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
   );
 }
 
-function Result({ result, before, saved, onSave }: { result: { report: CheckReport; after: QuerySnapshot }; before: QuerySnapshot; saved: boolean; onSave: () => void }) {
+function Result({ result, before, saved, onSave }: { result: { report: CheckReport; after: QuerySnapshot; user: UserCheck | null; deliveries: DeliveryCheck }; before: QuerySnapshot; saved: boolean; onSave: () => void }) {
   const r = result.report;
   const summary = resultSummary(r, before, result.after);
+  const extra = (result.user ? userProblems(result.user).length : 0) + deliveryProblems(result.deliveries).length;
   return (
     <>
       <h3>結果</h3>
       {result.after.stopped && <Notice tone="warn">途中で止めたので、実行していない質問は「片方だけ」になっています。</Notice>}
-      <Notice tone={summary.tone}>{summary.text}</Notice>
+      {/* 質問の比較で違いがなくても、一般ユーザー・定期送信・警告に直すものがあれば、緑の「違いなし」にしない */}
+      <Notice tone={summary.tone === 'ok' && extra > 0 ? 'info' : summary.tone}>{extra > 0 && summary.tone === 'ok' ? `質問の比較では、${summary.text}` : summary.text}</Notice>
+      {extra > 0 && <Notice tone="bad">ただし、一般ユーザーでの確認と、定期送信・警告で、直すものが {extra} 件あります（下の「一般ユーザーでの確認」「定期送信・警告」）。</Notice>}
       <Counts items={KIND_ORDER.map((k) => [KIND_LABEL[k], r.counts[k]] as [string, number])} />
       <div className="actions">
         <button className="primary" onClick={onSave}>
@@ -351,6 +406,8 @@ function Result({ result, before, saved, onSave }: { result: { report: CheckRepo
           </tbody>
         </table>
       </div>
+      <UserResult u={result.user} />
+      <DeliveryResult d={result.deliveries} />
       <p className="muted small">変数のある SQL は、ダッシュボードのフィルターの既定値か、変数の既定値で実行します。値が決まらない質問は実行せず「要確認」にします。保存したファイルは作業用 PC の work/ に置き、リポジトリには入れないでください。</p>
     </>
   );

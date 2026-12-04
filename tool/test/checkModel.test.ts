@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardsNow, checkFile, checkFileName, databasesNow, detailText, problemCount, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../src/app/checkModel';
+import { cardsNow, checkFile, checkFileName, databasesNow, detailText, problemCount, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds, userCredentials } from '../src/app/checkModel';
 import type { SiteInfo } from '../src/core/backup';
 import type { JsonObject } from '../src/core/types';
 import { compareSnapshots, makeSnapshot, type QueryResult, type SnapshotCard } from '../src/core/queryCheck';
@@ -164,5 +164,14 @@ describe('パラメータ付き・要確認・参照先の出し方（3-4、#48�
       tone: 'warn',
       text: expect.stringContaining('要確認）が 1 件'),
     });
+  });
+});
+
+describe('一般ユーザーのメールアドレスとパスワード（#58 のレビュー）', () => {
+  it('両方なければ確かめない。片方だけなら黙って飛ばさずに止める', () => {
+    expect(userCredentials('', '')).toBeNull();
+    expect(userCredentials('viewer@example.com', 'p')).toEqual({ email: 'viewer@example.com', password: 'p' });
+    expect(() => userCredentials('viewer@example.com', '')).toThrow('パスワードを入れてください');
+    expect(() => userCredentials('', 'p')).toThrow('メールアドレスを入れてください');
   });
 });

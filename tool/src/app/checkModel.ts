@@ -4,6 +4,7 @@
 import type { SiteInfo } from '../core/backup';
 import { sameSite } from '../core/guards';
 import type { CardToRun } from '../api/queryRun';
+import type { DeliveryCheck, UserCheck } from '../core/accessCheck';
 import { cardRefs, paramText, refText, type CardRef } from '../core/queryParams';
 import { ROW_LIMIT, type CardCheck, type CheckKind, type CheckReport, type QueryResult, type QuerySnapshot } from '../core/queryCheck';
 import type { JsonObject } from '../core/types';
@@ -103,21 +104,26 @@ export function detailText(c: CardCheck): string {
   return parts.join('／');
 }
 
-// 結果のファイル。比べた結果と、移行後のスナップショットを入れる（移行前のスナップショットは別に保存してある）
+// 結果のファイル。比べた結果と、移行後のスナップショットを入れる（移行前のスナップショットは別に保存してある）。
+// 一般ユーザーでの確認（確かめたときだけ。パスワードは入れない）と、定期送信・警告の確かめも入れる（3-5a）
 export interface CheckFile {
   kind: 'metabase-post-migration-check';
   version: 1;
   checkedAt: string;
   report: CheckReport;
   after: QuerySnapshot;
+  user?: UserCheck;
+  deliveries?: DeliveryCheck;
 }
 
-export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date): CheckFile => ({
+export const checkFile = (report: CheckReport, after: QuerySnapshot, now: Date, extra: { user?: UserCheck | null; deliveries?: DeliveryCheck | null } = {}): CheckFile => ({
   kind: 'metabase-post-migration-check',
   version: 1,
   checkedAt: now.toISOString(),
   report: { ...report, cards: sortChecks(report.cards) },
   after,
+  ...(extra.user ? { user: extra.user } : {}),
+  ...(extra.deliveries ? { deliveries: extra.deliveries } : {}),
 });
 
 export const checkFileName = (site: string, at: string) => `check-${site}-${at}.json`;
@@ -133,6 +139,14 @@ export function resultSummary(report: CheckReport, before: QuerySnapshot, after:
   if (before.stopped || after.stopped)
     return { tone: 'warn', text: '実行できた質問には、移行前との違いはありませんでした。ただし、途中で止めたスナップショットなので、全件は確かめていません。' };
   return { tone: 'ok', text: '行数・列・エラーに、移行前との違いはありませんでした。' };
+}
+
+/** 一般ユーザーのメールアドレスとパスワード。両方なければ一般ユーザーの確かめはしない（null）。片方だけなら、黙って飛ばさずに止める（#58 のレビュー） */
+export function userCredentials(email: string, password: string): { email: string; password: string } | null {
+  if (!email && !password) return null;
+  if (!email) throw new Error('一般ユーザーのメールアドレスを入れてください（一般ユーザーで確かめないときは、パスワードも空にしてください）');
+  if (!password) throw new Error('一般ユーザーのパスワードを入れてください。パスワードは確認を始めるたびに入力欄から消すので、もう一度確認するときも入れ直してください');
+  return { email, password };
 }
 
 /** 1 件ごとの待ち時間の入力（秒）。入力中は丸めず、実行するときに 10〜600 秒に収める。数でなければ既定（120 秒） */

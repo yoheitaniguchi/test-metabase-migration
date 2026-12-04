@@ -148,7 +148,6 @@ describe('F-4 の追加・変更・アーカイブと元に戻す（v0.48）', (
     report.push(...lines('もう一度送ったとき（追加を除く）', again));
     expect(again.items.filter((i) => !i.done).map((i) => i.id)).toEqual([id['ダッシュボード']]);
     expect(await dashboardArchived(id['ダッシュボード']!)).toBe(true);
-    report.push(...lines('もう一度送ったとき（追加を除く）', again));
     // 記録があれば、同じ変更は作らない
     expect(() => buildChangePlan(r, [done!])).toThrow('送り済みです');
 

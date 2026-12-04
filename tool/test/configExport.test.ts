@@ -60,7 +60,7 @@ describe('構成の出力', () => {
 
   it('K-5 の範囲だけを出す（ユーザー・設定・スニペット・購読は出さない）', () => {
     expect(Object.keys(out).sort()).toEqual(
-      ['cards', 'collections', 'dashboards', 'databases', 'excluded', 'exportedAt', 'kind', 'metabaseVersion', 'metrics', 'names', 'notes', 'permissions', 'segments', 'site', 'tables', 'version'].sort(),
+      ['cards', 'collections', 'dashboards', 'databases', 'excluded', 'exportedAt', 'fingerprints', 'kind', 'metabaseVersion', 'metrics', 'names', 'notes', 'permissions', 'segments', 'site', 'tables', 'version'].sort(),
     );
     expect(out.databases.map((d) => d['name'])).not.toContain('Internal Metabase Database');
     expect(out.cards.length).toBeGreaterThan(0);

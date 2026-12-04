@@ -139,13 +139,14 @@ const okCards = (x: unknown) => listOf(x, (e) => typeof e['id'] === 'number' && 
 const okDashboards = (x: unknown) => listOf(x, (e) => typeof e['id'] === 'number' && isObj(e['before']) && Array.isArray(e['before']['dashcards']));
 const okMeta = (x: unknown) => listOf(x, (e) => (e['kind'] === 'table' || e['kind'] === 'field') && typeof e['id'] === 'number' && isObj(e['before']));
 const okPerms = (x: unknown) => listOf(x, (e) => typeof e['groupId'] === 'string' && (e['before'] === null || isObj(e['before'])));
-const okResults = (r: unknown) =>
+// 実行記録の形。created に入ってよい種類は、付け替えではセグメント・メトリックだけ（F-4 の記録は changePlan.ts から種類を渡す）
+export const okResults = (r: unknown, kinds: readonly string[] = ['segment', 'metric']) =>
   r === undefined ||
   (isObj(r) &&
     Array.isArray(r['items']) &&
     Array.isArray(r['runs']) &&
-    (r['created'] === undefined || listOf(r['created'], (e) => (e['kind'] === 'segment' || e['kind'] === 'metric') && typeof e['id'] === 'number')));
-const okExecutor = (x: unknown) =>
+    (r['created'] === undefined || listOf(r['created'], (e) => kinds.includes(String(e['kind'])) && typeof e['id'] === 'number')));
+export const okExecutor = (x: unknown) =>
   isObj(x) &&
   ((x['via'] === 'session' && typeof x['email'] === 'string') || (x['via'] === 'api-key' && typeof x['label'] === 'string') || x['via'] === 'unknown');
 

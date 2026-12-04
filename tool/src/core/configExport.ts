@@ -4,6 +4,7 @@
 // 形と決めごと（ID の持ち方、除く項目）は docs/tool/config-export.md。
 
 import type { SiteInfo } from './backup';
+import { fingerprint } from './guards';
 import { databaseSummary, pickCollections, SECRET_KEY } from './migrate/bundle';
 import type { Json, JsonObject } from './types';
 
@@ -44,10 +45,15 @@ export interface ConfigExport {
     data: Record<string, JsonObject>; // グループの ID → データソースの ID → 権限（読み出したまま）
     collections: Record<string, JsonObject>; // グループの ID → コレクションの ID（root を含む）→ read / write / none
   };
+  // ID → 出力した中身の指紋（F-4、4-1b）。出力を直して読み込むとき、直した項目（指紋が違う）と、
+  // 出力のあとにサイトで変わったもの（今の中身の指紋が違う）を見分けるのに使う。毎回変わる項目は除いた中身なので、同じ構成なら同じ値
+  fingerprints: Record<FingerprintKind, Record<string, string>>;
   // ID → 名前。差分確認（3-2）で、ID が違うものを名前で突き合わせるのに使う
   names: Record<'databases' | 'tables' | 'fields' | 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics' | 'groups', Record<string, string>>;
   excluded: { collections: number; cards: number; dashboards: number; reason: string };
 }
+
+export type FingerprintKind = 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics';
 
 // 毎回変わる項目・見る人で変わる項目・ほかの項目の写し。どの深さにあっても除く
 export const VOLATILE_KEYS = [
@@ -100,6 +106,12 @@ const byId = <T extends Json>(xs: T[]): T[] => [...xs].sort((a, b) => Number((a 
 // 項目をいくつか除いたもの
 const without = (o: JsonObject, keys: string[]): JsonObject => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
+// 質問 1 件を、出力の形にする（GET /api/card/:id の応答から。F-4 で今の中身と比べるときも同じ形にする）
+export const exportedCard = (x: JsonObject) => canonical(without(x, ['collection'])) as JsonObject;
+
+// 出力の 1 件の指紋（出力の形にしたものから取る）
+export const entryFingerprint = (x: JsonObject) => fingerprint(canonical(x));
+
 const str = (v: Json | undefined) => (v === null || v === undefined ? '' : String(v));
 
 export const PERMISSION_NOTES = [
@@ -111,6 +123,7 @@ export const PERMISSION_NOTES = [
 export const EXPORT_NOTES = [
   'この出力は棚卸し・差分確認・付け替えの事前記録のためのものです。ここから元に戻すことはできません（K-5）。元に戻すのは実行記録（付け替えの「元に戻す」）で行います',
   '秘密情報（データソースのパスワードなど）は含めていません。伏せた接続設定の項目の名前は databases[].redacted_keys にあります',
+  'fingerprints は、この出力を手で直して読み込むとき（F-4）に、直した項目と出力のあとにサイトで変わったものを見分けるための指紋です。書き換えないでください（docs/tool/f4-changes.md）',
   '毎回変わる項目（作成・更新日時、同期の状態、見る人で変わる項目など）と、人に当たる項目（作成者など）は除いています。ID は Metabase の ID のままで、names に ID と名前の対応を入れています（docs/tool/config-export.md）',
   ...PERMISSION_NOTES,
 ];
@@ -168,7 +181,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
   }
 
   const c = <T extends Json>(v: T) => canonical(v) as T;
-  return {
+  const out: ConfigExport = {
     kind: 'metabase-config-export',
     version: 1,
     exportedAt: now.toISOString(),
@@ -179,7 +192,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     databases: c(byId(dbs.map((d) => without(databaseSummary(d), ['tables'])))),
     tables: c(byId(tables)),
     collections: c(byId(kept.map((x) => without(x, ['effective_ancestors', 'effective_location'])))),
-    cards: c(byId(cards.map((x) => without(x, ['collection'])))),
+    cards: byId(cards.map(exportedCard)),
     // 区画に載せた質問の写し（card と、系列の series）は ID だけにする（質問は cards にある。系列の順は変えない）。
     // 写しには、対象外のコレクションの質問の定義やコレクションの名前が入っていることがある
     dashboards: c(
@@ -192,6 +205,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     ),
     segments: c(byId(legacy(raw.segments).map((x) => without(x, ['table'])))),
     metrics: c(byId(legacy(raw.metrics).map((x) => without(x, ['table'])))),
+    fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {} },
     permissions: { format: 'v0.48', groups: byId(groups as unknown as JsonObject[]) as unknown as { id: number; name: string }[], data: c(data), collections: c(colPerms) },
     names,
     excluded: {
@@ -201,6 +215,9 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
       reason: '個人用コレクションなど対象外のコレクション（ゴミ箱・名前空間つきを含む）とその中身、監査用データソースの質問（人に当たるもの・範囲外のものは出さない）',
     },
   };
+  for (const k of Object.keys(out.fingerprints) as FingerprintKind[])
+    out.fingerprints[k] = Object.fromEntries(out[k].map((x) => [String(x['id']), entryFingerprint(x)]));
+  return out;
 }
 
 // 出力に秘密情報が残っていないかを確かめる（保存する前の関門。テストでも使う）。

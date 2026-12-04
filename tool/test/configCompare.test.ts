@@ -17,6 +17,7 @@ function site(o: number, edit: (c: ConfigExport) => void = () => {}): ConfigExpo
     site: { name: `site-${o}`, url: `http://site-${o}.example.com`, uuid: null } as never,
     metabaseVersion: 'v0.48.5',
     notes: [],
+    fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {} },
     databases: [
       { id: db(1), name: '旧1', engine: 'postgres', details: { host: 'old', dbname: 'o' }, metadata_sync_schedule: `0 ${o} * * * ? *`, cache_field_values_schedule: `0 0 ${o} * * ? *` },
       { id: db(2), name: '新1', engine: 'postgres', details: { host: 'new', dbname: 'n' } },

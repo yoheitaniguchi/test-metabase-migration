@@ -207,9 +207,6 @@ export class Metabase {
   // 作ったあとに付加項目を付ける。理由の文（revision_message）が要る
   updateLegacy = (kind: LegacyKind, id: number, body: object) =>
     this.put<LegacyItem>(`/api/${kind}/${id}`, { ...body, revision_message: '移行で付加項目を設定' });
-  // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
-  archiveLegacy = (kind: LegacyKind, id: number) =>
-    this.call<unknown>('DELETE', `/api/${kind}/${id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`);
 
   // 付け替えの前後の実行（executor.ts の runCards）。質問の実行は api/queryRun.ts の runCardQuery に 1 つにまとめてある。
   // つながらない・ログインが切れたなどで実行できなかったときも、ここでは質問ごとのエラーとして返す（付け替えの記録に残す）

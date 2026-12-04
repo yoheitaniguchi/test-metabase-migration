@@ -7,7 +7,7 @@ import { compareRuns } from '../core/backup';
 import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, irreversibleStop, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import { buildChangePlan, buildChangeRollbackPlan, changePath, changeProblems, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
-import { cardChanges, editedCardIds, parseConfigExport } from '../core/configChanges';
+import { cardChanges, configSiteStop, editedCardIds, parseConfigExport } from '../core/configChanges';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, JsonObject, RunResult } from '../core/types';
@@ -220,6 +220,9 @@ export async function prepareChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'
 export async function prepareConfigChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, text: string, siteName: string, executor: Executor, now: Date): Promise<ChangeRecord> {
   const edited = parseConfigExport(text);
   const site = await siteInfo(mb, siteName);
+  // 別のサイトの出力なら、そのサイトの質問を読みに行く前に止める
+  const other = configSiteStop(edited.site, site);
+  if (other) throw new Error(`この出力からは送れません：${other}。いまつないでいるサイトで出力したものを直してください`);
   const live = new Map<number, JsonObject | null>();
   for (const id of editedCardIds(edited)) live.set(id, await mb.call<JsonObject>('GET', `/api/card/${id}`).catch(() => null));
   const { changes, problems } = cardChanges(edited, live, site);

@@ -145,7 +145,9 @@ const okChange = (c: unknown) =>
   (c['kind'] === 'permissions' || c['kind'] === 'collection-permissions'
     ? c['op'] === 'update' && isObj(c['groups']) && isObj(c['before'])
     : CHANGE_KINDS.includes(c['kind'] as ChangeKind) &&
-      (c['op'] === 'create' ? isObj(c['body']) : (c['op'] === 'update' || c['op'] === 'archive') && typeof c['id'] === 'number' && isObj(c['before'])));
+      (c['op'] === 'create'
+        ? isObj(c['body'])
+        : (c['op'] === 'archive' || (c['op'] === 'update' && isObj(c['body']))) && typeof c['id'] === 'number' && isObj(c['before'])));
 
 // 保存した記録を読む（形が違えば投げる）。スクリプトの実行記録（#43）は、中の backup（変更の記録に結果を足したもの）を読む
 export function parseChangeRecord(text: string): ChangeRecord {
@@ -162,7 +164,6 @@ export function parseChangeRecord(text: string): ChangeRecord {
   if (!isObj(v) || v['kind'] !== 'metabase-change-record') throw new Error('F-4 の変更の記録ではありません');
   if (v['version'] !== 1) throw new Error(`この記録の形（version ${String(v['version'])}）は、このツールでは読めません`);
   const site = v['site'];
-  const kinds = [...CHANGE_KINDS, 'segment', 'metric'];
   const ok =
     typeof v['createdAt'] === 'string' &&
     isObj(site) &&
@@ -174,8 +175,8 @@ export function parseChangeRecord(text: string): ChangeRecord {
     v['changes'].length > 0 &&
     v['changes'].every(okChange) &&
     typeof v['planId'] === 'string' &&
-    okResults(v['results'], kinds) &&
-    okResults(v['rollback'], kinds);
+    okResults(v['results'], CHANGE_KINDS) &&
+    okResults(v['rollback'], CHANGE_KINDS);
   if (!ok) throw new Error('記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください');
   return v as unknown as ChangeRecord;
 }

@@ -58,12 +58,50 @@ const exportOf = (api: ReturnType<typeof site>): ConfigExport => {
 const cardOf = (x: ConfigExport, id: number) => x.cards.find((c) => c['id'] === id)!;
 
 describe('直した構成の出力から、質問・モデルの変更を作る', () => {
-  it('出力に指紋が入り、毎回変わる項目が変わっても指紋は同じ', () => {
+  it('出力に指紋が入り、毎回変わる項目（質問を実行して変わるものを含む）が変わっても指紋は同じ', () => {
     const api = site();
     const a = exportOf(api);
     expect(Object.keys(a.fingerprints.cards)).toEqual(['10', '11', '12']);
-    api.state.objects.get('/api/card/10')!['updated_at'] = '2030-01-01T00:00:00Z';
+    Object.assign(api.state.objects.get('/api/card/10')!, {
+      updated_at: '2030-01-01T00:00:00Z',
+      last_query_start: '2030-01-01T00:00:00Z',
+      last_used_at: '2030-01-01T00:00:00Z',
+      average_query_time: 12.5,
+      view_count: 7,
+    });
     expect(exportOf(api).fingerprints).toEqual(a.fingerprints);
+  });
+
+  it('同じ Metabase か確かめられなければ止め、別のサイトの出力では質問を読みに行かない（S12 と同じく止める側に倒す）', async () => {
+    const api = site();
+    const x = exportOf(api);
+    cardOf(x, 10)['description'] = '直した';
+    const live = new Map([[10, api.state.objects.get('/api/card/10')!]]);
+    // 出力には site-uuid があるのに、いまつないでいる Metabase から取れない（URL は同じ）
+    expect(cardChanges(x, live, { ...SITE, uuid: null }).problems[0]).toContain('片方に site-uuid がないので、同じ Metabase か確かめられません');
+    // 出力の site-uuid を消した（URL は同じ）
+    expect(cardChanges({ ...x, site: { ...x.site, uuid: null } }, live, SITE).problems[0]).toContain('片方に site-uuid がないので');
+    expect(cardChanges(x, live, SITE).problems).toEqual([]);
+    const noUuid = structuredClone(x) as unknown as { site: JsonObject };
+    delete noUuid.site['uuid'];
+    expect(() => parseConfigExport(JSON.stringify(noUuid))).toThrow('出力のサイト（site）が欠けているか、形が違います');
+    // 別のサイトの出力は、読みに行く前に止める
+    await expect(prepareConfigChanges(api, JSON.stringify({ ...x, site: { name: 'other', url: 'http://other.example.com', uuid: 'other-uuid' } }), SITE.name, WHO, AT)).rejects.toThrow('別の Metabase です');
+    expect(api.calls.filter((c) => c.startsWith('GET /api/card'))).toEqual([]);
+  });
+
+  it('変えられない項目を消した・ない項目を足したものも止める。読むのは、出力にある ID で直したものだけ', () => {
+    const api = site();
+    const x = exportOf(api);
+    delete cardOf(x, 10)['entity_id'];
+    cardOf(x, 11)['made_up'] = null;
+    x.cards.push({ ...cardOf(x, 12), id: 99 }, { ...cardOf(x, 11) });
+    expect(editedCardIds(x)).toEqual([10, 11]);
+    const live = new Map([10, 11].map((id) => [id, api.state.objects.get(`/api/card/${id}`)!]));
+    expect(cardChanges(x, live, SITE).problems.slice(0, 2)).toEqual([
+      '質問の 1 件目：質問 #10（注文の数） の entity_id を消しています。変えるときは、消さずに値を書き換えてください',
+      '質問の 2 件目：質問 #11（注文のモデル） の made_up は変えられません',
+    ]);
   });
 
   it('直していない出力からは何も作らず、今の中身も読まない', async () => {
@@ -135,7 +173,7 @@ describe('直した構成の出力から、質問・モデルの変更を作る'
     const { problems, changes } = cardChanges(x, live, SITE);
     expect(changes).toEqual([]);
     expect(problems).toEqual([
-      '別のサイト（other）の出力です。いまつないでいるサイト（test-site-1）で出力したものを直してください',
+      'この出力はサイト「other」（http://other.example.com）で取ったもので、いまつないでいるサイト（test-site-1）とは別の Metabase です（site-uuid が違います）。いまつないでいるサイトで出力したものを直してください',
       '質問の 1 件目：質問 #10（注文の数） の database_id は変えられません',
       '質問の 2 件目：質問 #11（注文のモデル） の description を消しています。変えるときは、消さずに値を書き換えてください',
       '質問の 3 件目：質問 #12（在庫の数）：アーカイブと変更は一緒にできません。どちらかにしてください',
@@ -193,5 +231,6 @@ describe('4-2a のレビュー（PR #64）の提案', () => {
     expect(() => parseChangeRecord(JSON.stringify({ ...done, site: { name: 'x' } }))).toThrow('形が違います');
     expect(() => parseChangeRecord(JSON.stringify({ ...done, changes: [{ op: 'delete', kind: 'card', id: 10, name: 'x' }] }))).toThrow('形が違います');
     expect(() => parseChangeRecord(JSON.stringify({ ...done, version: 2 }))).toThrow('version 2');
+    expect(() => parseChangeRecord(JSON.stringify({ ...done, changes: [{ op: 'update', kind: 'card', id: 10, name: 'x', before: {} }] }))).toThrow('形が違います');
   });
 });

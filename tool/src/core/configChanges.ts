@@ -30,7 +30,7 @@ export const CARD_FIELDS = [
 const FIELDS = new Set<string>(CARD_FIELDS);
 
 const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
-const same = (a: Json | undefined, b: Json | undefined) => fingerprint(a ?? null) === fingerprint(b ?? null);
+const same = (a: Json, b: Json) => fingerprint(a) === fingerprint(b);
 
 // 直した出力を読む（形が違えば投げる）
 export function parseConfigExport(text: string): ConfigExport {
@@ -43,20 +43,32 @@ export function parseConfigExport(text: string): ConfigExport {
   if (!isObj(v) || v['kind'] !== 'metabase-config-export') throw new Error('構成の出力（F-3）の JSON ではありません');
   if (v['version'] !== 1) throw new Error(`この出力の形（version ${String(v['version'])}）は、このツールでは読めません`);
   const site = v['site'];
-  if (!isObj(site) || typeof site['url'] !== 'string') throw new Error('出力にサイト（site）がありません。出力し直してください');
+  if (!isObj(site) || typeof site['url'] !== 'string' || typeof site['name'] !== 'string' || !(site['uuid'] === null || typeof site['uuid'] === 'string'))
+    throw new Error('出力のサイト（site）が欠けているか、形が違います。出力し直してください');
   if (!Array.isArray(v['cards'])) throw new Error('出力に質問（cards）がありません');
   if (!isObj(v['fingerprints']) || !isObj(v['fingerprints']['cards']))
     throw new Error('この出力には指紋（fingerprints）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
   return v as unknown as ConfigExport;
 }
 
-// 直した質問の ID（出力の指紋と中身が違うもの）。今の中身を読むのは、これだけでよい
+// 直した質問の ID（出力にある ID で、指紋と中身が違うもの）。今の中身を読むのは、これだけでよい（重なりは 1 つに）
 export function editedCardIds(edited: ConfigExport): number[] {
-  return edited.cards.flatMap((c) => {
-    if (!isObj(c) || typeof c['id'] !== 'number') return [];
+  const ids = edited.cards.flatMap((c) => {
+    if (!isObj(c) || !Number.isInteger(c['id'])) return [];
     const fp = edited.fingerprints.cards[String(c['id'])];
-    return fp !== undefined && entryFingerprint(c) === fp ? [] : [c['id']];
+    return fp !== undefined && entryFingerprint(c) !== fp ? [c['id'] as number] : [];
   });
+  return [...new Set(ids)];
+}
+
+// 出力を取ったサイトと、いまつないでいるサイトが同じか。書き込むので、確かめられないときは止める側に倒す
+// （sameSite は再実行を止めるためのもので、片方に site-uuid がないと URL で同じとみなすので、ここでは使わない）
+export function configSiteStop(from: SiteInfo, current: SiteInfo): string | null {
+  const head = `この出力は${from.name ? `サイト「${from.name}」` : ''}（${from.url}）で取ったもので、`;
+  if (from.uuid && current.uuid)
+    return from.uuid === current.uuid ? null : `${head}いまつないでいるサイト（${current.name || current.url}）とは別の Metabase です（site-uuid が違います）`;
+  if (from.uuid || current.uuid) return `${head}出力といまつないでいる Metabase（${current.url}）の片方に site-uuid がないので、同じ Metabase か確かめられません`;
+  return sameSite(from, current) ? null : `${head}いまつないでいるサイト（${current.name || current.url}）とは別の Metabase です（URL が違います）`;
 }
 
 export interface ConfigChanges {
@@ -71,8 +83,8 @@ export function cardChanges(edited: ConfigExport, live: Map<number, JsonObject |
   const problems: string[] = [];
   const changes: Change[] = [];
   let unchanged = 0;
-  if (!sameSite(edited.site, site))
-    problems.push(`別のサイト（${edited.site.name || edited.site.url}）の出力です。いまつないでいるサイト（${site.name || site.url}）で出力したものを直してください`);
+  const other = configSiteStop(edited.site, site);
+  if (other) problems.push(`${other}。いまつないでいるサイトで出力したものを直してください`);
   const seen = new Set<number>();
   edited.cards.forEach((c, i) => {
     const at = `質問の ${i + 1} 件目`;
@@ -105,11 +117,12 @@ export function cardChanges(edited: ConfigExport, live: Map<number, JsonObject |
     const removed: string[] = [];
     let archive = false;
     for (const k of new Set([...Object.keys(c), ...Object.keys(orig)])) {
+      // 項目を消した・足したものも、違いとして扱う（変えられない項目なら止める）
       if (!(k in c)) {
-        if (FIELDS.has(k)) removed.push(k);
+        removed.push(k);
         continue;
       }
-      if (same(c[k], orig[k])) continue;
+      if (k in orig && same(c[k] as Json, orig[k] as Json)) continue;
       if (k === 'archived' && c[k] === true) archive = true;
       else if (FIELDS.has(k)) body[k] = c[k] as Json;
       else fixed.push(k);

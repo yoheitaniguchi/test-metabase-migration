@@ -212,14 +212,29 @@ describe('代表ダッシュボードの E2E（v0.48）', () => {
     report.push('### わざと壊した・見られなくしたとき', '', ...lines(r.run));
   });
 
-  it('管理者のアカウントでは流さない（一般ユーザーの確かめにならないため）', async () => {
-    const r = await new Promise<{ code: number; out: string }>((resolve) =>
-      execFile('node', ['e2e/dashboards.ts', 'before'], { env: { ...env, E2E_LIST: join(work, 'list.json'), E2E_OUT: join(work, 'out-admin'), E2E_USER_EMAIL: EMAIL, E2E_USER_PASSWORD: PASSWORD } }, (err, stdout, stderr) =>
-        resolve({ code: err ? Number((err as { code?: unknown }).code) : 0, out: stdout + stderr }),
-      ),
-    );
-    expect(r.code).toBe(2);
-    expect(r.out).toContain('は管理者です');
-    expect(r.out).not.toContain(PASSWORD);
+  it('管理者のアカウントや、誤った待ち時間では流さない。流せなかったときは、前に撮った結果を消さない', async () => {
+    const out = join(work, 'out'); // 1 つめのテストで撮った移行前・移行後が残っている
+    const kept = await readFile(join(out, 'before', 'result.json'), 'utf8');
+    const shots = (await files(join(out, 'before'))).sort();
+    const run = (vars: Record<string, string>) =>
+      new Promise<{ code: number; out: string }>((resolve) =>
+        execFile('node', ['e2e/dashboards.ts', 'before'], { env: { ...env, E2E_LIST: join(work, 'list.json'), E2E_OUT: out, ...vars } }, (err, stdout, stderr) =>
+          resolve({ code: err ? Number((err as { code?: unknown }).code) : 0, out: stdout + stderr }),
+        ),
+      );
+    const admin = await run({ E2E_USER_EMAIL: EMAIL, E2E_USER_PASSWORD: PASSWORD });
+    expect(admin.code).toBe(2);
+    expect(admin.out).toContain('は管理者です');
+    expect(admin.out).not.toContain(PASSWORD);
+    const wrong = await run({ E2E_USER_EMAIL: USER_EMAIL, E2E_USER_PASSWORD: 'wrong-password-1' });
+    expect(wrong.code).toBe(2);
+    expect(wrong.out).toContain('でログインできません');
+    const timeout = await run({ E2E_USER_EMAIL: USER_EMAIL, E2E_USER_PASSWORD: USER_PASSWORD, E2E_TIMEOUT_SECONDS: 'abc' });
+    expect(timeout.code).toBe(2);
+    expect(timeout.out).toContain('E2E_TIMEOUT_SECONDS');
+    // 流せなかった 3 回のあとも、移行前の結果とスクリーンショットはそのまま残り、作業用のフォルダも残らない
+    expect(await readFile(join(out, 'before', 'result.json'), 'utf8')).toBe(kept);
+    expect((await files(join(out, 'before'))).sort()).toEqual(shots);
+    expect((await readdir(out)).sort()).toEqual(['after', 'before', 'compare.html']);
   });
 });

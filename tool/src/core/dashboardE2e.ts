@@ -78,6 +78,8 @@ export interface QueryResponse {
 export function judgeDashcards(api: ApiDashcard[], dom: DomCard[], queries: Map<number, QueryResponse>): DashcardResult[] {
   const a = [...api].sort((p, q) => p.row - q.row || p.col - q.col);
   const d = [...dom].sort((p, q) => p.y - q.y || p.x - q.x);
+  // 画面の区画が足りないと、位置の順の突き合わせがずれて、別の区画を「描画されない」と言うことがある。数の不足を添えて切り分けやすくする（#59 のレビュー）
+  const short = d.length < a.length ? `画面に出た区画は ${d.length} 件で、ダッシュボードの区画 ${a.length} 件より少ない` : null;
   return a.map((c, i) => {
     const base = { id: c.id, cardId: c.cardId, name: c.name };
     const q = queries.get(c.id);
@@ -85,7 +87,7 @@ export function judgeDashcards(api: ApiDashcard[], dom: DomCard[], queries: Map<
     const el = d[i];
     // 権限がない質問は、実行せずに鍵のアイコンを出すので、応答を待たずにエラーにする
     if (el && el.error !== null) return { ...base, state: 'error', error: el.error };
-    if (!el || !el.rendered || el.loading || (c.cardId !== null && !q)) return { ...base, state: 'not-rendered' };
+    if (!el || !el.rendered || el.loading || (c.cardId !== null && !q)) return { ...base, state: 'not-rendered', ...(short ? { error: short } : {}) };
     return { ...base, state: 'ok' };
   });
 }
@@ -137,7 +139,7 @@ export function dashboardProblems(d: DashboardResult): string[] {
   for (const c of d.cards) {
     const what = `区画 #${c.id}${c.name ? `「${c.name}」` : ''}`;
     if (c.state === 'error') out.push(`${at}：${what}がエラーを表示しています（${c.error ?? ''}）`);
-    else if (c.state === 'not-rendered') out.push(`${at}：${what}が時間内に描画されませんでした`);
+    else if (c.state === 'not-rendered') out.push(`${at}：${what}が時間内に描画されませんでした${c.error ? `（${c.error}）` : ''}`);
   }
   return out;
 }

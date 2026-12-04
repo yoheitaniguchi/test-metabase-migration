@@ -98,6 +98,13 @@ describe('区画の判定', () => {
     expect(judgeDashcards(api, dom(), done(11))[1]?.state).toBe('not-rendered');
     expect(judgeDashcards(api, dom().slice(1), done(11, 12)).map((c) => c.state)).toEqual(['ok', 'ok', 'not-rendered']);
   });
+
+  it('画面の区画が足りないときは、描画されない区画に数の不足を添える（位置の突き合わせがずれうるため）', () => {
+    const r = judgeDashcards(api, dom().slice(1), done(11, 12));
+    expect(r[2]?.error).toBe('画面に出た区画は 2 件で、ダッシュボードの区画 3 件より少ない');
+    expect(dashboardProblems(board({ cards: [r[2]!] }))).toEqual(['サイト1 のダッシュボード #5 販売：区画 #13が時間内に描画されませんでした（画面に出た区画は 2 件で、ダッシュボードの区画 3 件より少ない）']);
+    expect(judgeDashcards(api, dom([{ loading: true }]), done(11, 12))[0]?.error).toBeUndefined();
+  });
 });
 
 const board = (over: Partial<DashboardResult> = {}): DashboardResult => ({

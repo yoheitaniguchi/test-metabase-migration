@@ -17,6 +17,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [config-compare.md](config-compare.md) | 画面実行とスクリプト実行の突き合わせ（代表的な操作、ID を名前に置き換えて比べる決めごと） |
 | [post-migration-check.md](post-migration-check.md) | 移行後確認（F-7。画面の使い方、質問の実行の決まり、スナップショットの形、同期の確かめ、比べ方と区分） |
 | [f4-targets.md](f4-targets.md) | F-4 の対象リストと対象外リスト（K-4。v0.48.5 で確かめた可否、回ごとの確定の記録） |
+| [f4-changes.md](f4-changes.md) | F-4 の入り口：構成の出力を直して読み込み、変更を作る（直し方、止める場合） |
 | [safety-measures.md](safety-measures.md) | 旧画面にあった安全策の一覧と、新しい形で芯と画面のどちらが担うか（F-8） |
 
 ## 企画書の所在

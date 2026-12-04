@@ -6,7 +6,8 @@ import type { Backup, ExecutionLog, Executor, MigrationPlan, SiteInfo } from '..
 import { compareRuns } from '../core/backup';
 import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, irreversibleStop, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
-import { buildChangePlan, buildChangeRollbackPlan, changePath, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
+import { buildChangePlan, buildChangeRollbackPlan, changePath, changeProblems, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
+import { cardChanges, editedCardIds, parseConfigExport } from '../core/configChanges';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, JsonObject, RunResult } from '../core/types';
@@ -87,7 +88,7 @@ export async function runPlan(
       stopped = true;
       break;
     }
-    // 作る呼び出し（POST）は、もう一度送ると二重に作るので、今の状態を読めなければ送らない（PUT・DELETE は送っても同じになる）
+    // 作る呼び出し（POST）は、もう一度送ると二重に作るので、今の状態を読めなければ送らない（PUT は送っても同じになる）
     if (already && 'unknown' in already && s.request.method === 'POST') {
       results.set(s.key, { ok: false });
       if (item) items.push({ ...item, ok: false, error: `もう作ってあるかを確かめられなかったので、二重に作らないよう送りませんでした（${maskSecrets(already.unknown, secrets)}）` });
@@ -197,6 +198,9 @@ export async function executeRegistration(
 
 // F-4（4-2a）：変える相手の今の定義を読み、変更前の記録を作る。利用者は記録を保存してから送る（付け替えと同じ）
 export async function prepareChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, changes: Change[], siteName: string, executor: Executor, now: Date): Promise<ChangeRecord> {
+  // 形の誤り（ID がないなど）は、読みに行く前に止める
+  const problems = changeProblems(changes);
+  if (problems.length > 0) throw new Error(`この変更は送れません：${problems.join('／')}`);
   const current = new Map<string, JsonObject>();
   for (const c of changes) {
     if (c.op === 'create') continue;
@@ -209,6 +213,20 @@ export async function prepareChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'
     }
   }
   return makeChangeRecord(changes, current, await siteInfo(mb, siteName), executor, now);
+}
+
+// F-4 の入り口（4-1b）：直した構成の出力を読み、今の状態との差分から変更の記録を作る。
+// 直した質問だけ今の中身を読み、その中身を変更前の記録にも使う（比べたものと記録するものを同じにする）
+export async function prepareConfigChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, text: string, siteName: string, executor: Executor, now: Date): Promise<ChangeRecord> {
+  const edited = parseConfigExport(text);
+  const site = await siteInfo(mb, siteName);
+  const live = new Map<number, JsonObject | null>();
+  for (const id of editedCardIds(edited)) live.set(id, await mb.call<JsonObject>('GET', `/api/card/${id}`).catch(() => null));
+  const { changes, problems } = cardChanges(edited, live, site);
+  if (problems.length > 0) throw new Error(`この出力からは送れません：${problems.join('／')}`);
+  const current = new Map<string, JsonObject>();
+  for (const [id, c] of live) if (c) current.set(`/api/card/${id}`, c);
+  return makeChangeRecord(changes, current, site, executor, now);
 }
 
 // F-4：記録の変更を送る。history は、このサイトで送った変更の記録（同じ変更を 2 回送らない）

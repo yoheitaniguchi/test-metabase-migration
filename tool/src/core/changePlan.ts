@@ -4,7 +4,7 @@
 // - 削除はしない（企画書 §6 原則 3、4-2）。外すのはアーカイブ（archived: true）、追加したものの元に戻し方もアーカイブ
 // 対象は第 1 回の対象リスト（docs/tool/f4-targets.md）。形の説明は docs/tool/execution-plan.md と docs/tool/record-format.md
 
-import type { ExecutionLog, Executor, SiteInfo } from './backup';
+import { okExecutor, okResults, type ExecutionLog, type Executor, type SiteInfo } from './backup';
 import { isRef, ref, type DoneCheck, type ExecutionPlan, type Ref, type Step } from './execplan';
 import { fingerprint, rollbackSiteStop, sameSite } from './guards';
 import type { ChangeKind, Json, JsonObject } from './types';
@@ -139,10 +139,44 @@ export function makeChangeRecord(changes: Change[], current: Map<string, JsonObj
 
 export const changePlanId = (changes: Change[]) => fingerprint({ changes } as unknown as Json);
 
-// 保存した記録を読む（形が違えば投げる）
+const okChange = (c: unknown) =>
+  isObj(c) &&
+  typeof c['name'] === 'string' &&
+  (c['kind'] === 'permissions' || c['kind'] === 'collection-permissions'
+    ? c['op'] === 'update' && isObj(c['groups']) && isObj(c['before'])
+    : CHANGE_KINDS.includes(c['kind'] as ChangeKind) &&
+      (c['op'] === 'create' ? isObj(c['body']) : (c['op'] === 'update' || c['op'] === 'archive') && typeof c['id'] === 'number' && isObj(c['before'])));
+
+// 保存した記録を読む（形が違えば投げる）。スクリプトの実行記録（#43）は、中の backup（変更の記録に結果を足したもの）を読む
 export function parseChangeRecord(text: string): ChangeRecord {
-  const v = JSON.parse(text) as unknown;
-  if (!isObj(v) || v['kind'] !== 'metabase-change-record' || v['version'] !== 1 || !Array.isArray(v['changes'])) throw new Error('F-4 の変更の記録ではありません');
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new Error('JSON として読めません');
+  }
+  if (isObj(v) && v['kind'] === 'metabase-script-result') {
+    if (!isObj(v['backup']) || v['backup']['kind'] !== 'metabase-change-record') throw new Error('スクリプトの実行記録ですが、F-4 の変更の記録が入っていません');
+    v = v['backup'];
+  }
+  if (!isObj(v) || v['kind'] !== 'metabase-change-record') throw new Error('F-4 の変更の記録ではありません');
+  if (v['version'] !== 1) throw new Error(`この記録の形（version ${String(v['version'])}）は、このツールでは読めません`);
+  const site = v['site'];
+  const kinds = [...CHANGE_KINDS, 'segment', 'metric'];
+  const ok =
+    typeof v['createdAt'] === 'string' &&
+    isObj(site) &&
+    typeof site['name'] === 'string' &&
+    typeof site['url'] === 'string' &&
+    (site['uuid'] === null || typeof site['uuid'] === 'string') &&
+    okExecutor(v['executor']) &&
+    Array.isArray(v['changes']) &&
+    v['changes'].length > 0 &&
+    v['changes'].every(okChange) &&
+    typeof v['planId'] === 'string' &&
+    okResults(v['results'], kinds) &&
+    okResults(v['rollback'], kinds);
+  if (!ok) throw new Error('記録の中身が欠けているか、形が違います。保存したままの JSON を読み込んでください');
   return v as unknown as ChangeRecord;
 }
 
@@ -206,7 +240,7 @@ export function buildChangeRollbackPlan(r: ChangeRecord, current: SiteInfo): Exe
   const other = rollbackSiteStop(r, current);
   if (other) throw new Error(other);
   if (!r.results) throw new Error('この記録はまだ送っていないので、元に戻すものがありません');
-  // 作ったもの：送った順に、種類と名前で突き合わせる
+  // 作ったもの：種類と名前で突き合わせる。あとの変更から戻すので、あとに作ったものから引き当てる
   const made = [...(r.results.created ?? [])];
   const steps: Step[] = [];
   [...r.changes.entries()].reverse().forEach(([i, c]) => {
@@ -216,7 +250,7 @@ export function buildChangeRollbackPlan(r: ChangeRecord, current: SiteInfo): Exe
       return void steps.push(...graphSteps(key, c.kind, `${c.name}（元に戻す）`, groups));
     }
     if (c.op === 'create') {
-      const at = made.findIndex((m) => m.kind === c.kind && m.name === c.name);
+      const at = made.findLastIndex((m) => m.kind === c.kind && m.name === c.name);
       if (at < 0) return; // 作れなかったもの
       const id = made.splice(at, 1)[0]!.id;
       const path = `/api/${c.kind}/${id}`;

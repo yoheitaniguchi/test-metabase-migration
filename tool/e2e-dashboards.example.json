@@ -1,0 +1,9 @@
+{
+  "_comment": "代表ダッシュボードの一覧の例（検証環境 metabase-test-env/ の 2 サイト。ID は例）。E2E（e2e/dashboards.ts）が読む。本番の一覧は work/e2e-dashboards.json に置き、リポジトリには入れない",
+  "kind": "metabase-e2e-dashboards",
+  "version": 1,
+  "sites": [
+    { "name": "test-site-1", "url": "http://localhost:3000", "dashboards": [1, 2] },
+    { "name": "test-site-2", "url": "http://localhost:3001", "dashboards": [1] }
+  ]
+}

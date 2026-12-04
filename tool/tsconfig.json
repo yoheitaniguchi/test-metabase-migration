@@ -18,5 +18,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "test", "integration", "relay", "vite.config.ts", "vitest.integration.config.ts"]
+  "include": ["src", "test", "integration", "e2e", "relay", "vite.config.ts", "vitest.integration.config.ts"]
 }

@@ -97,3 +97,4 @@ v0.48 の Metabase は localhost の画面からの呼び出しを許してい�
 - サイト定義：`sites.json`（形は `sites.example.json` を参照）
 - データソースの定義ファイル（形は `register.example.json` を参照）・構成の出力：`work/` に置く
 - DB の対応表・実行記録・読み出した構成・出力したスクリプト：`work/` に書き出す
+- 代表ダッシュボードの一覧（形は `e2e-dashboards.example.json` を参照）と、E2E のスクリーンショット・結果：`work/` に置く（手順は [post-migration-check.md](../docs/tool/post-migration-check.md) の「代表ダッシュボードの E2E」）

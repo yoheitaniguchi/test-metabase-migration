@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "e2e": "node e2e/dashboards.ts"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -24,6 +25,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "playwright": "1.63.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.73.0",
     "vite": "8.3.8",

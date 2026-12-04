@@ -157,7 +157,7 @@ describe('元に戻すを、もう一度送る', () => {
     const again = await rollback(api, b, opts);
     expect(writes(api.calls)).toEqual([]);
     expect(again.items.every((i) => i.ok && i.done)).toBe(true);
-    expect(buildRollbackPlan(b, SITE).steps.filter((s) => s.request?.method === 'DELETE').every((s) => s.doneIf)).toBe(true);
+    expect(buildRollbackPlan(b, SITE).steps.filter((s) => s.phase === 'セグメントとメトリック').every((s) => s.doneIf)).toBe(true);
   });
 });
 

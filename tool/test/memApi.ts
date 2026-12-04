@@ -7,6 +7,7 @@ export interface MemState {
   objects: Map<string, JsonObject>; // '/api/card/10' などの宛先 → 中身
   lists: Map<string, JsonObject[]>; // '/api/segment' などの一覧（作ったもの）
   graph: { revision: number; groups: Record<string, Record<string, Json>> };
+  collectionGraph?: { revision: number; groups: Record<string, Record<string, Json>> }; // コレクションの権限（F-4）
 }
 
 const isObj = (x: unknown): x is JsonObject => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -19,6 +20,7 @@ export function memApi(
     objects: init.objects ?? new Map(),
     lists: init.lists ?? new Map(),
     graph: init.graph ?? { revision: 1, groups: {} },
+    collectionGraph: init.collectionGraph ?? { revision: 1, groups: {} },
   };
   const calls: string[] = [];
   let next = o.nextId ?? 500;
@@ -43,6 +45,27 @@ export function memApi(
       }
       state.graph.revision++;
       return structuredClone(state.graph) as T;
+    }
+    if (bare === '/api/collection/graph') {
+      const g = state.collectionGraph!;
+      if (method === 'GET') return structuredClone(g) as T;
+      const b = body as { revision: number; groups: Record<string, Record<string, Json>> };
+      if (b.revision !== g.revision) throw new Error('権限が読んだあとに変わりました（revision が違います）');
+      for (const [gid, cs] of Object.entries(b.groups)) {
+        const cur = g.groups[gid] ?? {};
+        for (const [c, v] of Object.entries(cs)) if (v === 'none') delete cur[c];
+        else cur[c] = v;
+        g.groups[gid] = cur;
+      }
+      g.revision++;
+      return structuredClone(g) as T;
+    }
+    // F-4：質問・ダッシュボード・コレクションを作る（/api/<kind>/<id> に置く）
+    const made = bare.match(/^\/api\/(card|dashboard|collection)$/);
+    if (made && method === 'POST') {
+      const x = { ...(body as JsonObject), id: next++, archived: false };
+      state.objects.set(`${bare}/${x.id}`, x);
+      return structuredClone(x) as T;
     }
     if (bare === '/api/database') {
       const list = state.lists.get(bare) ?? [];

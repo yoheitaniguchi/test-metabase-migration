@@ -5,7 +5,8 @@
 
 import runner from '../../script/runner.py?raw';
 import type { Backup, SiteInfo } from './backup';
-import { isSecret, type ExecutionPlan } from './execplan';
+import { irreversibleStop, isSecret, type ExecutionPlan } from './execplan';
+import type { ChangeRecord } from './changePlan';
 import { fingerprint } from './guards';
 import type { Environment } from '../relay/sites';
 import type { Json, RunResult } from './types';
@@ -21,7 +22,7 @@ export interface ScriptPayload {
   // 元に戻すときの「前」：記録にある書き換える前の実行結果（質問の ID → 結果）。画面の rollback と同じく、直前には実行しない
   before?: Record<string, RunResult>;
   // 付け替え・元に戻すの、書き換える前の記録。スクリプトは実行記録の backup に、結果を足して書く（画面の「元に戻す」で読める）
-  backup?: Backup;
+  backup?: Backup | ChangeRecord;
 }
 
 export interface ScriptInput {
@@ -32,8 +33,8 @@ export interface ScriptInput {
   createdAt: Date;
   // 元に戻すときの「前」（記録の results.runs[].before）。省くと、元に戻したあとの結果と比べる相手がない
   before?: Map<number, RunResult>;
-  // 書き換える前の記録（付け替え・元に戻す）。付け替えなら results を、元に戻すなら rollback を足して実行記録に入れる
-  backup?: Backup;
+  // 書き換える前の記録（付け替え・元に戻す・F-4 の変更）。送るなら results を、元に戻すなら rollback を足して実行記録に入れる
+  backup?: Backup | ChangeRecord;
 }
 
 export const scriptPayload = (i: ScriptInput): ScriptPayload => ({
@@ -83,7 +84,7 @@ export function secretNamesOf(plan: ExecutionPlan): string[] {
   return [...out].sort();
 }
 
-const PURPOSE: Record<ExecutionPlan['purpose'], string> = { execute: '付け替え', rollback: '元に戻す', register: 'データソースの登録' };
+const PURPOSE: Record<ExecutionPlan['purpose'], string> = { execute: '付け替え', rollback: '元に戻す', register: 'データソースの登録', change: '変更（F-4）', 'change-rollback': '変更を元に戻す（F-4）' };
 
 // 1 行のコメントに入れても壊れないようにする（改行を消す）
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ');
@@ -91,6 +92,8 @@ const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ');
 // スクリプトの中身。PAYLOAD は JSON の文字列を Python の文字列として埋め込み、json.loads で読む
 // （JSON の文字列のエスケープは、Python の文字列でもそのまま使える）
 export function buildScript(i: ScriptInput): string {
+  const irreversible = irreversibleStop(i.plan);
+  if (irreversible) throw new Error(`スクリプトに書き出せません：${irreversible}`);
   const leak = scriptLeak(i);
   if (leak) throw new Error(`スクリプトに書き出せません：${leak}`);
   const p = scriptPayload(i);

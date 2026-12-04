@@ -16,6 +16,8 @@ import { mergeRecords } from '../src/app/switchModel';
 import type { Environment, Site } from '../src/relay/sites';
 import { buildRegistrationPlan, parseDefinitions, planRegistration } from '../src/core/register';
 import { buildScript, scriptLeak, scriptPayload, secretNamesOf } from '../src/core/script';
+import { buildChangePlan, buildChangeRollbackPlan, parseChangeRecord, type Change } from '../src/core/changePlan';
+import { prepareChanges } from '../src/api/executor';
 import { sitePlanOf } from '../src/core/sitePlan';
 import type { Json, JsonObject, RunResult } from '../src/core/types';
 import { memApi, writes } from './memApi';
@@ -264,6 +266,53 @@ describe('スクリプトを流す（python3）', () => {
     const again = await runScript(rp, { planId, dir, before });
     expect(again.code).toBe(2);
     expect(again.err).toContain('この計画は、このサイトでもう送っています');
+  });
+
+  it('元に戻せない呼び出し（削除）が入った計画は、Python でも 1 件も送らない（4-2）', async () => {
+    const plan = buildExecutionPlan(switchPlan(), NEW_DB);
+    const ok = buildScript({ plan, site: { ...SITE_INFO, url: base }, createdAt: AT });
+    // 画面の書き出しは止めるので、書き出したあとの PAYLOAD を書き換えたものを流す
+    const text = ok.replace('\\"method\\":\\"PUT\\"', '\\"method\\":\\"DELETE\\"');
+    expect(text).not.toBe(ok);
+    current = { api: site(), uuid: SITE.uuid };
+    const r = await runScript(plan, { text });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('元に戻せない呼び出し');
+    expect(writes(current.api.calls)).toEqual([]);
+    expect(r.record).toBeNull();
+  });
+
+  it('F-4 の変更と、それを元に戻す計画も、画面の実行器と同じに送り、実行記録に変更の記録を入れる', async () => {
+    const objects = () => new Map<string, JsonObject>([['/api/card/10', { id: 10, name: 'a', archived: false, description: null }], ['/api/dashboard/20', { id: 20, name: 'b', archived: false }]]);
+    const changes: Change[] = [
+      { op: 'create', kind: 'collection', name: '直し', body: { name: '直し', color: '#509EE3' } },
+      { op: 'update', kind: 'card', id: 10, name: 'a', body: { description: '直した' } },
+      { op: 'archive', kind: 'dashboard', id: 20, name: 'b' },
+    ];
+    const screen = memApi({ objects: objects() }, { nextId: 800 });
+    const rec = await prepareChanges(screen, changes, SITE.name, { via: 'session', email: 'admin@example.com' }, AT);
+    const plan = buildChangePlan(rec);
+    screen.calls.length = 0; // 記録を作るときに読んだものは除く
+    const want = await runPlan(screen, plan, new Map(), opts);
+    current = { api: memApi({ objects: objects() }, { nextId: 800 }), uuid: SITE.uuid };
+    const text = buildScript({ plan, site: { ...SITE_INFO, url: base }, createdAt: AT, planId: rec.planId, backup: rec });
+    const r = await runScript(plan, { text });
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    expect(sent(current.api)).toEqual(sent(screen));
+    expect(strip(r.record!.results)).toEqual(strip(want));
+    expect(r.record!.purpose).toBe('change');
+    const back = parseChangeRecord(JSON.stringify(r.record!['backup']));
+    expect(back.results!.created).toEqual([{ kind: 'collection', id: 800, name: '直し' }]);
+    // スクリプトの記録で元に戻す（スクリプトでも同じ）
+    const rp = buildChangeRollbackPlan(back, SITE);
+    const r2 = await runScript(rp, { text: buildScript({ plan: rp, site: { ...SITE_INFO, url: base }, createdAt: AT, planId: rec.planId, backup: back }) });
+    expect(r2.code).toBe(0);
+    expect(r2.record!.purpose).toBe('change-rollback');
+    expect((r2.record!['backup'] as JsonObject)['rollback']).toBeTruthy();
+    expect(current.api.state.objects.get('/api/card/10')).toMatchObject({ description: null });
+    expect(current.api.state.objects.get('/api/dashboard/20')).toMatchObject({ archived: false });
+    expect(current.api.state.objects.get('/api/collection/800')).toMatchObject({ archived: true });
   });
 
   it('登録：パスワードは環境変数から読み、なければ何も送らない。Metabase のエラー文に入っていても記録と画面では伏せる', async () => {

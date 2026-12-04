@@ -87,6 +87,12 @@ export interface Dashboard {
 // テーブルに付くセグメントとメトリック（v0.48 などの古い版。GET /api/segment・/api/metric）
 export type LegacyKind = 'segment' | 'metric';
 
+// F-4 で追加・変更・アーカイブする対象（第 1 回、docs/tool/f4-targets.md）。宛先は /api/<kind>
+export type ChangeKind = 'card' | 'dashboard' | 'collection' | LegacyKind;
+
+// 実行計画で作ったものとして記録するもの（元に戻すときにアーカイブする）
+export type CreatedKind = LegacyKind | ChangeKind;
+
 export interface LegacyItem {
   id: number;
   name: string;

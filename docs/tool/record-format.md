@@ -120,6 +120,33 @@
 
 データソースの一括登録（F-2）の記録は、付け替えの記録とは別の形（`kind: "metabase-database-registration"`）です。形とパスワードを入れないことは [registration.md](registration.md) の「登録の記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。
 
+## F-4 の変更の記録（#61）
+
+F-4 の変更（[execution-plan.md](execution-plan.md) の「F-4 の変更」）の記録は、付け替えの記録とは別の形（`kind: "metabase-change-record"`）です。送る前に今の定義を読んで作り、保存してから送ります（付け替えの S2 と同じ）。元に戻すときは、この記録の `before` と `results.created` を使います。
+
+```jsonc
+{
+  "kind": "metabase-change-record",
+  "version": 1,
+  "createdAt": "2026-12-04T00:00:00.000Z",   // 記録を取った（送る前の）日時
+  "site": { "name": "test-site-1", "uuid": "…", "url": "http://localhost:3000" },
+  "executor": { "via": "session", "email": "admin@example.com" },
+  "changes": [
+    { "op": "create", "kind": "collection", "name": "移行の直し", "body": { "name": "移行の直し", "color": "#509EE3" } },
+    { "op": "update", "kind": "card", "id": 17, "name": "注文の数", "body": { "description": "直した" }, "before": { "description": null } },
+    { "op": "archive", "kind": "dashboard", "id": 20, "name": "古いダッシュボード", "before": { "archived": false } },
+    { "op": "update", "kind": "permissions", "name": "閲覧者：新2", "groups": { "5": { "2": { "data": { "schemas": "all" } } } }, "before": { "5": { "2": null } } }
+  ],
+  "planId": "0a1b2c3d4e5f60",                // 変更の指紋（同じ変更を 2 回送らないため）
+  "results": { /* 送ったあとに足す。上の実行記録と同じ形。追加したものは created に入る */ },
+  "rollback": { /* 元に戻したあとに足す。同じ形 */ }
+}
+```
+
+- `before` は、変更なら変える項目の今の値、アーカイブなら `{ "archived": false }`、権限なら変えるグループ・相手の今の値（権限がなく、グラフに出てこなかったものは `null`）です
+- 実行記録の `created` の `kind` は、付け替えで作るもの（`segment`・`metric`）に加えて、`card`・`dashboard`・`collection` も入ります
+- 変える相手が読めない、もうアーカイブされている、同じ相手を 2 回変える、などのときは、記録を作らずに止めます
+
 ## スクリプトの実行記録（#43）
 
 書き出したスクリプト（F-5）で送ったときの記録は `kind: "metabase-script-result"` です。形と、二重実行の防止での使い方は [script.md](script.md) の「実行記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。

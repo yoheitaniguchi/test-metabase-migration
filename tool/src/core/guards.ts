@@ -91,7 +91,7 @@ export function rerunStop(planId: string, site: SiteInfo, history: Backup[]): st
 // 元に戻すのは書き込みなので、確かめられないときは止める側に倒す。
 // - 記録に site-uuid があるのに、いまつないでいる Metabase から取れない：止める（中継を通すと、別の Metabase でも URL が同じになりうる）
 // - 記録に site-uuid がない（前の形）：URL で比べる
-export function rollbackSiteStop(b: Backup, current: SiteInfo): string | null {
+export function rollbackSiteStop(b: Pick<Backup, 'site'>, current: SiteInfo): string | null {
   const head = `この記録は${siteLabel(b.site)}（${b.site.url}）で取ったもので、`;
   if (b.site.uuid && !current.uuid)
     return `${head}いまつないでいる Metabase（${current.url}）の site-uuid が取れないので、同じ Metabase か確かめられません。元に戻しません`;

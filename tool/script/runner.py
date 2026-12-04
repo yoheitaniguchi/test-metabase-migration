@@ -524,13 +524,13 @@ def write_record(records_dir, payload, uuid, executor, log):
     }
     if payload.get("backup"):
         # 書き換える前の記録に結果を足したもの。画面の「元に戻す」で読み込める（付け替えなら results、元に戻すなら rollback）
-        record["backup"] = dict(payload["backup"], **{"rollback" if payload["purpose"] == "rollback" else "results": log})
+        record["backup"] = dict(payload["backup"], **{"rollback" if payload["purpose"] in ("rollback", "change-rollback") else "results": log})
     with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
     return path
 
 
-PURPOSE = {"execute": "付け替え", "rollback": "元に戻す", "register": "データソースの登録"}
+PURPOSE = {"execute": "付け替え", "rollback": "元に戻す", "register": "データソースの登録", "change": "変更（F-4）", "change-rollback": "変更を元に戻す（F-4）"}
 
 
 def main(argv=None):
@@ -551,6 +551,11 @@ def main(argv=None):
     for s in plan["steps"]:
         if s.get("request") and "body" in s["request"]:
             secret_names(s["request"]["body"], names)
+    # 元に戻せない呼び出し（削除など）が入った計画は、1 件も送らない（core/execplan.ts の irreversibleStop と同じ。4-2）
+    bad = [s["key"] for s in plan["steps"] if s.get("request") and s["request"].get("method") not in ("GET", "POST", "PUT")]
+    if bad:
+        print("止めました：元に戻せない呼び出し（{}）が入っているので、送りません（何も送っていません）".format("、".join(bad)), file=sys.stderr)
+        return 2
     missing = sorted(n for n in names if not os.environ.get(n))
     if missing:
         print("止めました：パスワードの環境変数 {} を設定してください（何も送っていません）".format("、".join(missing)), file=sys.stderr)

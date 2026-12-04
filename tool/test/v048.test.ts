@@ -194,7 +194,7 @@ describe('テーブルに付くセグメント・メトリック（v0.48）', ()
         calls.push(`create ${m[1]} ${String(body['table_id'])}`);
         return { id: next++ };
       },
-      'DELETE /api/(segment|metric)/(\\d+)\\?.*': (m) => void calls.push(`archive ${m[1]} ${m[2]}`),
+      'PUT /api/(segment|metric)/(\\d+)': (m, body) => void calls.push(`${body['archived'] === true ? 'archive' : 'put'} ${m[1]} ${m[2]}`),
       'PUT /api/card/(\\d+)': (m, body) => {
         calls.push(`card ${m[1]}`);
         sent.push(body);

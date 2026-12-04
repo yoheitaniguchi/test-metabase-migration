@@ -178,14 +178,16 @@ describe('元に戻す計画', () => {
     expect(JSON.parse(JSON.stringify(rp))).toEqual(rp);
     const phases = [...new Set(rp.steps.map((s) => s.phase))];
     expect(phases).toEqual(['質問', 'ダッシュボード', '列とテーブルのメタデータ', 'セグメントとメトリック', 'データの権限']);
-    expect(rp.steps.find((s) => s.phase === 'セグメントとメトリック')!.request!.method).toBe('DELETE');
+    // 削除ではなくアーカイブ（4-2）
+    expect(rp.steps.find((s) => s.phase === 'セグメントとメトリック')!.request).toEqual({ method: 'PUT', path: ['/api/segment/500'], body: { archived: true, revision_message: '付け替えを元に戻した' } });
+    expect(rp.steps.every((s) => s.request?.method !== ('DELETE' as string))).toBe(true);
   });
 
   it('戻せなかった質問があれば、作ったセグメントは外さない', async () => {
     const b = await backupWith();
     const api = okApi(/\/api\/card\/900$/);
     const log = await rollback(api, b, opts);
-    expect(api.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+    expect(api.calls.some((c) => c.startsWith('PUT /api/segment'))).toBe(false);
     const seg = log.items.find((i) => i.kind === 'セグメント')!;
     expect(seg.ok).toBe(false);
     expect(seg.error).toContain('外しませんでした');
@@ -195,7 +197,7 @@ describe('元に戻す計画', () => {
     const b = await backupWith();
     const api = okApi();
     const log = await rollback(api, b, opts);
-    expect(api.calls).toContain('DELETE /api/segment/500?revision_message=%E4%BB%98%E3%81%91%E6%9B%BF%E3%81%88%E3%82%92%E5%85%83%E3%81%AB%E6%88%BB%E3%81%97%E3%81%9F');
+    expect(api.calls).toContain('PUT /api/segment/500');
     expect(log.items.find((i) => i.kind === 'セグメント')).toEqual({ kind: 'セグメント', id: 500, name: '大口の注文（アーカイブしました）', ok: true });
     expect(log.items.every((i) => i.ok)).toBe(true);
     // 前は記録の実行結果、後は元に戻したあとの実行結果（偽の Metabase はどれも 1 行を返す）

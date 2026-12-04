@@ -75,7 +75,7 @@ python3 metabase-execute-test-site-1-20261203T100000.py
 
 ## 実行記録
 
-送り終えたら（途中で止めたときも）、記録のフォルダに `script-result-<サイト名>-<execute|rollback|register>-<日時>.json` を書きます。
+送り終えたら（途中で止めたときも）、記録のフォルダに `script-result-<サイト名>-<execute|rollback|register|change|change-rollback>-<日時>.json` を書きます。
 
 ```jsonc
 {
@@ -88,7 +88,7 @@ python3 metabase-execute-test-site-1-20261203T100000.py
   "planId": "0a1b2c3d4e5f60",       // 計画の指紋
   "planCreatedAt": "…",              // 計画（スクリプト）を作った日時
   "results": { /* 実行記録（record-format.md の results と同じ形） */ },
-  "backup": { /* 付け替え・元に戻すのとき：書き換える前の記録に results（元に戻すなら rollback）を足したもの */ }
+  "backup": { /* 付け替え・元に戻す・F-4 の変更のとき：書き換える前の記録（F-4 なら変更の記録）に results（元に戻すなら rollback）を足したもの */ }
 }
 ```
 

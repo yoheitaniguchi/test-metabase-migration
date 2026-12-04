@@ -10,7 +10,7 @@ import { rerunStop, rollbackSiteStop } from './guards';
 import { sitePlanOf, type SitePlan } from './sitePlan';
 import { cardDependencies, legacyLabel, orderByDependencies } from './plan';
 import { legacyKey } from './remap';
-import type { Json, JsonObject, LegacyKind } from './types';
+import type { CreatedKind, Json, JsonObject } from './types';
 
 // 前の呼び出しの結果を参照する値。実行のときに、その呼び出しの応答の path の位置にある値に置き換える
 export interface Ref {
@@ -18,7 +18,9 @@ export interface Ref {
   $path: (string | number)[];
 }
 
-export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+// 削除（DELETE）は計画に入れない。元に戻せないため（企画書 §6 原則 3、4-2）。外すときはアーカイブ（PUT archived: true）にする
+export type Method = 'GET' | 'POST' | 'PUT';
+export const METHODS: readonly string[] = ['GET', 'POST', 'PUT'];
 
 export interface StepRequest {
   method: Method;
@@ -45,7 +47,7 @@ export interface Step {
   // message の {failed} は、当てはまったものの名前（on の値）を「、」でつないだものに置き換える。message が null なら記録に残さない
   skipIf?: { on: Record<string, string>; message: string | null }[];
   // うまくいったら、作ったものとして記録する（元に戻すときに外す）。ID は応答の id
-  created?: { kind: LegacyKind; name: string };
+  created?: { kind: CreatedKind; name: string };
   idFromResult?: true; // うまくいったら、記録の ID を応答の id にする（登録したデータソースなど）
   // もう済んでいるかの確かめ（F-5 の冪等、#42）。送る前に今の状態を読み、済んでいれば送らずに「済んでいた」とする
   doneIf?: DoneCheck;
@@ -69,7 +71,7 @@ export interface DoneCheck {
 export interface ExecutionPlan {
   kind: 'metabase-execution-plan';
   version: 1;
-  purpose: 'execute' | 'rollback' | 'register';
+  purpose: 'execute' | 'rollback' | 'register' | 'change' | 'change-rollback';
   doneLabel: string; // 送り終えたときの進み具合の名前
   steps: Step[];
   // 送り終えたあとに実行して、前と比べる質問
@@ -426,14 +428,14 @@ export function buildRollbackPlan(b: Backup, current: SiteInfo): ExecutionPlan {
   // 付け替えで新のテーブルに作ったセグメント・メトリックを外す（質問を戻したあとなので、もう使われていない）。
   // 戻せなかった質問が 1 件でもあれば、それが使っているかもしれないので外さない
   const cardsOn = Object.fromEntries(cards.map((c) => [cardKey(c.id), String(c.id)]));
-  for (const c of b.results?.created ?? [])
+  for (const c of (b.results?.created ?? []).flatMap((x) => (x.kind === 'segment' || x.kind === 'metric' ? [{ ...x, kind: x.kind }] : [])))
     steps.push({
       key: `archive:${legacyKey(c.kind, c.id)}`,
       phase: 'セグメントとメトリック',
       item: { kind: legacyLabel(c.kind), id: c.id, name: c.name },
       okName: `${c.name}（アーカイブしました）`,
-      // v0.48 では消さずに「アーカイブ」になる。理由の文（revision_message）が要る
-      request: { method: 'DELETE', path: [`/api/${c.kind}/${c.id}?revision_message=${encodeURIComponent('付け替えを元に戻した')}`] },
+      // 削除ではなくアーカイブにする（4-2。v0.48 の DELETE もアーカイブになるが、計画には DELETE を入れない）。理由の文（revision_message）が要る
+      request: { method: 'PUT', path: [`/api/${c.kind}/${c.id}`], body: { archived: true, revision_message: '付け替えを元に戻した' } },
       doneIf: sameAs([`/api/${c.kind}/${c.id}`], { archived: true }),
       skipIf:
         cards.length > 0
@@ -516,4 +518,13 @@ export function skipReason(s: Step, results: Map<string, StepState>, keys: Set<s
     if (failed.length > 0) return { message: g.message === null ? null : g.message.replace('{failed}', failed.join('、')) };
   }
   return null;
+}
+
+// 元に戻せない呼び出し（削除など、GET・POST・PUT のほか）が計画に入っていないか（4-2）。入っていれば、送らない理由を返す。
+// 計画を作る関数は入れないが、読み込んだ計画（スクリプトの PAYLOAD など）も送る前に必ず確かめる
+export function irreversibleStop(plan: ExecutionPlan): string | null {
+  const bad = plan.steps.filter((s) => s.request && !METHODS.includes(s.request.method));
+  return bad.length === 0
+    ? null
+    : `この計画には元に戻せない呼び出し（${bad.map((s) => `${s.request!.method} ${s.key}`).join('、')}）が入っているので、送りません。外すときはアーカイブにしてください`;
 }

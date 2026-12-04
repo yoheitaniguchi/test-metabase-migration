@@ -5,7 +5,7 @@
 import type { CardBody, CardPlan, DashboardBody, DashboardPlan, LegacyPlan, MetaChange, PermissionChange } from './plan';
 import { planIdOf } from './guards';
 import type { SitePlan } from './sitePlan';
-import type { JsonObject, LegacyKind, RunResult } from './types';
+import type { CreatedKind, JsonObject, RunResult } from './types';
 
 export interface MigrationPlan {
   cards: CardPlan[]; // 書き換える質問（画面で外したものは入れない）
@@ -65,7 +65,7 @@ export interface ExecutionLog {
   runs: CompareRow[];
   total?: number; // 送る予定だった件数
   stopped?: boolean; // 「途中で止める」で止めた
-  created?: { kind: LegacyKind; id: number; name: string }[]; // 新のテーブルに作ったセグメント・メトリック（元に戻すときに外す）
+  created?: { kind: CreatedKind; id: number; name: string }[]; // 作ったもの（付け替え：新のテーブルのセグメント・メトリック、F-4：追加したもの）。元に戻すときにアーカイブする
   startedAt?: string;
   finishedAt?: string;
 }

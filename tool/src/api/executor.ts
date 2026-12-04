@@ -2,13 +2,14 @@
 // 失敗してもほかは続け、止める条件に当てはまるものは送らない。途中で止められる。
 // 送る順番や止める条件は計画の側で決まっているので、ここでは決めない。
 
-import type { Backup, ExecutionLog, MigrationPlan, SiteInfo } from '../core/backup';
+import type { Backup, ExecutionLog, Executor, MigrationPlan, SiteInfo } from '../core/backup';
 import { compareRuns } from '../core/backup';
 import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
-import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, irreversibleStop, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
+import { buildChangePlan, buildChangeRollbackPlan, changePath, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
-import type { Json, RunResult } from '../core/types';
+import type { Json, JsonObject, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 import { siteInfo } from './site';
 
@@ -48,6 +49,9 @@ export async function runPlan(
   o: RunOptions,
   secrets: Record<string, string> = {},
 ): Promise<ExecutionLog> {
+  // 元に戻せない呼び出し（削除）が入った計画は、1 件も送らない（4-2）
+  const irreversible = irreversibleStop(plan);
+  if (irreversible) throw new Error(irreversible);
   const items: ExecutionLog['items'] = [];
   const created: NonNullable<ExecutionLog['created']> = [];
   const results = new Map<string, StepState>();
@@ -189,4 +193,28 @@ export async function executeRegistration(
   const changed = registrationChanged(shown, plan);
   if (changed) throw new Error(changed);
   return { plan, log: await runPlan(mb, buildRegistrationPlan(plan), new Map(), o, secrets) };
+}
+
+// F-4（4-2a）：変える相手の今の定義を読み、変更前の記録を作る。利用者は記録を保存してから送る（付け替えと同じ）
+export async function prepareChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, changes: Change[], siteName: string, executor: Executor, now: Date): Promise<ChangeRecord> {
+  const current = new Map<string, JsonObject>();
+  for (const c of changes) {
+    if (c.op === 'create') continue;
+    const path = changePath(c);
+    if (current.has(path)) continue;
+    try {
+      current.set(path, await mb.call<JsonObject>('GET', path));
+    } catch {
+      // 読めなかったものは、記録を作るときに止める
+    }
+  }
+  return makeChangeRecord(changes, current, await siteInfo(mb, siteName), executor, now);
+}
+
+// F-4：記録の変更を送る。history は、このサイトで送った変更の記録（同じ変更を 2 回送らない）
+export const executeChanges = (mb: Api, r: ChangeRecord, o: RunOptions, history: ChangeRecord[] = []) => runPlan(mb, buildChangePlan(r, history), new Map(), o);
+
+// F-4：記録の変更を元に戻す。いまつないでいるサイトが記録と違えば送らない（S12）
+export async function rollbackChanges(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, r: ChangeRecord, o: RunOptions, siteName = '') {
+  return runPlan(mb, buildChangeRollbackPlan(r, await siteInfo(mb, siteName)), new Map(), o);
 }

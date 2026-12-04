@@ -68,7 +68,7 @@ export function UserResult({ u }: { u: UserCheck | null }) {
                 <td>
                   <AccessBadge a={d.open} />
                 </td>
-                <td className="muted small">—</td>
+                <td className="small">{d.error ?? '—'}</td>
               </tr>
             ))}
             {u.cards.map((c) => (
@@ -128,8 +128,8 @@ export function DeliveryResult({ d }: { d: DeliveryCheck }) {
                   <td className="num">{i.id}</td>
                   <td>{i.name}</td>
                   <td className="small">
-                    {i.cards.map((c) => (
-                      <div key={c.id}>
+                    {i.cards.map((c, k) => (
+                      <div key={`${c.id}-${k}`}>
                         <Badge tone={c.state === 'old' ? 'bad' : c.state === 'new' ? 'ok' : 'info'}>{c.state === 'old' ? '旧のまま' : c.state === 'new' ? '新' : '対象外'}</Badge> #{c.id} {c.name}（{c.databaseName ?? c.databaseId ?? '—'}）
                       </div>
                     ))}

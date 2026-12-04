@@ -59,7 +59,8 @@ export async function checkAsUser(
   }
   for (const d of boards) {
     if (o.shouldStop()) return { ...out, stopped: true };
-    out.dashboards.push({ ...d, open: (await tryGet(user, `/api/dashboard/${d.id}`)).access });
+    const r = await tryGet(user, `/api/dashboard/${d.id}`);
+    out.dashboards.push({ ...d, open: r.access, ...(r.error ? { error: r.error } : {}) });
     step();
   }
   for (const c of after.cards) {

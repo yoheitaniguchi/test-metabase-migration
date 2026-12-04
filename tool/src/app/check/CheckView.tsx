@@ -12,7 +12,7 @@ import { compareSnapshots, parseSnapshot, snapshotFileName, type CheckReport, ty
 import type { Database, JsonObject } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, Tabs, downloadJson, readFileText, stamp } from '../../ui/ui';
-import { cardsNow, checkFile, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../checkModel';
+import { cardsNow, checkFile, userCredentials, checkFileName, databasesNow, detailText, KIND_LABEL, KIND_ORDER, KIND_TONE, resultSummary, rowsText, snapshotProblem, sortChecks, timeoutSeconds } from '../checkModel';
 import { ProgressBar } from '../switch/parts';
 import { DeliveryResult, UserResult } from './AccessResult';
 import { currentSite } from '../switchModel';
@@ -138,10 +138,35 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
     }
   };
 
-  const check = (before: QuerySnapshot) =>
-    run('移行後の確認', async (api, o) => {
+  const check = (before: QuerySnapshot) => {
+    // 一般ユーザーのパスワードは、押したらすぐ入力欄から消す（S15・K-3）。片方だけ入っていれば、黙って飛ばさずに止める
+    const email = userEmail.trim();
+    const password = userPassword;
+    setUserPassword('');
+    return run('移行後の確認', async (api, o) => {
       setResult(null);
       setResultSaved(false);
+      const cred = userCredentials(email, password);
+      // 一般ユーザーは先にログインして確かめる（パスワードの誤りや管理者の入力を、全質問を実行する前に知らせる）
+      const user = cred ? await loginUser(cred) : null;
+      try {
+        await checkAll(api, o, before, user, email);
+      } finally {
+        await user?.logout();
+      }
+    });
+  };
+
+  const loginUser = async (cred: { email: string; password: string }) => {
+    const user = await Metabase.login(mb.url, mb.base, cred.email, cred.password);
+    if ((await user.currentUser()).is_superuser) {
+      await user.logout();
+      throw new Error(`${cred.email} は管理者です。一般ユーザー（K-2 のテスト用ユーザー）を入れてください`);
+    }
+    return user;
+  };
+
+  const checkAll = async (api: Metabase, o: RunOpts, before: QuerySnapshot, user: Metabase | null, email: string) => {
       const cards = await api.get<JsonObject[]>('/api/card');
       const now = await checkSync(api, databasesNow(before, cards));
       setSync(now);
@@ -149,21 +174,13 @@ export function CheckView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; sit
       const names = await databaseNames(api); // 参照先のデータソースの名前。この画面を開いたあとに登録したデータソースも入るように、ここで読む
       const after = await takeSnapshot(api, '移行後', info, await api.version(), cardsNow(before, cards, (id) => names.get(id)), o);
       const deliveries = await checkDeliveries(api, before, await api.get<JsonObject[]>('/api/card'), names);
-      const user = userEmail.trim() && userPassword ? await asUser(api, before, after, names, o) : null;
-      setResult({ report: compareSnapshots(before, after), after, user, deliveries });
-    });
-
-  // 一般ユーザーでログインして確かめ、終わったらログアウトする。管理者でログインしたときは止める（一般ユーザーの確かめにならないため）
-  const asUser = async (api: Metabase, before: QuerySnapshot, after: QuerySnapshot, names: Map<number, string>, o: RunOpts) => {
-    o.phase('一般ユーザーでの確認');
-    const dashboards = await allDashboards(api);
-    const user = await Metabase.login(mb.url, mb.base, userEmail.trim(), userPassword);
-    try {
-      if ((await user.currentUser()).is_superuser) throw new Error(`${userEmail.trim()} は管理者です。一般ユーザー（K-2 のテスト用ユーザー）を入れてください`);
-      return await checkAsUser(user.withSignal(o.signal), userEmail.trim(), before, after, dashboards, names, o);
-    } finally {
-      await user.logout();
-    }
+      const report = compareSnapshots(before, after);
+      // 一般ユーザーの確かめが失敗しても、ここまでの結果は残す。途中で止めたときは、一般ユーザーの確かめをしない
+      setResult({ report, after, user: null, deliveries });
+      if (!user || o.shouldStop()) return;
+      o.phase('一般ユーザーでの確認');
+      const u = await checkAsUser(user.withSignal(o.signal), email, before, after, await allDashboards(api), names, o);
+      setResult({ report, after, user: u, deliveries });
   };
 
   const usable = dbs.filter((d) => chosen.includes(d.id));
@@ -347,8 +364,9 @@ function Result({ result, before, saved, onSave }: { result: { report: CheckRepo
     <>
       <h3>結果</h3>
       {result.after.stopped && <Notice tone="warn">途中で止めたので、実行していない質問は「片方だけ」になっています。</Notice>}
-      <Notice tone={summary.tone}>{summary.text}</Notice>
-      {extra > 0 && <Notice tone="bad">一般ユーザーでの確認と、定期送信・警告でも、直すものが {extra} 件あります（下の「一般ユーザーでの確認」「定期送信・警告」）。</Notice>}
+      {/* 質問の比較で違いがなくても、一般ユーザー・定期送信・警告に直すものがあれば、緑の「違いなし」にしない */}
+      <Notice tone={summary.tone === 'ok' && extra > 0 ? 'info' : summary.tone}>{extra > 0 && summary.tone === 'ok' ? `質問の比較では、${summary.text}` : summary.text}</Notice>
+      {extra > 0 && <Notice tone="bad">ただし、一般ユーザーでの確認と、定期送信・警告で、直すものが {extra} 件あります（下の「一般ユーザーでの確認」「定期送信・警告」）。</Notice>}
       <Counts items={KIND_ORDER.map((k) => [KIND_LABEL[k], r.counts[k]] as [string, number])} />
       <div className="actions">
         <button className="primary" onClick={onSave}>

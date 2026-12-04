@@ -39,6 +39,7 @@ export interface UserDashboardCheck {
   id: number;
   name: string;
   open: Access;
+  error?: string;
 }
 
 export interface UserCheck {
@@ -79,10 +80,14 @@ export function userProblems(u: UserCheck): string[] {
   const out: string[] = [];
   for (const c of u.cards) {
     if (c.open === 'denied') out.push(`質問 #${c.id} ${c.name}：開けません（コレクションの権限）`);
+    else if (c.open === 'failed') out.push(`質問 #${c.id} ${c.name}：開くときにエラー（${c.error ?? ''}）`);
     else if (c.run === 'denied') out.push(`質問 #${c.id} ${c.name}：実行できません（権限がない）`);
     else if (c.run === 'failed') out.push(`質問 #${c.id} ${c.name}：管理者では通り、一般ユーザーではエラー（${c.error ?? ''}）`);
   }
-  for (const d of u.dashboards) if (d.open === 'denied') out.push(`ダッシュボード #${d.id} ${d.name}：開けません`);
+  for (const d of u.dashboards) {
+    if (d.open === 'denied') out.push(`ダッシュボード #${d.id} ${d.name}：開けません`);
+    else if (d.open === 'failed') out.push(`ダッシュボード #${d.id} ${d.name}：開くときにエラー（${d.error ?? ''}）`);
+  }
   for (const p of u.databases)
     if (p.missing.length)
       out.push(
@@ -122,7 +127,8 @@ export function judgeDeliveries(before: QuerySnapshot, pulses: JsonObject[], ale
     const id = Number(x['id']);
     const c = byId.get(id);
     const db = c && typeof c['database_id'] === 'number' ? c['database_id'] : null;
-    const state = db !== null && oldDbs.has(db) ? 'old' : inScope.has(id) ? 'new' : 'other';
+    // データソースが分からない（質問をアーカイブした・消した）ものは、新とは言えないので対象外にする（#58 のレビュー）
+    const state = db === null ? 'other' : oldDbs.has(db) ? 'old' : inScope.has(id) ? 'new' : 'other';
     return { id, name: String(c?.['name'] ?? x['name'] ?? ''), databaseId: db, databaseName: db === null ? null : (dbName(db) ?? null), state };
   };
   const items: DeliveryItem[] = [];

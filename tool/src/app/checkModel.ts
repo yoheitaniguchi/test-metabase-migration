@@ -141,6 +141,14 @@ export function resultSummary(report: CheckReport, before: QuerySnapshot, after:
   return { tone: 'ok', text: '行数・列・エラーに、移行前との違いはありませんでした。' };
 }
 
+/** 一般ユーザーのメールアドレスとパスワード。両方なければ一般ユーザーの確かめはしない（null）。片方だけなら、黙って飛ばさずに止める（#58 のレビュー） */
+export function userCredentials(email: string, password: string): { email: string; password: string } | null {
+  if (!email && !password) return null;
+  if (!email) throw new Error('一般ユーザーのメールアドレスを入れてください（一般ユーザーで確かめないときは、パスワードも空にしてください）');
+  if (!password) throw new Error('一般ユーザーのパスワードを入れてください。パスワードは確認を始めるたびに入力欄から消すので、もう一度確認するときも入れ直してください');
+  return { email, password };
+}
+
 /** 1 件ごとの待ち時間の入力（秒）。入力中は丸めず、実行するときに 10〜600 秒に収める。数でなければ既定（120 秒） */
 export function timeoutSeconds(text: string): number {
   const v = Math.round(Number(text));

@@ -87,3 +87,21 @@ describe('定期送信・警告の参照先（3-5a）', () => {
       '定期送信 #10 毎朝の販売：質問 #4 質問 4 が旧のデータソース「旧1」を向いたままです',
     ]));
 });
+
+describe('#58 のレビュー', () => {
+  it('開くときのエラー（403 以外）も、通らないものに挙げる', () => {
+    const u: UserCheck = {
+      user: 'v',
+      stopped: false,
+      cards: [{ id: 1, name: 'a', open: 'failed', run: 'skipped', error: '500' }],
+      dashboards: [{ id: 7, name: 'D', open: 'failed', error: '404' }],
+      databases: [],
+    };
+    expect(userProblems(u)).toEqual(['質問 #1 a：開くときにエラー（500）', 'ダッシュボード #7 D：開くときにエラー（404）']);
+  });
+
+  it('いまの質問の一覧にない（アーカイブした・消した）質問は、新ではなく対象外にする', () => {
+    const d = judgeDeliveries(before, [{ id: 10, name: 'P', cards: [{ id: 1 }, { id: 2 }] }], [], [{ id: 2, name: '質問 2', database_id: 5 }], () => undefined);
+    expect(d.items[0]!.cards.map((c) => [c.id, c.state])).toEqual([[1, 'other'], [2, 'new']]);
+  });
+});

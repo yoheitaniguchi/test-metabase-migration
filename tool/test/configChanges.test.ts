@@ -6,7 +6,7 @@ import { buildChangeRollbackPlan, parseChangeRecord, type ChangeRecord } from '.
 import { configChanges, editedIds, parseConfigExport } from '../src/core/configChanges';
 import type { SiteInfo } from '../src/core/backup';
 
-const cardChanges = (x: ConfigExport, live: Map<number, JsonObject | null>, s: SiteInfo) => configChanges(x, { cards: live, dashboards: new Map() }, s);
+const cardChanges = (x: ConfigExport, live: Map<number, JsonObject | null>, s: SiteInfo) => configChanges(x, { collections: new Map(), cards: live, dashboards: new Map() }, s);
 const editedCardIds = (x: ConfigExport) => editedIds(x, 'cards');
 import { buildConfigExport, type ConfigExport, type RawConfig } from '../src/core/configExport';
 import type { JsonObject } from '../src/core/types';

@@ -117,6 +117,10 @@ export const exportedDashboard = (d: JsonObject) =>
     dashcards: byId(((d['dashcards'] as JsonObject[] | undefined) ?? []).map((dc) => ({ ...without(dc, ['card', 'series']), series: seriesIds(dc['series']) }))),
   }) as JsonObject;
 
+// コレクション 1 件を、出力の形にする。出力は一覧（GET /api/collection）から作るので、1 件を読んだ応答（GET /api/collection/:id）に
+// だけある項目（親の ID・祖先の写し）は除く（F-4 で今の中身と比べるとき、同じ形にする）
+export const exportedCollection = (x: JsonObject) => canonical(without(x, ['effective_ancestors', 'effective_location', 'parent_id'])) as JsonObject;
+
 // 出力の 1 件の指紋（出力の形にしたものから取る）
 export const entryFingerprint = (x: JsonObject) => fingerprint(canonical(x));
 
@@ -199,7 +203,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     // 接続設定は秘密の値を除く（bundle.ts の databaseSummary：パスワードなどの項目を除き、文字列の中の password=… も伏せる）
     databases: c(byId(dbs.map((d) => without(databaseSummary(d), ['tables'])))),
     tables: c(byId(tables)),
-    collections: c(byId(kept.map((x) => without(x, ['effective_ancestors', 'effective_location'])))),
+    collections: byId(kept.map(exportedCollection)),
     cards: byId(cards.map(exportedCard)),
     dashboards: byId(dashboards.map(exportedDashboard)),
     segments: c(byId(legacy(raw.segments).map((x) => without(x, ['table'])))),

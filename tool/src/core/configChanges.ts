@@ -2,12 +2,14 @@
 // - 直した項目は、出力の指紋（fingerprints）と比べて見分ける。直していない項目は、サイトで変わっていても送らない（ほかの人の変更を戻さない）
 // - 直した項目の今の中身が、出力したときと違えば（出力のあとにサイトで変わった）止める。出力し直してから直してもらう
 // - 出力から消した項目は、アーカイブにしない（誤って消したものを外さないため）。アーカイブは "archived": true と書く
-// 対象は第 1 回の順に足していく。いまは質問・モデル（cards）とダッシュボード（dashboards。区画・フィルター・タブを含む）。
+// 対象は第 1 回の順に足していく。いまはコレクション（collections。入れ子を含む）、質問・モデル（cards）、
+// ダッシュボード（dashboards。区画・フィルター・タブを含む）。
 // 形の説明は docs/tool/f4-changes.md
 
 import type { SiteInfo } from './backup';
 import { dashboardParts, type Change } from './changePlan';
-import { entryFingerprint, exportedCard, exportedDashboard, type ConfigExport } from './configExport';
+import { entryFingerprint, exportedCard, exportedCollection, exportedDashboard, type ConfigExport } from './configExport';
+import { ref } from './execplan';
 import { fingerprint, sameSite } from './guards';
 import type { Json, JsonObject } from './types';
 
@@ -46,6 +48,11 @@ export const DASHBOARD_FIELDS = [
   'show_in_getting_started',
   'position',
 ] as const;
+// コレクションで変えられる項目。親（入れ子）は出力の location（"/1/2/"）を書き換え、最後の ID を親として parent_id で送る
+// （v0.48.5 は PUT の location を無視し、parent_id で動かす）。authority_level（公式のコレクション）は有料版の機能なので対象外
+export const COLLECTION_FIELDS = ['name', 'description', 'location'] as const;
+export const DEFAULT_COLLECTION_COLOR = '#509EE3';
+
 export const DASHBOARD_CREATE_FIELDS = ['name', 'description', 'collection_id', 'collection_position', 'parameters', 'cache_ttl'] as const;
 
 const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -66,7 +73,9 @@ export function parseConfigExport(text: string): ConfigExport {
     throw new Error('出力のサイト（site）が欠けているか、形が違います。出力し直してください');
   if (!Array.isArray(v['cards'])) throw new Error('出力に質問（cards）がありません');
   if (!Array.isArray(v['dashboards'])) throw new Error('出力にダッシュボード（dashboards）がありません');
-  if (!isObj(v['fingerprints']) || !isObj(v['fingerprints']['cards']) || !isObj(v['fingerprints']['dashboards']))
+  if (!Array.isArray(v['collections'])) throw new Error('出力にコレクション（collections）がありません');
+  const fps = v['fingerprints'];
+  if (!isObj(fps) || !['cards', 'dashboards', 'collections'].every((k) => isObj(fps[k])))
     throw new Error('この出力には指紋（fingerprints）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
   return v as unknown as ConfigExport;
 }
@@ -91,8 +100,8 @@ export function configSiteStop(from: SiteInfo, current: SiteInfo): string | null
   return sameSite(from, current) ? null : `${head}いまつないでいるサイト（${current.name || current.url}）とは別の Metabase です（URL が違います）`;
 }
 
-export type List = 'cards' | 'dashboards';
-// 読んだ今の中身（GET /api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ
+export type List = 'collections' | 'cards' | 'dashboards';
+// 読んだ今の中身（GET /api/collection/:id・/api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ
 export type Live = Record<List, Map<number, JsonObject | null>>;
 
 export interface ConfigChanges {
@@ -101,15 +110,22 @@ export interface ConfigChanges {
   unchanged: number; // 直していないものの数
 }
 
+// 出力の中のコレクション（親を確かめるため）。locations は ID → location（新しく作るものは負の ID）
+interface Ctx {
+  locations: Map<number, string>;
+  temp: Map<number, number>; // 新しく作るコレクションの負の ID → 変更の順番
+}
+
 interface Spec {
-  kind: 'card' | 'dashboard';
+  kind: 'collection' | 'card' | 'dashboard';
   label: string;
   fields: Set<string>;
   exported: (x: JsonObject) => JsonObject;
+  tempIds?: boolean; // 追加に負の ID を書いて、ほかから指せる（コレクション）
   // 追加の中身を確かめて作る（直すことは problems に足す）
-  create: (c: JsonObject, at: string, problems: string[]) => JsonObject | null;
-  // 変更の中身を、送る形にする（ダッシュボードの区画とタブ）
-  update?: (body: JsonObject, c: JsonObject, now: JsonObject, at: string, problems: string[]) => void;
+  create: (c: JsonObject, at: string, problems: string[], ctx: Ctx) => JsonObject | null;
+  // 変更の中身を、送る形にする（ダッシュボードの区画とタブ、コレクションの親）
+  update?: (body: JsonObject, c: JsonObject, now: JsonObject, at: string, problems: string[], ctx: Ctx) => void;
 }
 
 const pick = (c: JsonObject, keys: Set<string>) => Object.fromEntries(Object.entries(c).filter(([k]) => keys.has(k))) as JsonObject;
@@ -132,6 +148,39 @@ const CARD: Spec = {
   },
 };
 
+// location（"/1/2/"）から親の ID を取る（"/" は一番上で null）。形が違う・知らない親・自分か自分の下なら止める
+function parentOf(loc: Json | undefined, self: number | null, at: string, problems: string[], ctx: Ctx): number | null | undefined {
+  if (typeof loc !== 'string' || !/^\/(?:-?\d+\/)*$/.test(loc)) return void problems.push(`${at}：location は "/" か "/1/2/" の形で書いてください`);
+  const ids = loc.split('/').filter(Boolean).map(Number);
+  const parent = ids.at(-1) ?? null;
+  if (parent === null) return null;
+  if (!ctx.locations.has(parent)) return void problems.push(`${at}：親のコレクション ${parent} が、この出力にありません（新しく作るものは、負の id を書いて先に足してください）`);
+  const chain = [...String(ctx.locations.get(parent)).split('/').filter(Boolean).map(Number), parent];
+  if (self !== null && chain.includes(self)) return void problems.push(`${at}：自分か自分の下のコレクション（${parent}）には動かせません`);
+  return parent;
+}
+
+const COLLECTION: Spec = {
+  kind: 'collection',
+  label: 'コレクション',
+  fields: new Set(COLLECTION_FIELDS),
+  exported: exportedCollection,
+  tempIds: true,
+  create: (c, at, problems, ctx) => {
+    const n = problems.length;
+    if (!nameOf(c)) problems.push(`${at}：追加するコレクションに名前（name）がありません`);
+    const parent = c['location'] === undefined ? null : parentOf(c['location'], typeof c['id'] === 'number' ? c['id'] : null, at, problems, ctx);
+    if (problems.length > n) return null;
+    return { name: nameOf(c), ...(typeof c['description'] === 'string' ? { description: c['description'] } : {}), color: typeof c['color'] === 'string' ? c['color'] : DEFAULT_COLLECTION_COLOR, ...(parent !== null && parent !== undefined ? { parent_id: parent } : {}) };
+  },
+  update: (body, c, _now, at, problems, ctx) => {
+    if (!('location' in body)) return;
+    delete body['location'];
+    const parent = parentOf(c['location'], c['id'] as number, at, problems, ctx);
+    if (parent !== undefined) body['parent_id'] = parent;
+  },
+};
+
 const DASHBOARD: Spec = {
   kind: 'dashboard',
   label: 'ダッシュボード',
@@ -141,12 +190,15 @@ const DASHBOARD: Spec = {
   create: (c, at, problems) => {
     const n = problems.length;
     if (!nameOf(c)) problems.push(`${at}：追加するダッシュボードに名前（name）がありません`);
-    if (objs(c['dashcards']).length > 0 || objs(c['tabs']).length > 0)
+    if ([c['dashcards'], c['tabs']].some((v) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0)))
       problems.push(`${at}（${nameOf(c) || '名前なし'}）：追加するダッシュボードには区画（dashcards）とタブ（tabs）を書けません。追加して出力し直してから足してください`);
     return problems.length === n ? pick(c, new Set(DASHBOARD_CREATE_FIELDS)) : null;
   },
   update: (body, c, now, at, problems) => {
     if (!('dashcards' in body) && !('tabs' in body)) return;
+    // 壊れた値（配列でない、オブジェクトでない要素）は、黙って空にせず止める（誤って全部の区画を外さないため）
+    const broken = (['dashcards', 'tabs'] as const).filter((k) => !Array.isArray(c[k]) || !(c[k] as Json[]).every(isObj));
+    if (broken.length > 0) return void problems.push(`${at}：${broken.join('・')} は、オブジェクトの配列で書いてください（外すときは要素を消す。全部外すときは []）`);
     const parts = dashboardParts({ dashcards: c['dashcards'] ?? [], tabs: c['tabs'] ?? [] });
     const cur = dashboardParts(now);
     // v0.48.5 は、いまある区画の質問（card_id）を PUT で変えない（黙って前のまま）。質問を差し替えた区画は、
@@ -161,7 +213,6 @@ const DASHBOARD: Spec = {
   },
 };
 
-const objs = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.filter(isObj) : []);
 
 // 区画とタブを確かめ、新しいもの（ID なし）に負の ID を振る（Metabase は負の ID を新しいものとして作る）。
 // 正の ID は、いまある区画・タブのものに限る（ない ID を書くと、Metabase は別の ID で作るので、済んだかを確かめられない）
@@ -176,7 +227,7 @@ function partProblems(p: { dashcards: JsonObject[]; tabs: JsonObject[] }, now: {
       if (x['id'] === null || x['id'] === undefined) x['id'] = next--;
       const id = x['id'];
       if (!Number.isInteger(id)) return void problems.push(`${at}：${label[k]}の ${i + 1} 件目の id は整数で書いてください`);
-      if ((id as number) > 0 && !have.has(id)) problems.push(`${at}：${label[k]} ${String(id)} はいまありません。新しく足すときは id を消すか、負の数にしてください`);
+      if ((id as number) >= 0 && !have.has(id)) problems.push(`${at}：${label[k]} ${String(id)} はいまありません。新しく足すときは id を消すか、負の数にしてください`);
       if (seen.has(id)) problems.push(`${at}：${label[k]} ${String(id)} が 2 回あります`);
       seen.add(id);
     });
@@ -200,32 +251,97 @@ export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo):
   let unchanged = 0;
   const other = configSiteStop(edited.site, site);
   if (other) problems.push(`${other}。いまつないでいるサイトで出力したものを直してください`);
+  const ctx: Ctx = {
+    // 親子のつながりは、いまの location で見る（直したコレクションは読んだ今の中身、新しく作るものは書いた location）
+    locations: new Map(
+      edited.collections.flatMap((c) => {
+        if (!isObj(c) || typeof c['id'] !== 'number') return [];
+        const loc = live.collections.get(c['id'])?.['location'] ?? c['location'];
+        return [[c['id'], typeof loc === 'string' ? loc : '/'] as [number, string]];
+      }),
+    ),
+    temp: new Map(),
+  };
+  // コレクションを先に作る（質問・ダッシュボード・下のコレクションが、作ったコレクションを指せるように）
   for (const [list, spec] of [
+    ['collections', COLLECTION],
     ['cards', CARD],
     ['dashboards', DASHBOARD],
   ] as const)
-    unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems);
+    unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems, ctx);
+  problems.push(...cycleProblems(changes, ctx));
+  // 新しく作るコレクションを指す負の ID（collection_id・parent_id）を、その追加の結果の ID への参照にする
+  changes.forEach((ch, i) => {
+    if (!('body' in ch) || !ch.body) return;
+    for (const k of ['collection_id', 'parent_id']) {
+      const v = ch.body[k];
+      if (typeof v !== 'number' || v >= 0) continue;
+      const j = ctx.temp.get(v);
+      if (j === undefined || j >= i) problems.push(`${ch.name}：${k} の ${v} は、新しく作るコレクションの id にありません（先に、負の id を書いたコレクションを足してください）`);
+      else ch.body[k] = ref(`change:${j}`, 'id') as unknown as Json;
+    }
+  });
   return { changes, problems, unchanged };
 }
 
+// 親を付け替えたあとのつながりに、輪（A の下に B、B の下に A）ができないか。parentOf は 1 件ずつ今のつながりで見るので、
+// 2 件以上を互いの下へ動かす輪は、ここで変更後のつながりを作って見る（送ると、途中で Metabase に断られて半端になるため）
+function cycleProblems(changes: Change[], ctx: Ctx): string[] {
+  const parent = new Map<number, number | null>();
+  for (const [id, loc] of ctx.locations) parent.set(id, loc.split('/').filter(Boolean).map(Number).at(-1) ?? null);
+  const temps = new Map([...ctx.temp].map(([t, j]) => [j, t]));
+  const names = new Map<number, string>();
+  changes.forEach((ch, j) => {
+    if (ch.kind !== 'collection' || !('body' in ch) || !ch.body || !('parent_id' in ch.body)) return;
+    const id = ch.op === 'create' ? temps.get(j) : ch.id;
+    if (id === undefined) return;
+    const p = ch.body['parent_id'];
+    parent.set(id, typeof p === 'number' ? p : null);
+    names.set(id, ch.name);
+  });
+  const out: string[] = [];
+  for (const [id, name] of names) {
+    const seen = new Set<number>([id]);
+    for (let p = parent.get(id) ?? null; p !== null; p = parent.get(p) ?? null) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        continue;
+      }
+      if (p === id) out.push(`コレクション #${id}（${name}）：親の付け替えで、コレクションの輪（${[...seen].join(' → ')} → ${id}）ができます。互いの下へは動かせません`);
+      break;
+    }
+  }
+  return out;
+}
+
 // 1 つの一覧（質問・ダッシュボード）の変更を作る。直していないものの数を返す
-function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, live: Map<number, JsonObject | null>, changes: Change[], problems: string[]): number {
+function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, live: Map<number, JsonObject | null>, changes: Change[], problems: string[], ctx: Ctx): number {
   const { kind, label: L, fields } = spec;
   const seen = new Set<number>();
   let unchanged = 0;
-  entries.forEach((c, i) => {
+  // 新しく作るもの（負の ID）を先に作る（いまあるコレクションを、あとに足した新しいコレクションの下へ動かせるように）。件目は書いた順のまま
+  const isTemp = (c: Json) => !!spec.tempIds && isObj(c) && Number.isInteger(c['id']) && (c['id'] as number) < 0;
+  const order = [...entries.keys()].sort((a, b) => Number(isTemp(entries[b]!)) - Number(isTemp(entries[a]!)) || a - b);
+  order.forEach((i) => {
+    const c = entries[i]!;
     const at = `${L}の ${i + 1} 件目`;
     if (!isObj(c)) return void problems.push(`${at}：形が違います`);
     const name = nameOf(c);
-    // 追加：ID を書かない
-    if (c['id'] === undefined || c['id'] === null) {
+    // 追加：ID を書かない（コレクションは、ほかから指すために負の ID を書ける）
+    const temp = isTemp(c) ? (c['id'] as number) : null;
+    if (c['id'] === undefined || c['id'] === null || temp !== null) {
       if (c['archived'] === true) return void problems.push(`${at}（${name || '名前なし'}）：追加するものに archived は書けません`);
-      const body = spec.create(c, at, problems);
-      if (body) changes.push({ op: 'create', kind, name, body });
+      if (temp !== null && ctx.temp.has(temp)) return void problems.push(`${at}：新しく作る${L}の id ${temp} が 2 回あります`);
+      const body = spec.create(c, at, problems, ctx);
+      if (body) {
+        if (temp !== null) ctx.temp.set(temp, changes.length);
+        changes.push({ op: 'create', kind, name, body });
+      }
       return;
     }
-    const id = c['id'];
-    if (typeof id !== 'number') return void problems.push(`${at}（${name}）：ID（id）は数で書いてください`);
+    if (!Number.isInteger(c['id'])) return void problems.push(`${at}（${name}）：ID（id）は整数で書いてください`);
+    const id = c['id'] as number;
+    if (id < 0) return void problems.push(`${at}（${name}）：負の ID は、新しく作るコレクションにだけ書けます`);
     if (seen.has(id)) return void problems.push(`${at}：${L} #${id} が 2 回あります`);
     seen.add(id);
     const fp = fps[String(id)];
@@ -258,7 +374,7 @@ function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, 
     if (both) problems.push(`${label}：アーカイブと変更は一緒にできません。どちらかにしてください`);
     if (fixed.length > 0 || removed.length > 0 || both) return;
     const n = problems.length;
-    if (!archive) spec.update?.(body, c, now, label, problems);
+    if (!archive) spec.update?.(body, c, now, label, problems, ctx);
     if (problems.length > n) return;
     if (archive) changes.push({ op: 'archive', kind, id, name: String(orig['name']) });
     else if (Object.keys(body).length > 0) changes.push({ op: 'update', kind, id, name: String(orig['name']), body });

@@ -28,6 +28,9 @@ const KIND: Record<string, string> = {
 };
 const OP = { create: '追加', update: '変更', archive: 'アーカイブ' } as const;
 
+// コレクションのアーカイブは、下のコレクションと中のものも一緒にアーカイブされる（v0.48.5）。送る前に一覧で知らせる
+export const COLLECTION_ARCHIVE_NOTE = '下のコレクションと、中の質問・ダッシュボードも一緒にアーカイブされます（元に戻すと一緒に戻ります）';
+
 // 画面の一覧の 1 行
 export interface ChangeRow {
   op: string;
@@ -37,7 +40,7 @@ export interface ChangeRow {
   fields: string[]; // 変える項目（追加は作る中身の項目、アーカイブは archived）
   before: Json | null; // 変える前（追加は null）
   after: Json; // 変えたあと
-  parts?: string; // ダッシュボードの区画・タブの増減（区画・タブを変えるとき）
+  parts?: string; // ダッシュボードの区画・タブの増減（区画・タブを変えるとき）、コレクションのアーカイブの連鎖の知らせ
 }
 
 const objs = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v.filter((x): x is JsonObject => typeof x === 'object' && x !== null && !Array.isArray(x)) : []);
@@ -62,7 +65,7 @@ export function changeRows(r: ChangeRecord): ChangeRow[] {
     if ('groups' in c)
       return { op: OP.update, kind: KIND[c.kind]!, id: null, name: c.name, fields: Object.keys(c.groups).map((g) => `グループ ${g}`), before: c.before as Json, after: c.groups as Json };
     const after = c.op === 'archive' ? { archived: true } : (c.body ?? {});
-    const parts = c.kind === 'dashboard' && c.op === 'update' ? dashboardPartsNote(c.before ?? {}, after) : undefined;
+    const parts = c.kind === 'dashboard' && c.op === 'update' ? dashboardPartsNote(c.before ?? {}, after) : c.kind === 'collection' && c.op === 'archive' ? COLLECTION_ARCHIVE_NOTE : undefined;
     return {
       op: OP[c.op],
       kind: KIND[c.kind] ?? c.kind,

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { executeChanges, prepareChanges, rollbackChanges } from '../src/api/executor';
 import {
+  COLLECTION_ARCHIVE_NOTE,
   changeAdvice,
   changeFileName,
   changeRollbackBlock,
@@ -164,5 +165,30 @@ describe('ダッシュボードの区画・タブの増減と、送ったあと�
     expect(bad.message).toContain('1 件の変更を送れませんでした');
     expect(bad.message).toContain('この画面の「変更を元に戻す」');
     expect(changeAdvice({ ...log, stopped: true })!.message).toContain('途中で止めた');
+  });
+});
+
+describe('コレクションのアーカイブの知らせ（4-1e、PR #74 のレビュー）', () => {
+  it('コレクションのアーカイブの行に、下と中も一緒にアーカイブされることを出す。質問のアーカイブには出さない', async () => {
+    const a = memApi({
+      objects: new Map<string, JsonObject>([
+        ['/api/collection/40', { id: 40, name: '販売', archived: false }],
+        ['/api/card/11', { id: 11, name: '注文のモデル', archived: false }],
+      ]),
+    });
+    const r = await prepareChanges(
+      a,
+      [
+        { op: 'archive', kind: 'collection', id: 40, name: '販売' },
+        { op: 'archive', kind: 'card', id: 11, name: '注文のモデル' },
+      ],
+      SITE.name,
+      WHO,
+      AT,
+    );
+    const rows = changeRows(r);
+    expect(rows[0]).toMatchObject({ op: 'アーカイブ', kind: 'コレクション', parts: COLLECTION_ARCHIVE_NOTE });
+    expect(COLLECTION_ARCHIVE_NOTE).toContain('下のコレクションと、中の質問・ダッシュボードも一緒にアーカイブ');
+    expect(rows[1]!.parts).toBeUndefined();
   });
 });

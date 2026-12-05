@@ -269,6 +269,7 @@ export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo):
     ['dashboards', DASHBOARD],
   ] as const)
     unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems, ctx);
+  problems.push(...cycleProblems(changes, ctx));
   // 新しく作るコレクションを指す負の ID（collection_id・parent_id）を、その追加の結果の ID への参照にする
   changes.forEach((ch, i) => {
     if (!('body' in ch) || !ch.body) return;
@@ -283,17 +284,51 @@ export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo):
   return { changes, problems, unchanged };
 }
 
+// 親を付け替えたあとのつながりに、輪（A の下に B、B の下に A）ができないか。parentOf は 1 件ずつ今のつながりで見るので、
+// 2 件以上を互いの下へ動かす輪は、ここで変更後のつながりを作って見る（送ると、途中で Metabase に断られて半端になるため）
+function cycleProblems(changes: Change[], ctx: Ctx): string[] {
+  const parent = new Map<number, number | null>();
+  for (const [id, loc] of ctx.locations) parent.set(id, loc.split('/').filter(Boolean).map(Number).at(-1) ?? null);
+  const temps = new Map([...ctx.temp].map(([t, j]) => [j, t]));
+  const names = new Map<number, string>();
+  changes.forEach((ch, j) => {
+    if (ch.kind !== 'collection' || !('body' in ch) || !ch.body || !('parent_id' in ch.body)) return;
+    const id = ch.op === 'create' ? temps.get(j) : ch.id;
+    if (id === undefined) return;
+    const p = ch.body['parent_id'];
+    parent.set(id, typeof p === 'number' ? p : null);
+    names.set(id, ch.name);
+  });
+  const out: string[] = [];
+  for (const [id, name] of names) {
+    const seen = new Set<number>([id]);
+    for (let p = parent.get(id) ?? null; p !== null; p = parent.get(p) ?? null) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        continue;
+      }
+      if (p === id) out.push(`コレクション #${id}（${name}）：親の付け替えで、コレクションの輪（${[...seen].join(' → ')} → ${id}）ができます。互いの下へは動かせません`);
+      break;
+    }
+  }
+  return out;
+}
+
 // 1 つの一覧（質問・ダッシュボード）の変更を作る。直していないものの数を返す
 function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, live: Map<number, JsonObject | null>, changes: Change[], problems: string[], ctx: Ctx): number {
   const { kind, label: L, fields } = spec;
   const seen = new Set<number>();
   let unchanged = 0;
-  entries.forEach((c, i) => {
+  // 新しく作るもの（負の ID）を先に作る（いまあるコレクションを、あとに足した新しいコレクションの下へ動かせるように）。件目は書いた順のまま
+  const isTemp = (c: Json) => !!spec.tempIds && isObj(c) && Number.isInteger(c['id']) && (c['id'] as number) < 0;
+  const order = [...entries.keys()].sort((a, b) => Number(isTemp(entries[b]!)) - Number(isTemp(entries[a]!)) || a - b);
+  order.forEach((i) => {
+    const c = entries[i]!;
     const at = `${L}の ${i + 1} 件目`;
     if (!isObj(c)) return void problems.push(`${at}：形が違います`);
     const name = nameOf(c);
     // 追加：ID を書かない（コレクションは、ほかから指すために負の ID を書ける）
-    const temp = spec.tempIds && typeof c['id'] === 'number' && c['id'] < 0 ? c['id'] : null;
+    const temp = isTemp(c) ? (c['id'] as number) : null;
     if (c['id'] === undefined || c['id'] === null || temp !== null) {
       if (c['archived'] === true) return void problems.push(`${at}（${name || '名前なし'}）：追加するものに archived は書けません`);
       if (temp !== null && ctx.temp.has(temp)) return void problems.push(`${at}：新しく作る${L}の id ${temp} が 2 回あります`);
@@ -304,8 +339,9 @@ function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, 
       }
       return;
     }
-    const id = c['id'];
-    if (typeof id !== 'number') return void problems.push(`${at}（${name}）：ID（id）は数で書いてください`);
+    if (!Number.isInteger(c['id'])) return void problems.push(`${at}（${name}）：ID（id）は整数で書いてください`);
+    const id = c['id'] as number;
+    if (id < 0) return void problems.push(`${at}（${name}）：負の ID は、新しく作るコレクションにだけ書けます`);
     if (seen.has(id)) return void problems.push(`${at}：${L} #${id} が 2 回あります`);
     seen.add(id);
     const fp = fps[String(id)];

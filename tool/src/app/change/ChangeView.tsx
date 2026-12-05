@@ -12,6 +12,7 @@ import { rollbackSiteStop } from '../../core/guards';
 import type { Site } from '../../relay/sites';
 import { Badge, JsonDiff, Notice, Tabs, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
 import {
+  COLLECTION_ARCHIVE_NOTE,
   changeAdvice,
   changeFileName,
   problemLines,
@@ -299,6 +300,9 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
                   ))}
                 </tbody>
               </table>
+              {rows.some((r) => r.parts === COLLECTION_ARCHIVE_NOTE) && (
+                <Notice tone="warn">コレクションをアーカイブします。{COLLECTION_ARCHIVE_NOTE}。中身を確かめてから送ってください。</Notice>
+              )}
               {rows.map((r, i) => (
                 <details key={i} className="box">
                   <summary>

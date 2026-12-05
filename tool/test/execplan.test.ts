@@ -295,6 +295,8 @@ describe('$entries：項目名に前の呼び出しの結果を使う（#80）',
   });
   it('項目名に使えない値や、結果がないときは送らない', () => {
     expect(() => resolveRefs(entries([[ref('db', 'o'), 1]]), results)).toThrow('項目名に使える値ではない');
+    const frac = new Map<string, StepState>([['db', { ok: true, result: { id: 1.5 } }]]);
+    expect(() => resolveRefs(entries([[ref('db', 'id'), 1]]), frac)).toThrow('項目名に使える値ではない');
     expect(() => resolveRefs(entries([[ref('none', 'id'), 1]]), results)).toThrow('none の結果がないので');
   });
 });

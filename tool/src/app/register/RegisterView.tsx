@@ -25,7 +25,7 @@ import type { Database, PermissionGroup } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
 import { registerScript, registerScriptBlock } from '../scriptModel';
-import { actionLabel, registerBlock } from '../registerModel';
+import { actionLabel, registerBlock, revokeShortfall } from '../registerModel';
 import { currentSite, fileName, liveSiteStop } from '../switchModel';
 import { DryRun, ProgressBar, SiteConfirm } from '../switch/parts';
 import { useWork } from '../work';
@@ -80,10 +80,14 @@ export function RegisterView({
     setWork((w) => ({ ...w, busy: 'データソースの一覧の読み込み' }));
     setError('');
     try {
-      setDbs(await mb.databases());
-      setGroups(await mb.permissionGroups());
+      // 両方そろってから入れる（グループだけ前のものが残ったり、読めないまま進んだりしないように）
+      setDbs(null);
+      setGroups(null);
+      const [d, g] = await Promise.all([mb.databases(), mb.permissionGroups()]);
+      setDbs(d);
+      setGroups(g);
     } catch (e) {
-      setError(`データソースの一覧を読めませんでした：${errText(e)}`);
+      setError(`データソースと権限のグループの一覧を読めませんでした：${errText(e)}`);
     } finally {
       setWork((w) => ({ ...w, busy: '' }));
     }
@@ -113,7 +117,7 @@ export function RegisterView({
 
   // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
   const block = !rp ? '定義ファイルを読み込んでください' : scripted ? 'スクリプトとして保存したので、画面からは登録しません' : registerBlock(rp, site, { siteTyped, passwords, confirm });
-  const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped) : '定義ファイルを読み込んでください';
+  const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped, { on: revoke, groups }) : '定義ファイルを読み込んでください';
   const saveScript = () => {
     if (!rp || scriptBlock || scripted) return;
     setError('');
@@ -173,8 +177,8 @@ export function RegisterView({
     const log = result.record.results;
     const done = registeredOf(log);
     const failed = log.items.filter((i) => !i.ok && i.kind === 'データソース');
-    const permFailed = log.items.filter((i) => !i.ok && i.kind === 'データの権限');
     const revoked = result.record.revokedGroups ?? null;
+    const shortfall = revokeShortfall(result.record);
     const itemOf = (name: string) => log.items.find((i) => i.name === name && i.kind === 'データソース');
     return (
       <section>
@@ -196,6 +200,7 @@ export function RegisterView({
               setResult(null);
               setFile(null);
               setDbs(null);
+              setGroups(null);
               setSiteTyped('');
             }}
           >
@@ -216,9 +221,16 @@ export function RegisterView({
           !log.stopped && <Notice tone="ok">登録するものは、すべて登録できました。Metabase がテーブルの読み取り（同期）を始めています。</Notice>
         )}
         {done.length > 0 &&
-          (permFailed.length > 0 ? (
+          (shortfall && shortfall.length > 0 ? (
             <Notice tone="bad">
-              {permFailed.length} 件のデータソースで、データの権限を外せませんでした（{permFailed.map((i) => i.error ?? i.name).join('／')}）。全員が見られるおそれがあるので、構成の出力の変更（F-4）でデータの権限を外してください。
+              次のデータソースは、データの権限を外せていません。全員が見られるおそれがあるので、構成の出力の変更（F-4）でデータの権限を外してください。
+              <ul>
+                {shortfall.map((s) => (
+                  <li key={s.id}>
+                    {s.name}（ID {s.id}）：{s.reason}
+                  </li>
+                ))}
+              </ul>
             </Notice>
           ) : revoked ? (
             <Notice tone="info">

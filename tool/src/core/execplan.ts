@@ -525,7 +525,8 @@ export function resolveRefs(v: Json | Ref, results: Map<string, StepState>): Jso
     const out: JsonObject = {};
     for (const [k, e] of v.$entries) {
       const key = typeof k === 'string' ? k : resolveRefs(k, results);
-      if (typeof key !== 'string' && typeof key !== 'number') throw new Error('項目名に使える値ではないので、送れません');
+      // 数は整数だけ（runner.py と同じ）
+      if (typeof key !== 'string' && !(typeof key === 'number' && Number.isInteger(key))) throw new Error('項目名に使える値ではないので、送れません');
       out[String(key)] = resolveRefs(e, results);
     }
     return out;

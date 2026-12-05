@@ -1,6 +1,6 @@
 // 登録の画面（#30）の決まり。画面から切り離した純粋関数にして、単体テストで確かめる
 
-import { passwordEnvs, toRegister, type RegistrationPlan } from '../core/register';
+import { passwordEnvs, registeredOf, toRegister, type RegistrationPlan, type RegistrationRecord } from '../core/register';
 import type { Site } from '../relay/sites';
 import { siteConfirmed } from './switchModel';
 
@@ -20,6 +20,18 @@ export function registerBlock(rp: RegistrationPlan, site: Site, i: RegisterInput
   if (missing.length > 0) return `パスワード（${missing.join('、')}）を入れてください`;
   if (i.confirm !== '登録') return '確認のため「登録」と打ってください';
   return null;
+}
+
+// 登録した直後に権限を外したか（#80）。登録できた データソースごとに、外せた記録（同じ ID のデータの権限の ok）があるかを見る。
+// 外せなかったもの（送って失敗した、途中で止めて送っていない）を返す。外さなかった記録（revokedGroups が null）なら null
+export function revokeShortfall(record: RegistrationRecord): { id: number; name: string; reason: string }[] | null {
+  if (!record.revokedGroups) return null;
+  const perms = record.results.items.filter((i) => i.kind === 'データの権限');
+  return registeredOf(record.results).flatMap((d) => {
+    if (perms.some((i) => i.id === d.id && i.ok)) return [];
+    const failed = perms.find((i) => i.id === d.id && !i.ok);
+    return [{ ...d, reason: failed?.error ?? '途中で止めたので、権限を外していません' }];
+  });
 }
 
 // 画面に出す判定の名前

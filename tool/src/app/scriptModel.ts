@@ -41,9 +41,11 @@ export function rollbackScript(record: Backup, site: Site, info: SiteInfo, now: 
 }
 
 // データソースの登録：保存できない理由。パスワードは画面では入れない（流すときに環境変数で渡す。K-3）
-export function registerScriptBlock(rp: RegistrationPlan, site: Site, siteTyped: string): string | null {
+// revoke（登録した直後に権限を外す。#80）を選んだのにグループを読めていなければ、外さないスクリプトになるので保存しない
+export function registerScriptBlock(rp: RegistrationPlan, site: Site, siteTyped: string, revoke: { on: boolean; groups: PermissionGroup[] | null } = { on: false, groups: null }): string | null {
   if (rp.stops.length > 0) return `登録できません：${rp.stops.join('／')}`;
   if (toRegister(rp).length === 0) return '登録するものがありません（全部登録済みです）';
+  if (revoke.on && !revoke.groups) return '権限のグループの一覧を読めていないので、権限を外すスクリプトを作れません。「サイトの登録を読み直す」を押してください';
   if (!siteConfirmed(site, siteTyped)) return `書き込む先のサイト名「${site.name}」を打ってください`;
   return null;
 }

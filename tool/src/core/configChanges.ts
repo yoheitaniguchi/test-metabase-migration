@@ -3,12 +3,13 @@
 // - 直した項目の今の中身が、出力したときと違えば（出力のあとにサイトで変わった）止める。出力し直してから直してもらう
 // - 出力から消した項目は、アーカイブにしない（誤って消したものを外さないため）。アーカイブは "archived": true と書く
 // 対象は第 1 回の順に足していく。いまはコレクション（collections。入れ子を含む）、質問・モデル（cards）、
-// ダッシュボード（dashboards。区画・フィルター・タブを含む）、セグメント・メトリック（segments・metrics。0.48 の旧形式）。
+// ダッシュボード（dashboards。区画・フィルター・タブを含む）、セグメント・メトリック（segments・metrics。0.48 の旧形式）、
+// データの権限・コレクションの権限（permissions。0.48 の旧形式。変更だけ）。
 // 形の説明は docs/tool/f4-changes.md
 
 import type { SiteInfo } from './backup';
 import { dashboardParts, type Change } from './changePlan';
-import { entryFingerprint, exportedCard, exportedCollection, exportedDashboard, exportedLegacy, type ConfigExport } from './configExport';
+import { canonical, entryFingerprint, exportedCard, exportedCollection, exportedDashboard, exportedLegacy, type ConfigExport, type PermissionList } from './configExport';
 import { ref } from './execplan';
 import { fingerprint, sameSite } from './guards';
 import type { Json, JsonObject } from './types';
@@ -55,7 +56,14 @@ export const DEFAULT_COLLECTION_COLOR = '#509EE3';
 
 // セグメント・メトリックで変えられる項目（PUT /api/segment/:id・/api/metric/:id）。変更・アーカイブには理由の文（revision_message）が
 // 要るので、ツールが足す（changePlan.ts）。テーブル（table_id）は変えられない（別のテーブルに作るときは追加する）
+// how_is_this_calculated はメトリックだけの項目
 export const LEGACY_FIELDS = ['name', 'description', 'definition', 'caveats', 'points_of_interest', 'show_in_getting_started', 'how_is_this_calculated'] as const;
+const SEGMENT_FIELDS = LEGACY_FIELDS.filter((k) => k !== 'how_is_this_calculated');
+
+// 権限。データの権限で変えられるのは data（native：write / none、schemas：all / none / スキーマ・テーブルごと）だけ。
+// download・data-model・details は有料版の機能で、v0.48.5 の OSS 版は送ると 402 を返す。管理者のグループ（ID 2）は Metabase が変えさせない（400）
+export const ADMIN_GROUP = '2';
+const COLLECTION_PERMS = ['read', 'write', 'none'];
 
 export const DASHBOARD_CREATE_FIELDS = ['name', 'description', 'collection_id', 'collection_position', 'parameters', 'cache_ttl'] as const;
 
@@ -82,6 +90,10 @@ export function parseConfigExport(text: string): ConfigExport {
   const fps = v['fingerprints'];
   if (!isObj(fps) || !['cards', 'dashboards', 'collections', 'segments', 'metrics'].every((k) => isObj(fps[k])))
     throw new Error('この出力には指紋（fingerprints）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
+  const perms = v['permissions'];
+  if (!isObj(perms) || !Array.isArray(perms['groups']) || !isObj(perms['data']) || !isObj(perms['collections'])) throw new Error('出力に権限（permissions の groups・data・collections）がありません');
+  if (!isObj(fps['permissions']) || !isObj(fps['permissions']['data']) || !isObj(fps['permissions']['collections']))
+    throw new Error('この出力には権限の指紋（fingerprints.permissions）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
   return v as unknown as ConfigExport;
 }
 
@@ -106,8 +118,17 @@ export function configSiteStop(from: SiteInfo, current: SiteInfo): string | null
 }
 
 export type List = 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics';
-// 読んだ今の中身（GET /api/collection/:id・/api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ
-export type Live = Record<List, Map<number, JsonObject | null>>;
+// 読んだ今の中身（GET /api/collection/:id・/api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ。
+// graphs は今の権限のグラフの groups（GET /api/permissions/graph・/api/collection/graph。権限を直したときだけ読む）
+export type Live = Record<List, Map<number, JsonObject | null>> & { graphs?: Record<PermissionList, JsonObject | null> };
+
+const permFp = (v: Json) => fingerprint(canonical(v));
+// 直した権限（グループと相手の組で、指紋と値が違うもの・指紋がない＝足したもの）があるか。あれば今のグラフを読む
+export function permissionsEdited(edited: ConfigExport): boolean {
+  return (['data', 'collections'] as const).some((list) =>
+    Object.entries(edited.permissions[list]).some(([g, ts]) => isObj(ts) && Object.entries(ts).some(([t, v]) => edited.fingerprints.permissions[list][`${g}/${t}`] !== permFp(v as Json))),
+  );
+}
 
 export interface ConfigChanges {
   changes: Change[];
@@ -137,22 +158,22 @@ const pick = (c: JsonObject, keys: Set<string>) => Object.fromEntries(Object.ent
 const nameOf = (c: JsonObject) => (typeof c['name'] === 'string' ? c['name'] : '');
 
 // セグメント・メトリック。追加には名前・テーブル（table_id）・定義（definition）が要る
-const legacySpec = (kind: 'segment' | 'metric', label: string): Spec => ({
+const legacySpec = (kind: 'segment' | 'metric', label: string, fields: readonly string[]): Spec => ({
   kind,
   label,
-  fields: new Set(LEGACY_FIELDS),
+  fields: new Set(fields),
   exported: exportedLegacy,
   create: (c, at, problems) => {
     const n = problems.length;
     const name = nameOf(c) || '名前なし';
     if (!nameOf(c)) problems.push(`${at}：追加する${label}に名前（name）がありません`);
-    if (!Number.isInteger(c['table_id'])) problems.push(`${at}（${name}）：追加する${label}にテーブル（table_id）がありません`);
+    if (!(Number.isInteger(c['table_id']) && (c['table_id'] as number) > 0)) problems.push(`${at}（${name}）：追加する${label}にテーブル（table_id）がありません`);
     if (!isObj(c['definition'])) problems.push(`${at}（${name}）：追加する${label}に定義（definition）がありません`);
-    return problems.length === n ? { ...pick(c, new Set(LEGACY_FIELDS)), table_id: c['table_id']! } : null;
+    return problems.length === n ? { ...pick(c, new Set(fields)), table_id: c['table_id']! } : null;
   },
 });
-const SEGMENT = legacySpec('segment', 'セグメント');
-const METRIC = legacySpec('metric', 'メトリック');
+const SEGMENT = legacySpec('segment', 'セグメント', SEGMENT_FIELDS);
+const METRIC = legacySpec('metric', 'メトリック', LEGACY_FIELDS);
 
 const CARD: Spec = {
   kind: 'card',
@@ -295,6 +316,7 @@ export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo):
   ] as const)
     unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems, ctx);
   problems.push(...cycleProblems(changes, ctx));
+  permissionChanges(edited, live, changes, problems);
   // 新しく作るコレクションを指す負の ID（collection_id・parent_id）を、その追加の結果の ID への参照にする
   changes.forEach((ch, i) => {
     if (!('body' in ch) || !ch.body) return;
@@ -405,4 +427,90 @@ function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, 
     else if (Object.keys(body).length > 0) changes.push({ op: 'update', kind, id, name: String(orig['name']), body });
   });
   return unchanged;
+}
+
+// データの権限の data の値を確かめる（OSS 版で送れる形か）
+function dataProblem(d: Json | undefined): string | null {
+  if (!isObj(d)) return 'data は { "schemas": …, "native": … } の形で書いてください（外すときは "schemas": "none", "native": "none"）';
+  const extra = Object.keys(d).filter((k) => k !== 'schemas' && k !== 'native');
+  if (extra.length > 0) return `data に書けるのは schemas と native だけです（${extra.join('・')}）`;
+  const schemas = d['schemas'];
+  if (!(schemas === 'all' || schemas === 'none' || isObj(schemas)))
+    return schemas === 'block' ? 'block は有料版の機能なので、OSS 版では書けません' : 'schemas は all・none か、スキーマ・テーブルごとの形で書いてください';
+  if (!(d['native'] === undefined || d['native'] === 'write' || d['native'] === 'none')) return 'native は write か none で書いてください';
+  if (d['native'] === 'write' && schemas !== 'all') return 'SQL を書ける（native が write）ときは、schemas を all にしてください';
+  return null;
+}
+
+// 権限の変更を作る。グループと相手（データソース・コレクション）の組ごとに、出力の指紋と比べて直したものだけを、
+// データの権限・コレクションの権限それぞれ 1 件の変更にまとめる（送る直前に revision を読んで 1 回で送る。changePlan.ts）。
+// 出力から消した組は外さない（外すときは none と書く）。グループの追加・削除は対象外（K-5）
+function permissionChanges(edited: ConfigExport, live: Live, changes: Change[], problems: string[]) {
+  const groupNames = new Map(edited.permissions.groups.map((g) => [String(g.id), String(g.name)]));
+  const lists = [
+    ['data', 'permissions', 'データの権限', 'データソース', new Set(edited.databases.map((d) => String(d['id'])))],
+    ['collections', 'collection-permissions', 'コレクションの権限', 'コレクション', new Set(['root', ...edited.collections.flatMap((c) => (isObj(c) && typeof c['id'] === 'number' && c['id'] > 0 ? [String(c['id'])] : []))])],
+  ] as const;
+  for (const [list, kind, label, target, known] of lists) {
+    const fps = edited.fingerprints.permissions[list];
+    const graph = live.graphs?.[list];
+    const groups: Record<string, Record<string, Json>> = {};
+    for (const [g, ts] of Object.entries(edited.permissions[list])) {
+      const gl = `${label}のグループ ${g}（${groupNames.get(g) ?? '名前なし'}）`;
+      if (!isObj(ts)) {
+        problems.push(`${gl}：形が違います`);
+        continue;
+      }
+      for (const [t, v] of Object.entries(ts)) {
+        const fp = fps[`${g}/${t}`];
+        if (fp === permFp(v as Json)) continue;
+        const at = `${gl}・${target} ${t}`;
+        if (!groupNames.has(g)) {
+          problems.push(`${at}：グループ ${g} はこの出力にありません（グループの追加は対象外です）`);
+          continue;
+        }
+        if (g === ADMIN_GROUP) {
+          problems.push(`${at}：管理者のグループの権限は変えられません`);
+          continue;
+        }
+        if (!known.has(t)) {
+          problems.push(`${at}：${target} ${t} はこの出力にありません${list === 'collections' ? '（新しく作るコレクションの権限は、作って出力し直してから直してください）' : ''}`);
+          continue;
+        }
+        if (!graph) {
+          problems.push(`${at}：今の${label}を読めませんでした`);
+          continue;
+        }
+        const now = isObj(graph[g]) ? (graph[g] as JsonObject)[t] : undefined;
+        if (fp === undefined ? now !== undefined : now === undefined || permFp(now) !== fp) {
+          problems.push(`${at}：出力したあとにサイトで変わっています。出力し直してから直してください`);
+          continue;
+        }
+        if (list === 'collections') {
+          if (typeof v !== 'string' || !COLLECTION_PERMS.includes(v)) problems.push(`${at}：コレクションの権限は read・write・none のどれかで書いてください`);
+          else (groups[g] ??= {})[t] = v;
+          continue;
+        }
+        if (!isObj(v)) {
+          problems.push(`${at}：データの権限は { "data": { "schemas": …, "native": … } } の形で書いてください`);
+          continue;
+        }
+        const before = isObj(now) ? now : {};
+        const others = [...new Set([...Object.keys(v), ...Object.keys(before)])].filter((k) => k !== 'data' && !(k in v && k in before && same(v[k] as Json, before[k] as Json)));
+        if (others.length > 0) {
+          problems.push(`${at}：${others.join('・')} は OSS 版では変えられません（変えられるのは data だけ。ほかは出力のままにしてください）`);
+          continue;
+        }
+        if (!('data' in v)) {
+          problems.push(`${at}：data を消しています。外すときは、消さずに "data": { "schemas": "none", "native": "none" } と書いてください`);
+          continue;
+        }
+        const bad = dataProblem(v['data']);
+        if (bad) problems.push(`${at}：${bad}`);
+        else (groups[g] ??= {})[t] = { data: v['data']! };
+      }
+    }
+    const names = Object.keys(groups).map((g) => groupNames.get(g) ?? g);
+    if (names.length > 0) changes.push({ op: 'update', kind, name: `${label}（${names.join('・')}）`, groups });
+  }
 }

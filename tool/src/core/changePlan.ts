@@ -125,7 +125,8 @@ export function makeChangeRecord(changes: Change[], current: Map<string, JsonObj
       const before: Record<string, Record<string, Json>> = {};
       for (const [g, ts] of Object.entries(c.groups)) {
         const cur = isObj(groups[g]) ? groups[g] : {};
-        before[g] = Object.fromEntries(Object.keys(ts).map((t) => [t, cur[t] ?? null]));
+        // データの権限は、送る種類（data など）の分だけを残す。送らない種類（download など、OSS 版では送ると 402）を元に戻すときに送らないため
+        before[g] = Object.fromEntries(Object.entries(ts).map(([t, v]) => [t, c.kind === 'permissions' && isObj(v) ? sameKinds(cur[t], v) : (cur[t] ?? null)]));
       }
       return { ...c, before };
     }
@@ -137,6 +138,13 @@ export function makeChangeRecord(changes: Change[], current: Map<string, JsonObj
   });
   if (problems.length > 0) throw new Error(`この変更は送れません：${problems.join('／')}`);
   return { kind: 'metabase-change-record', version: 1, createdAt: now.toISOString(), site, executor, changes: recorded, planId: changePlanId(changes) };
+}
+
+// 今の値から、送る値と同じ種類だけを取る（どれもなければ null。元に戻すときは外す）
+function sameKinds(cur: Json | undefined, sent: JsonObject): Json {
+  if (!isObj(cur)) return null;
+  const kept = Object.fromEntries(Object.keys(sent).flatMap((k) => (cur[k] !== undefined ? [[k, cur[k]!]] : [])));
+  return Object.keys(kept).length > 0 ? kept : null;
 }
 
 // ダッシュボードの区画で送る項目（PUT /api/dashboard/:id）。ほかの項目（entity_id・dashboard_id など）は Metabase が決める

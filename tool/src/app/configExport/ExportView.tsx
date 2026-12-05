@@ -9,6 +9,7 @@ import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, downloadJson, stamp } from '../../ui/ui';
 import { currentSite } from '../switchModel';
 import { useWork } from '../work';
+import { CompareView } from './CompareView';
 
 export const configFileName = (site: Site, at: string) => `config-${site.name}-${at}.json`;
 
@@ -113,6 +114,7 @@ export function ExportView({ mb, site, siteUuid }: { mb: Metabase; site: Site; s
           <p className="muted small">保存したファイルは作業用 PC の work/ に置き、リポジトリには入れないでください。形と決めごとは docs/tool/config-export.md にあります。</p>
         </>
       )}
+      <CompareView />
     </section>
   );
 }

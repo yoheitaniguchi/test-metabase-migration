@@ -13,7 +13,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 | [script.md](script.md) | スクリプトの書き出し（F-5。流し方、送る前の確かめ、実行記録） |
 | [site-drift.md](site-drift.md) | サイト間のずれの確かめと、サイトごとの棚卸し（K-8） |
 | [registration.md](registration.md) | データソースの一括登録（定義ファイルの形、判定、パスワードの扱い、外す手順） |
-| [config-export.md](config-export.md) | 構成の出力（出す範囲、秘密情報、権限の形、ID の持ち方と除く項目） |
+| [config-export.md](config-export.md) | 構成の出力（出す範囲、秘密情報、権限の形、ID の持ち方と除く項目、保存した出力を 2 つ比べる） |
 | [config-compare.md](config-compare.md) | 画面実行とスクリプト実行の突き合わせ（代表的な操作、ID を名前に置き換えて比べる決めごと） |
 | [post-migration-check.md](post-migration-check.md) | 移行後確認（F-7。画面の使い方、質問の実行の決まり、スナップショットの形、同期の確かめ、比べ方と区分） |
 | [f4-targets.md](f4-targets.md) | F-4 の対象リストと対象外リスト（K-4。v0.48.5 で確かめた可否、回ごとの確定の記録） |

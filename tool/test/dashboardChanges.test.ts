@@ -198,7 +198,7 @@ describe('直した構成の出力から、ダッシュボードの変更を作�
     d['tabs'] = [...(d['tabs'] as JsonObject[]), { id: 9, name: '写した' }, { id: -1, name: '' }];
     d['dashcards'] = [...cardsOf(d), { ...cardsOf(d)[0]!, id: 555 }, { ...cardsOf(d)[1]!, id: -2, dashboard_tab_id: -7 }, { ...cardsOf(d)[1]! }];
     x.dashboards.push({ name: '新しい', dashcards: [{ card_id: 10 }] });
-    const live = { cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
+    const live = { collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
     const { problems, changes } = configChanges(x, live, SITE);
     expect(changes).toEqual([]);
     const at = 'ダッシュボードの 1 件目：ダッシュボード #30（販売）：';
@@ -210,6 +210,23 @@ describe('直した構成の出力から、ダッシュボードの変更を作�
       `${at}区画の 4 件目の dashboard_tab_id（-7）が、タブ（tabs）にありません。新しいタブに載せるときは、タブに負の id を書いて、それを指してください`,
       'ダッシュボードの 3 件目（新しい）：追加するダッシュボードには区画（dashcards）とタブ（tabs）を書けません。追加して出力し直してから足してください',
     ]);
+  });
+});
+
+describe('PR #73 のレビューの提案', () => {
+  it('区画・タブが配列でない・オブジェクトでない要素があれば、空として扱わずに止める。id 0 も止める', () => {
+    const api = site();
+    const live = { collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
+    const x = exportOf(api);
+    dashOf(x, 30)['dashcards'] = [null];
+    dashOf(x, 30)['tabs'] = 'bad';
+    expect(configChanges(x, live, SITE).problems).toEqual(['ダッシュボードの 1 件目：ダッシュボード #30（販売）：dashcards・tabs は、オブジェクトの配列で書いてください（外すときは要素を消す。全部外すときは []）']);
+    const y = exportOf(api);
+    (dashOf(y, 30)['tabs'] as JsonObject[])[1]!['id'] = 0;
+    expect(configChanges(y, live, SITE).problems[0]).toContain('タブ 0 はいまありません');
+    const z = exportOf(api);
+    z.dashboards.push({ name: '新しい', tabs: 'bad' });
+    expect(configChanges(z, live, SITE).problems[0]).toContain('区画（dashcards）とタブ（tabs）を書けません');
   });
 });
 

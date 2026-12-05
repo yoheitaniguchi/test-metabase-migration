@@ -45,11 +45,13 @@ const objs = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v.filter
 export function dashboardPartsNote(before: JsonObject, after: JsonObject): string | undefined {
   if (!Array.isArray(after['dashcards']) && !Array.isArray(after['tabs'])) return undefined;
   const count = (k: string, label: string) => {
-    const b = new Map(objs(before[k]).map((x) => [x['id'], fingerprint(x)]));
+    // タブは並びも中身に入れる（並び替えも「変える」に数える）
+    const fp = (x: JsonObject, i: number) => fingerprint(k === 'tabs' ? ({ ...x, position: i } as JsonObject) : x);
+    const b = new Map(objs(before[k]).map((x, i) => [x['id'], fp(x, i)]));
     const a = objs(after[k]);
     const made = a.filter((x) => !b.has(x['id'])).length;
     const gone = [...b.keys()].filter((id) => !a.some((x) => x['id'] === id)).length;
-    const changed = a.filter((x) => b.has(x['id']) && b.get(x['id']) !== fingerprint(x)).length;
+    const changed = a.filter((x, i) => b.has(x['id']) && b.get(x['id']) !== fp(x, i)).length;
     return `${label}：作る ${made}・消す ${gone}・変える ${changed}`;
   };
   return `${count('dashcards', '区画')}／${count('tabs', 'タブ')}`;

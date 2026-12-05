@@ -149,6 +149,9 @@ describe('ダッシュボードの区画・タブの増減と、送ったあと�
     const after = { dashcards: [{ id: 1, row: 4 }, { id: -1, row: 0 }, { id: -2, row: 0 }], tabs: [{ id: 5, name: 'A' }, { id: -1, name: 'B' }] };
     expect(dashboardPartsNote(before, after)).toBe('区画：作る 2・消す 1・変える 1／タブ：作る 1・消す 0・変える 0');
     expect(dashboardPartsNote({ name: 'a' }, { name: 'b' })).toBeUndefined();
+    // タブの並び替えも「変える」に数える
+    const tabs = [{ id: 5, name: 'A' }, { id: 6, name: 'B' }];
+    expect(dashboardPartsNote({ dashcards: [], tabs }, { dashcards: [], tabs: [tabs[1]!, tabs[0]!] })).toBe('区画：作る 0・消す 0・変える 0／タブ：作る 0・消す 0・変える 2');
   });
 
   it('失敗・途中で止めたときは、この画面の「変更を元に戻す」を強く促す。すべて送れたら促さない', async () => {

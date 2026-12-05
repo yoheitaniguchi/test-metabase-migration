@@ -68,6 +68,8 @@ describe('直した構成の出力から、権限を変える', () => {
     const old = structuredClone(x) as unknown as JsonObject;
     delete (old['fingerprints'] as JsonObject)['permissions'];
     expect(() => parseConfigExport(JSON.stringify(old))).toThrow('権限の指紋');
+    delete old['databases'];
+    expect(() => parseConfigExport(JSON.stringify(old))).toThrow('出力にデータソース（databases）がありません');
   });
 
   it('data とコレクションの権限を送る（download は送らない）→ もう一度送ると済んでいる → 元に戻す → もう一度戻すと済んでいる', async () => {
@@ -140,11 +142,13 @@ describe('直した構成の出力から、権限を変える', () => {
     x.permissions.data['1']!['2'] = { download: FULL.download };
     x.permissions.data['5']!['2'] = { data: { schemas: 'none', native: 'write' } };
     x.permissions.data['5']!['3'] = { data: { schemas: 'all', view: 'x' } };
+    x.permissions.data['1']!['3'] = { download: { schemas: 'full' }, data: { schemas: { public: { '11': 'all', '12': 'sandboxed' }, inventory: 'block', other: 'none' } } };
     delete x.permissions.collections['5'];
     x.permissions.collections['1']!['40'] = 'read';
     const live = liveOf(api);
     expect(configChanges(x, { ...live, graphs: { data: live.graphs!.data, collections: null } }, SITE).problems).toEqual([
       'データの権限のグループ 1（All Users）・データソース 2：data を消しています。外すときは、消さずに "data": { "schemas": "none", "native": "none" } と書いてください',
+      'データの権限のグループ 1（All Users）・データソース 3：スキーマ・テーブルごとの値は all か none で書いてください（public.12・inventory。行単位の制限などは有料版の機能）',
       'データの権限のグループ 5（営業）・データソース 2：SQL を書ける（native が write）ときは、schemas を all にしてください',
       'データの権限のグループ 5（営業）・データソース 3：data に書けるのは schemas と native だけです（view）',
       'コレクションの権限のグループ 1（All Users）・コレクション 40：今のコレクションの権限を読めませんでした',

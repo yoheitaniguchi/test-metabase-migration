@@ -8,7 +8,8 @@ import { Badge, Counts, Notice } from '../../ui/ui';
 import { siteConfirmed } from '../switchModel';
 
 // subject は結果の文の主語（実行は「書き換えた」、元に戻すは「元に戻した」）
-export function ResultTables({ log, advise = true, subject = '書き換えた' }: { log: ExecutionLog; advise?: boolean; subject?: string }) {
+// runs は質問を実行して比べた表を出すか（F-4 の変更では質問を実行しないので出さない）
+export function ResultTables({ log, advise = true, subject = '書き換えた', runs = true }: { log: ExecutionLog; advise?: boolean; subject?: string; runs?: boolean }) {
   const failed = log.items.filter((i) => !i.ok);
   const diff = log.runs.filter((r) => !r.same);
   const advice = advise ? rollbackAdvice(log) : null;
@@ -18,8 +19,12 @@ export function ResultTables({ log, advise = true, subject = '書き換えた' }
         items={[
           ['送った件数', log.items.length],
           ['失敗', failed.length],
-          ['実行して比べた質問', log.runs.length],
-          ['結果が変わった質問', diff.length],
+          ...(runs
+            ? ([
+                ['実行して比べた質問', log.runs.length],
+                ['結果が変わった質問', diff.length],
+              ] as [string, number][])
+            : []),
         ]}
       />
       {/* 失敗や途中で止めたときは、元に戻すよう強く促す（R2・S8。自動では戻さない） */}
@@ -35,8 +40,8 @@ export function ResultTables({ log, advise = true, subject = '書き換えた' }
         <Notice tone="bad">{failed.length} 件が失敗しました。下の表で内容を確かめてください。</Notice>
       )}
       {log.runs.length > 0 && diff.length === 0 && <Notice tone="ok">{subject}質問は、すべて前と同じ結果（成功かどうかと行数）でした。</Notice>}
-      <h3>質問の実行結果の比べ</h3>
-      <table className="grid">
+      {runs && <h3>質問の実行結果の比べ</h3>}
+      {runs && <table className="grid">
         <thead>
           <tr>
             <th>ID</th>
@@ -60,7 +65,7 @@ export function ResultTables({ log, advise = true, subject = '書き換えた' }
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
       <h3>送った内容</h3>
       <table className="grid">
         <thead>

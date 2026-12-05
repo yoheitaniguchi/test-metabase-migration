@@ -1,6 +1,6 @@
 // 画面の骨組み（#28）。サイトを選んでつなぎ、どのサイトにつないでいるかを常に出す（F-6）。
 // 付け替えの手順（組の選択・確認・実行）は switch/SwitchFlow.tsx、元に戻すは switch/RollbackView.tsx（#29）。
-// データソースの一括登録は register/RegisterView.tsx（#30）、構成の出力は configExport/ExportView.tsx（#31）。
+// データソースの一括登録は register/RegisterView.tsx（#30）、構成の出力は configExport/ExportView.tsx（#31）、設定の変更（F-4）は change/ChangeView.tsx（#66）。
 // 安全策（docs/tool/safety-measures.md）のうち、骨組みが担うもの：S4・S5・S6（Q4）・S13・S14・S15・S19、R5 の表示
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,10 +16,11 @@ import { mergeRecords } from './switchModel';
 import { SwitchFlow } from './switch/SwitchFlow';
 import { RegisterView } from './register/RegisterView';
 import { ExportView } from './configExport/ExportView';
+import { ChangeView } from './change/ChangeView';
 import { CheckView } from './check/CheckView';
 import { useWork, WorkContext } from './work';
 
-type View = 'connect' | 'register' | 'switch' | 'check' | 'rollback' | 'export';
+type View = 'connect' | 'register' | 'switch' | 'check' | 'rollback' | 'export' | 'change';
 
 export function App() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -34,6 +35,7 @@ export function App() {
   const [work, setWork] = useState<Work>(idleWork);
   const [unsavedExec, setUnsavedExec] = useState(false);
   const [unsavedReg, setUnsavedReg] = useState(false);
+  const [unsavedChange, setUnsavedChange] = useState(false); // F-4 の実行記録をまだ保存していない
   const [unsavedSnap, setUnsavedSnap] = useState(false); // 移行前のスナップショットをまだ保存していない（付け替えたあとでは取り直せない）
   const [dbsVersion, setDbsVersion] = useState(0); // 登録したら増やし、付け替えの画面のデータソースの一覧を読み直す
   const [rb, setRb] = useState<RollbackState>(emptyRollback);
@@ -52,7 +54,7 @@ export function App() {
     () => (conn ? { ...conn.info, check: checkSiteIdentity({ name: conn.info.site.name, uuid: conn.info.siteUuid || null, url: conn.info.site.url }, known) } : null),
     [conn, known],
   );
-  const effective: Work = { ...work, unsaved: work.unsaved || unsavedExec || unsavedReg || (!!rb.done && !rb.saved) };
+  const effective: Work = { ...work, unsaved: work.unsaved || unsavedExec || unsavedReg || unsavedChange || (!!rb.done && !rb.saved) };
 
   useEffect(() => {
     fetchSites()
@@ -94,13 +96,14 @@ export function App() {
     setConn(null);
     setUnsavedExec(false);
     setUnsavedReg(false);
+    setUnsavedChange(false);
     setUnsavedSnap(false);
     setRb(emptyRollback);
     setView('connect');
     return true;
     // effective は work・unsavedExec・rb から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work, unsavedExec, unsavedReg, unsavedSnap, rb, conn]);
+  }, [work, unsavedExec, unsavedReg, unsavedChange, unsavedSnap, rb, conn]);
 
   const loadRecords = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
@@ -150,9 +153,10 @@ export function App() {
   const openRegister = ready || unsavedReg;
   const openRollback = ready || (!!rb.done && !rb.saved);
   const openCheck = ready || unsavedSnap;
+  const openChange = ready || unsavedChange;
   // 前の記録を読み込んで、つないでいるサイトに止める理由が出たら、作業の画面は出さない（F-6）
   const shown: View =
-    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'check' && openCheck) || (view === 'rollback' && openRollback) || (view === 'export' && ready)
+    (view === 'register' && openRegister) || (view === 'switch' && openSwitch) || (view === 'check' && openCheck) || (view === 'rollback' && openRollback) || (view === 'export' && ready) || (view === 'change' && openChange)
       ? view
       : 'connect';
 
@@ -195,6 +199,9 @@ export function App() {
             </button>
             <button className={shown === 'export' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !ready} onClick={() => setView('export')}>
               構成の出力
+            </button>
+            <button className={shown === 'change' ? 'nav-on nav-plain' : 'nav-plain'} disabled={locked || !openChange} onClick={() => setView('change')}>
+              設定の変更（F-4）
             </button>
             {locked && <div className="side-note">{work.running || work.busy}の最中は、ほかの画面へ移れません。</div>}
           </aside>
@@ -242,6 +249,11 @@ export function App() {
             {conn && site && ready && (
               <div hidden={shown !== 'export'}>
                 <ExportView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} />
+              </div>
+            )}
+            {conn && site && openChange && (
+              <div hidden={shown !== 'change'}>
+                <ChangeView key={connId} mb={conn.mb} site={site} siteUuid={conn.info.siteUuid} onUnsaved={setUnsavedChange} />
               </div>
             )}
             {conn && site && openSwitch && (

@@ -198,7 +198,7 @@ describe('直した構成の出力から、ダッシュボードの変更を作�
     d['tabs'] = [...(d['tabs'] as JsonObject[]), { id: 9, name: '写した' }, { id: -1, name: '' }];
     d['dashcards'] = [...cardsOf(d), { ...cardsOf(d)[0]!, id: 555 }, { ...cardsOf(d)[1]!, id: -2, dashboard_tab_id: -7 }, { ...cardsOf(d)[1]! }];
     x.dashboards.push({ name: '新しい', dashcards: [{ card_id: 10 }] });
-    const live = { collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
+    const live = { segments: new Map(), metrics: new Map(), collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
     const { problems, changes } = configChanges(x, live, SITE);
     expect(changes).toEqual([]);
     const at = 'ダッシュボードの 1 件目：ダッシュボード #30（販売）：';
@@ -216,7 +216,7 @@ describe('直した構成の出力から、ダッシュボードの変更を作�
 describe('PR #73 のレビューの提案', () => {
   it('区画・タブが配列でない・オブジェクトでない要素があれば、空として扱わずに止める。id 0 も止める', () => {
     const api = site();
-    const live = { collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
+    const live = { segments: new Map(), metrics: new Map(), collections: new Map(), cards: new Map(), dashboards: new Map([[30, api.state.objects.get('/api/dashboard/30')!]]) };
     const x = exportOf(api);
     dashOf(x, 30)['dashcards'] = [null];
     dashOf(x, 30)['tabs'] = 'bad';

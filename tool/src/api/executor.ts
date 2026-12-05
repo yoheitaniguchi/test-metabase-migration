@@ -224,12 +224,14 @@ export async function prepareConfigChanges(mb: Api & Pick<Metabase, 'url' | 'sit
   const other = configSiteStop(edited.site, site);
   if (other) throw new Error(`この出力からは送れません：${other}。いまつないでいるサイトで出力したものを直してください`);
   // 直したものだけを読む。読めないもの（v0.48.5 のアーカイブ済みダッシュボードは 404）は null
-  const live: Live = { collections: new Map(), cards: new Map(), dashboards: new Map() };
+  const live: Live = { collections: new Map(), cards: new Map(), dashboards: new Map(), segments: new Map(), metrics: new Map() };
   const current = new Map<string, JsonObject>();
   for (const [list, kind] of [
     ['collections', 'collection'],
     ['cards', 'card'],
     ['dashboards', 'dashboard'],
+    ['segments', 'segment'],
+    ['metrics', 'metric'],
   ] as const)
     for (const id of editedIds(edited, list)) {
       const x = await mb.call<JsonObject>('GET', `/api/${kind}/${id}`).catch(() => null);

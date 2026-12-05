@@ -9,10 +9,22 @@ import { siteConfirmed } from '../switchModel';
 
 // subject は結果の文の主語（実行は「書き換えた」、元に戻すは「元に戻した」）
 // runs は質問を実行して比べた表を出すか（F-4 の変更では質問を実行しないので出さない）
-export function ResultTables({ log, advise = true, subject = '書き換えた', runs = true }: { log: ExecutionLog; advise?: boolean; subject?: string; runs?: boolean }) {
+export function ResultTables({
+  log,
+  advise = true,
+  subject = '書き換えた',
+  runs = true,
+  adviceOf = rollbackAdvice,
+}: {
+  log: ExecutionLog;
+  advise?: boolean;
+  subject?: string;
+  runs?: boolean;
+  adviceOf?: (log: ExecutionLog) => { level: 'strong' | 'check'; message: string } | null; // 元に戻すよう促す文（F-4 は F-4 の文）
+}) {
   const failed = log.items.filter((i) => !i.ok);
   const diff = log.runs.filter((r) => !r.same);
-  const advice = advise ? rollbackAdvice(log) : null;
+  const advice = advise ? adviceOf(log) : null;
   return (
     <>
       <Counts

@@ -282,6 +282,28 @@ def contains(actual, expected, loose=1, absent=(), depth=0):
         if actual is _MISSING:
             return None in expected["$any"]
         return any(_same_prim(x, actual) for x in expected["$any"])
+    if _is_matcher(expected, "$set"):
+        want = expected["$set"]
+        if not isinstance(want, list) or not isinstance(actual, list) or len(actual) != len(want):
+            return False
+        fits = [[contains(a, e, loose, absent, depth) for a in actual] for e in want]
+        owner = [-1] * len(actual)
+
+        def take(i, seen):
+            for j in range(len(actual)):
+                if fits[i][j] and not seen[j]:
+                    seen[j] = True
+                    if owner[j] < 0 or take(owner[j], seen):
+                        owner[j] = i
+                        return True
+            return False
+
+        return all(take(i, [False] * len(actual)) for i in range(len(want)))
+    if _is_matcher(expected, "$part"):
+        want = expected["$part"]
+        if not isinstance(want, dict) or not isinstance(actual, dict):
+            return False
+        return all(contains(actual.get(k, _MISSING), v, loose, absent, depth + 1) for k, v in want.items())
     if actual is _MISSING:
         return len(absent) > 0 and _only_absent(expected, absent)
     if isinstance(expected, list):

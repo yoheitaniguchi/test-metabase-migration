@@ -128,7 +128,9 @@ export const isRef = (x: unknown): x is Ref =>
 //   actual に余分な項目があれば含まない（ただし値が absent だけでできている項目は、ないのと同じとみなす）
 // - 配列：長さをそろえる。要素がみな id を持つオブジェクトで id が重ならなければ id で突き合わせ、そうでなければ順に比べる。
 //   配列は段を数えない（要素は配列と同じ段）
-// - 比べ方の印：{ "$ci": "…" } は大文字と小文字を区別しない文字列、{ "$any": [ … ] } はどれかと同じ（null を入れると、ないときも同じ）
+// - 比べ方の印：{ "$ci": "…" } は大文字と小文字を区別しない文字列、{ "$any": [ … ] } はどれかと同じ（null を入れると、ないときも同じ）、
+//   { "$set": [ … ] } は順を問わない配列（長さをそろえ、要素ごとに別々の要素と突き合わせる。ダッシュボードの区画・タブ）、
+//   { "$part": { … } } は書いた項目だけを比べるオブジェクト（その段の余分な項目を見ない。区画に Metabase が足す項目のため）
 // - absent：Metabase が応答から省く値（権限の 'none'・'no'）。expected の項目が actual になくても、その値がみな absent なら含むとみなす
 export interface ContainsOptions {
   loose: number;
@@ -144,6 +146,28 @@ export function contains(actual: Json | undefined, expected: Json, o: ContainsOp
   if (isMatcher(expected, '$any')) {
     const any = expected['$any'];
     return Array.isArray(any) && any.some((x) => (actual === undefined ? x === null : x === actual));
+  }
+  if (isMatcher(expected, '$set')) {
+    const want = expected['$set'];
+    if (!Array.isArray(want) || !Array.isArray(actual) || actual.length !== want.length) return false;
+    // 二部マッチング：要素ごとに、まだ使っていない（か、ほかに回せる）要素を探す
+    const fits = want.map((e) => actual.map((a) => contains(a, e, o, depth)));
+    const owner = actual.map(() => -1);
+    const take = (i: number, seen: boolean[]): boolean =>
+      actual.some((_, j) => {
+        if (!fits[i]![j] || seen[j]) return false;
+        seen[j] = true;
+        if (owner[j]! >= 0 && !take(owner[j]!, seen)) return false;
+        owner[j] = i;
+        return true;
+      });
+    return want.every((_, i) => take(i, actual.map(() => false)));
+  }
+  if (isMatcher(expected, '$part')) {
+    const want = expected['$part'];
+    if (want === null || typeof want !== 'object' || Array.isArray(want)) return false;
+    if (actual === undefined || actual === null || typeof actual !== 'object' || Array.isArray(actual)) return false;
+    return Object.entries(want).every(([k, v]) => contains(Object.hasOwn(actual, k) ? actual[k] : undefined, v, o, depth + 1));
   }
   if (actual === undefined) return absent.length > 0 && onlyAbsent(expected, absent);
   if (Array.isArray(expected)) {
@@ -164,7 +188,7 @@ export function contains(actual: Json | undefined, expected: Json, o: ContainsOp
   return actual === expected;
 }
 
-const isMatcher = (x: Json, key: '$ci' | '$any'): x is JsonObject =>
+const isMatcher = (x: Json, key: '$ci' | '$any' | '$set' | '$part'): x is JsonObject =>
   x !== null && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 1 && Object.hasOwn(x, key);
 
 // 値がみな、省かれる値（absent）だけでできているか。空のオブジェクトは含めない

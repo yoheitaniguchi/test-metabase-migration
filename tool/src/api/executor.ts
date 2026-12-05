@@ -7,7 +7,7 @@ import { compareRuns } from '../core/backup';
 import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, irreversibleStop, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import { buildChangePlan, buildChangeRollbackPlan, changePath, changeProblems, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
-import { cardChanges, configSiteStop, editedCardIds, parseConfigExport } from '../core/configChanges';
+import { configChanges, configSiteStop, editedIds, parseConfigExport, type Live } from '../core/configChanges';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, JsonObject, RunResult } from '../core/types';
@@ -223,12 +223,20 @@ export async function prepareConfigChanges(mb: Api & Pick<Metabase, 'url' | 'sit
   // 別のサイトの出力なら、そのサイトの質問を読みに行く前に止める
   const other = configSiteStop(edited.site, site);
   if (other) throw new Error(`この出力からは送れません：${other}。いまつないでいるサイトで出力したものを直してください`);
-  const live = new Map<number, JsonObject | null>();
-  for (const id of editedCardIds(edited)) live.set(id, await mb.call<JsonObject>('GET', `/api/card/${id}`).catch(() => null));
-  const { changes, problems } = cardChanges(edited, live, site);
-  if (problems.length > 0) throw new Error(`この出力からは送れません：${problems.join('／')}`);
+  // 直したものだけを読む。読めないもの（v0.48.5 のアーカイブ済みダッシュボードは 404）は null
+  const live: Live = { cards: new Map(), dashboards: new Map() };
   const current = new Map<string, JsonObject>();
-  for (const [id, c] of live) if (c) current.set(`/api/card/${id}`, c);
+  for (const [list, kind] of [
+    ['cards', 'card'],
+    ['dashboards', 'dashboard'],
+  ] as const)
+    for (const id of editedIds(edited, list)) {
+      const x = await mb.call<JsonObject>('GET', `/api/${kind}/${id}`).catch(() => null);
+      live[list].set(id, x);
+      if (x) current.set(`/api/${kind}/${id}`, x);
+    }
+  const { changes, problems } = configChanges(edited, live, site);
+  if (problems.length > 0) throw new Error(`この出力からは送れません：${problems.join('／')}`);
   return makeChangeRecord(changes, current, site, executor, now);
 }
 

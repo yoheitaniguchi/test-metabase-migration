@@ -92,6 +92,42 @@ export function memApi(
     if (method === 'GET') {
       const x = state.objects.get(bare);
       if (!x) throw new Error(`ありません：${bare}`);
+      // v0.48.5 と同じく、アーカイブ済みのダッシュボードは読めない（404）
+      if (bare.startsWith('/api/dashboard/') && x['archived'] === true) throw new Error(`404 ありません：${bare}`);
+      return structuredClone(x) as T;
+    }
+    if (method === 'PUT' && /^\/api\/dashboard\/\d+$/.test(bare) && isObj(body) && ('dashcards' in body || 'tabs' in body)) {
+      const cur = state.objects.get(bare) ?? {};
+      const { dashcards, tabs, ...rest } = structuredClone(body) as JsonObject;
+      const x: JsonObject = { ...cur, ...rest };
+      // v0.48.5 と同じく：タブだけは何もしない。区画だけで、いまタブがあれば失敗する。ない ID（負の ID・消えた ID）は新しい ID で作る
+      if (Array.isArray(dashcards)) {
+        const had = (k: string) => new Set(((cur[k] as JsonObject[] | undefined) ?? []).map((y) => y['id']));
+        const curTabs = (cur['tabs'] as JsonObject[] | undefined) ?? [];
+        if (!Array.isArray(tabs) && curTabs.length > 0) throw new Error('500 dashboard_tab_id が dashboard_tab にありません');
+        const tabIds = had('tabs');
+        const tabMap = new Map<Json, Json>();
+        x['tabs'] = ((tabs as JsonObject[] | undefined) ?? []).map((t, i) => {
+          const id = tabIds.has(t['id']) ? t['id']! : next++;
+          tabMap.set(t['id']!, id);
+          return { id, name: t['name']!, position: i, dashboard_id: Number(bare.split('/')[3]), entity_id: `t${String(id)}` };
+        });
+        const dcIds = had('dashcards');
+        // いまある区画の質問（card_id）は変えない（v0.48.5 と同じ）
+        const cardOf = new Map(((cur['dashcards'] as JsonObject[] | undefined) ?? []).map((y) => [y['id'], y['card_id']]));
+        x['dashcards'] = (dashcards as JsonObject[]).map((dc) => ({
+          ...dc,
+          ...(cardOf.has(dc['id']) ? { card_id: cardOf.get(dc['id'])! } : {}),
+          id: dcIds.has(dc['id']) ? dc['id']! : next++,
+          dashboard_tab_id: dc['dashboard_tab_id'] == null ? null : (tabMap.get(dc['dashboard_tab_id']) ?? dc['dashboard_tab_id']),
+          series: ((dc['series'] as JsonObject[] | undefined) ?? []).map((y) => ({ ...y, name: `質問 ${String(y['id'])}`, display: 'table' })),
+          card: dc['card_id'] == null ? null : { id: dc['card_id'], name: '載せた質問' },
+          entity_id: 'e-dc',
+          dashboard_id: Number(bare.split('/')[3]),
+          updated_at: '2030-01-01T00:00:00Z',
+        }));
+      }
+      state.objects.set(bare, x);
       return structuredClone(x) as T;
     }
     if (method === 'PUT') {

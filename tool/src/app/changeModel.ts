@@ -2,11 +2,11 @@
 // 流れは付け替えと同じ：変更の記録を保存（S2）→ サイト名を打つ（F-6）→「変更」と打つ → 送る。同じ変更は 2 回送らない（S3）。
 // 元に戻すは、別のサイトの記録では戻さない（S12）。どちらも、送る代わりにスクリプトとして保存できる（K-7・F-5）
 
-import type { SiteInfo } from '../core/backup';
+import type { ExecutionLog, SiteInfo } from '../core/backup';
 import { buildChangePlan, buildChangeRollbackPlan, changeRerunStop, type ChangeRecord, type RecordedChange } from '../core/changePlan';
-import { rollbackSiteStop } from '../core/guards';
+import { fingerprint, rollbackSiteStop } from '../core/guards';
 import { buildScript, scriptFileName } from '../core/script';
-import type { Json } from '../core/types';
+import type { Json, JsonObject } from '../core/types';
 import type { Site } from '../relay/sites';
 import type { SavedScript } from './scriptModel';
 import { siteConfirmed } from './switchModel';
@@ -37,6 +37,22 @@ export interface ChangeRow {
   fields: string[]; // 変える項目（追加は作る中身の項目、アーカイブは archived）
   before: Json | null; // 変える前（追加は null）
   after: Json; // 変えたあと
+  parts?: string; // ダッシュボードの区画・タブの増減（区画・タブを変えるとき）
+}
+
+const objs = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v.filter((x): x is JsonObject => typeof x === 'object' && x !== null && !Array.isArray(x)) : []);
+// ダッシュボードの区画・タブを、作る（負の ID）・消す（前にあって後にない）・変える（同じ ID で中身が違う）に数える
+export function dashboardPartsNote(before: JsonObject, after: JsonObject): string | undefined {
+  if (!Array.isArray(after['dashcards']) && !Array.isArray(after['tabs'])) return undefined;
+  const count = (k: string, label: string) => {
+    const b = new Map(objs(before[k]).map((x) => [x['id'], fingerprint(x)]));
+    const a = objs(after[k]);
+    const made = a.filter((x) => !b.has(x['id'])).length;
+    const gone = [...b.keys()].filter((id) => !a.some((x) => x['id'] === id)).length;
+    const changed = a.filter((x) => b.has(x['id']) && b.get(x['id']) !== fingerprint(x)).length;
+    return `${label}：作る ${made}・消す ${gone}・変える ${changed}`;
+  };
+  return `${count('dashcards', '区画')}／${count('tabs', 'タブ')}`;
 }
 
 export function changeRows(r: ChangeRecord): ChangeRow[] {
@@ -44,7 +60,17 @@ export function changeRows(r: ChangeRecord): ChangeRow[] {
     if ('groups' in c)
       return { op: OP.update, kind: KIND[c.kind]!, id: null, name: c.name, fields: Object.keys(c.groups).map((g) => `グループ ${g}`), before: c.before as Json, after: c.groups as Json };
     const after = c.op === 'archive' ? { archived: true } : (c.body ?? {});
-    return { op: OP[c.op], kind: KIND[c.kind] ?? c.kind, id: c.id ?? null, name: c.name, fields: Object.keys(after), before: c.op === 'create' ? null : ((c.before ?? {}) as Json), after };
+    const parts = c.kind === 'dashboard' && c.op === 'update' ? dashboardPartsNote(c.before ?? {}, after) : undefined;
+    return {
+      op: OP[c.op],
+      kind: KIND[c.kind] ?? c.kind,
+      id: c.id ?? null,
+      name: c.name,
+      fields: Object.keys(after),
+      before: c.op === 'create' ? null : ((c.before ?? {}) as Json),
+      after,
+      ...(parts ? { parts } : {}),
+    };
   });
 }
 
@@ -98,6 +124,16 @@ export function changeRollbackNotes(r: ChangeRecord): string[] {
     out.push('この記録は、途中で止めたか、失敗したものがあります。送れなかった変更も、送る前の値を送り直します（同じ値なので変わりません）。作れなかった追加は、戻すものがありません');
   if (r.rollback) out.push('この記録は、一度元に戻しています。もう一度戻すと、戻し切れなかったものを戻します（戻せたものは、済んでいるので送りません）');
   return out;
+}
+
+// 送ったあとに、元に戻すよう促すか（R2：自動では戻さない）。付け替えの促し方と違い、F-4 の変更として書く
+export function changeAdvice(log: ExecutionLog): { level: 'strong'; message: string } | null {
+  const failed = log.items.filter((i) => !i.ok).length;
+  if (failed === 0 && !log.stopped) return null;
+  return {
+    level: 'strong',
+    message: `${log.stopped ? '途中で止めたので、送っていない変更があります。' : ''}${failed > 0 ? `${failed} 件の変更を送れませんでした。` : ''}変更の一部だけがサイトに入っています。下の実行記録を保存し、この画面の「変更を元に戻す」で読み込んで戻してから、原因を直して送り直してください（自動では戻しません）`,
+  };
 }
 
 // 保存するファイルの名前（サイト名を入れて、取り違えにくくする）

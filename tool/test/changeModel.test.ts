@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { executeChanges, prepareChanges, rollbackChanges } from '../src/api/executor';
 import {
+  changeAdvice,
   changeFileName,
   changeRollbackBlock,
   changeRollbackNotes,
@@ -11,6 +12,7 @@ import {
   changeRunBlock,
   changeScript,
   changeScriptBlock,
+  dashboardPartsNote,
   problemLines,
 } from '../src/app/changeModel';
 import type { ChangeRecord } from '../src/core/changePlan';
@@ -138,5 +140,26 @@ describe('止める理由の出し方', () => {
     expect(problemLines(new Error('この出力からは送れません：質問の 1 件目：a／質問の 2 件目：b'))).toEqual(['質問の 1 件目：a', '質問の 2 件目：b']);
     expect(problemLines(new Error('この変更は送れません：変更が 1 件もありません'))).toEqual(['変更が 1 件もありません']);
     expect(problemLines(new Error('JSON として読めません'))).toEqual(['JSON として読めません']);
+  });
+});
+
+describe('ダッシュボードの区画・タブの増減と、送ったあとの促し（4-1d）', () => {
+  it('区画・タブを、作る（負の ID）・消す・変えるに数える。区画・タブを変えないときは出さない', () => {
+    const before = { dashcards: [{ id: 1, row: 0 }, { id: 2, row: 0 }], tabs: [{ id: 5, name: 'A' }] };
+    const after = { dashcards: [{ id: 1, row: 4 }, { id: -1, row: 0 }, { id: -2, row: 0 }], tabs: [{ id: 5, name: 'A' }, { id: -1, name: 'B' }] };
+    expect(dashboardPartsNote(before, after)).toBe('区画：作る 2・消す 1・変える 1／タブ：作る 1・消す 0・変える 0');
+    expect(dashboardPartsNote({ name: 'a' }, { name: 'b' })).toBeUndefined();
+  });
+
+  it('失敗・途中で止めたときは、この画面の「変更を元に戻す」を強く促す。すべて送れたら促さない', async () => {
+    const a = api();
+    const r = await recordOf(a);
+    const log = await executeChanges(a, r, opts);
+    expect(changeAdvice(log)).toBeNull();
+    const bad = changeAdvice({ ...log, items: [{ ...log.items[0]!, ok: false }] })!;
+    expect(bad.level).toBe('strong');
+    expect(bad.message).toContain('1 件の変更を送れませんでした');
+    expect(bad.message).toContain('この画面の「変更を元に戻す」');
+    expect(changeAdvice({ ...log, stopped: true })!.message).toContain('途中で止めた');
   });
 });

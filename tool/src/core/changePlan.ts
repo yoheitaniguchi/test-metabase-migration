@@ -130,12 +130,64 @@ export function makeChangeRecord(changes: Change[], current: Map<string, JsonObj
       return { ...c, before };
     }
     if (now['archived'] === true) problems.push(`${at}：${LABEL[c.kind]} #${c.id} はもうアーカイブされています`);
-    const before = c.op === 'archive' ? { archived: false } : Object.fromEntries(Object.keys(c.body ?? {}).map((k) => [k, now[k] ?? null]));
+    // ダッシュボードの区画とタブは、送る形にして残す（区画に載せた質問の定義そのものは残さない）
+    const cur = c.kind === 'dashboard' ? { ...now, ...dashboardParts(now) } : now;
+    const before = c.op === 'archive' ? { archived: false } : Object.fromEntries(Object.keys(c.body ?? {}).map((k) => [k, cur[k] ?? null]));
     return { ...c, before };
   });
   if (problems.length > 0) throw new Error(`この変更は送れません：${problems.join('／')}`);
   return { kind: 'metabase-change-record', version: 1, createdAt: now.toISOString(), site, executor, changes: recorded, planId: changePlanId(changes) };
 }
+
+// ダッシュボードの区画で送る項目（PUT /api/dashboard/:id）。ほかの項目（entity_id・dashboard_id など）は Metabase が決める
+export const DASHCARD_FIELDS = ['id', 'card_id', 'dashboard_tab_id', 'row', 'col', 'size_x', 'size_y', 'parameter_mappings', 'visualization_settings', 'series', 'action_id'];
+
+const objs = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.filter(isObj) : []);
+// 系列（series）は質問の ID だけにする（GET の応答は質問の定義そのもの、構成の出力は ID の並び）
+const seriesRefs = (v: unknown): JsonObject[] =>
+  (Array.isArray(v) ? v : []).flatMap((x) => (typeof x === 'number' ? [{ id: x }] : isObj(x) && typeof x['id'] === 'number' ? [{ id: x['id'] }] : []));
+
+// ダッシュボードの区画とタブを、送る形にする。v0.48.5 は、区画だけを送るとタブを消そうとして失敗し（500）、
+// タブだけを送ると何もしないので、区画とタブはいつも一緒に送る。タブは並びの順に、ID と名前だけ
+export function dashboardParts(x: JsonObject): { dashcards: JsonObject[]; tabs: JsonObject[] } {
+  return {
+    dashcards: objs(x['dashcards']).map((dc) => ({
+      ...Object.fromEntries(DASHCARD_FIELDS.filter((k) => k !== 'series' && dc[k] !== undefined).map((k) => [k, dc[k]!])),
+      series: seriesRefs(dc['series']) as Json,
+    })),
+    tabs: objs(x['tabs']).map((t) => ({ id: t['id'] ?? null, name: t['name'] ?? null })),
+  };
+}
+
+// ダッシュボードの「済んでいるか」の確かめ。区画とタブは順を問わず中身で突き合わせ、区画に Metabase が足す項目は見ない。
+// 新しく作る（負の ID）・作り直される（keep にない）区画とタブは、Metabase が ID を振り直すので ID を見ない
+type Keep = { dashcards: (id: Json | undefined) => boolean; tabs: (id: Json | undefined) => boolean };
+const positive = (id: Json | undefined) => typeof id === 'number' && id > 0;
+export function dashboardHas(body: JsonObject, keep: Keep = { dashcards: positive, tabs: positive }): JsonObject {
+  const out: JsonObject = { ...body };
+  if (Array.isArray(body['tabs']))
+    out['tabs'] = { $set: objs(body['tabs']).map((t, i) => ({ $part: { ...(keep.tabs(t['id']) ? { id: t['id']! } : {}), name: t['name'] ?? null, position: i } })) };
+  if (Array.isArray(body['dashcards']))
+    out['dashcards'] = {
+      $set: objs(body['dashcards']).map((dc) => {
+        const part: JsonObject = Object.fromEntries(Object.entries(dc).filter(([k]) => !['id', 'dashboard_tab_id', 'series'].includes(k)));
+        if (keep.dashcards(dc['id'])) part['id'] = dc['id']!;
+        const tab = dc['dashboard_tab_id'] ?? null;
+        if (tab === null || keep.tabs(tab)) part['dashboard_tab_id'] = tab;
+        part['series'] = seriesRefs(dc['series']).map((x) => ({ $part: x }));
+        return { $part: part };
+      }),
+    };
+  return out;
+}
+// 元に戻すとき：変更で消した区画・タブ（変更の中身にない ID）は、Metabase が作り直して ID が変わる
+const keptBy = (body: JsonObject): Keep => {
+  const ids = (k: string) => new Set(objs(body[k]).map((x) => x['id']));
+  const dc = ids('dashcards');
+  const tabs = ids('tabs');
+  return { dashcards: (id) => positive(id) && (!Array.isArray(body['dashcards']) || dc.has(id)), tabs: (id) => positive(id) && (!Array.isArray(body['tabs']) || tabs.has(id)) };
+};
+const checkOf = (k: ChangeKind, body: JsonObject, keep?: Keep) => (k === 'dashboard' ? dashboardHas(body, keep) : body);
 
 export const changePlanId = (changes: Change[]) => fingerprint({ changes } as unknown as Json);
 
@@ -227,7 +279,7 @@ export function buildChangePlan(r: ChangeRecord, history: ChangeRecord[] = []): 
       // 作るものは、名前が同じでも別のものがありうるので「済んでいるか」は確かめない（二重に送るのは、記録の指紋で止める）
       steps.push({ key, phase: '追加', item, okName: c.name, request: { method: 'POST', path: [path], body: c.body ?? {} }, created: { kind: c.kind, name: c.name }, ...(skipIf ? { skipIf } : {}) });
     else if (c.op === 'update')
-      steps.push({ key, phase: '変更', item, request: { method: 'PUT', path: [path], body: withReason(c.kind, c.body ?? {}, 'F-4 の変更') }, doneIf: has([path], c.body ?? {}), ...(skipIf ? { skipIf } : {}) });
+      steps.push({ key, phase: '変更', item, request: { method: 'PUT', path: [path], body: withReason(c.kind, c.body ?? {}, 'F-4 の変更') }, doneIf: has([path], checkOf(c.kind, c.body ?? {})), ...(skipIf ? { skipIf } : {}) });
     else
       // v0.48.5 はアーカイブ済みのダッシュボードを GET すると 404 を返すので、済んでいるかを確かめられず、もう一度送る（PUT なので送っても同じ）
       steps.push({ key, phase: 'アーカイブ', item, okName: `${c.name}（アーカイブしました）`, request: { method: 'PUT', path: [path], body: withReason(c.kind, { archived: true }, 'F-4 のアーカイブ') }, doneIf: has([path], { archived: true }) });
@@ -271,7 +323,7 @@ export function buildChangeRollbackPlan(r: ChangeRecord, current: SiteInfo): Exe
       phase: c.op === 'archive' ? 'アーカイブから戻す' : '変更を戻す',
       item: { kind: LABEL[c.kind], id: c.id ?? '-', name: c.name },
       request: { method: 'PUT', path: [path], body: withReason(c.kind, body, 'F-4 の変更を元に戻した') },
-      doneIf: has([path], body),
+      doneIf: has([path], checkOf(c.kind, body, keptBy(c.body ?? {}))),
     });
   });
   return { kind: 'metabase-execution-plan', version: 1, purpose: 'change-rollback', doneLabel: '元に戻す', steps, runAfter: { label: '', cards: [] } };

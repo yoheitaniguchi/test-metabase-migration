@@ -140,7 +140,7 @@ describe('直した構成の出力から、コレクションの変更を作る'
     colOf(x, 41)['location'] = '/77/'; // 知らない親
     x.collections.push({ id: -1, name: 'a' }, { id: -1, name: 'b' }, { name: '' });
     x.cards.find((c) => c['id'] === 10)!['collection_id'] = -9;
-    const live = { collections: new Map([40, 41, 42].map((id) => [id, at(api, `/api/collection/${id}`)])), cards: new Map([[10, at(api, '/api/card/10')]]), dashboards: new Map() };
+    const live = { segments: new Map(), metrics: new Map(), collections: new Map([40, 41, 42].map((id) => [id, at(api, `/api/collection/${id}`)])), cards: new Map([[10, at(api, '/api/card/10')]]), dashboards: new Map() };
     const { problems } = configChanges(x, live, SITE);
     // 新しく作るもの（負の id）を先に見る
     expect(problems).toEqual([
@@ -155,7 +155,7 @@ describe('直した構成の出力から、コレクションの変更を作る'
 
   it('2 件以上を互いの下へ動かす輪を止める（PR #74 のレビュー）。小数・負の id（新しく作るもの以外）も止める', () => {
     const api = site();
-    const live = { collections: new Map([40, 41, 42].map((id) => [id, at(api, `/api/collection/${id}`)])), cards: new Map(), dashboards: new Map() };
+    const live = { segments: new Map(), metrics: new Map(), collections: new Map([40, 41, 42].map((id) => [id, at(api, `/api/collection/${id}`)])), cards: new Map(), dashboards: new Map() };
     const x = exportOf(api);
     colOf(x, 40)['location'] = '/42/';
     colOf(x, 42)['location'] = '/40/';

@@ -3,12 +3,12 @@
 // - 直した項目の今の中身が、出力したときと違えば（出力のあとにサイトで変わった）止める。出力し直してから直してもらう
 // - 出力から消した項目は、アーカイブにしない（誤って消したものを外さないため）。アーカイブは "archived": true と書く
 // 対象は第 1 回の順に足していく。いまはコレクション（collections。入れ子を含む）、質問・モデル（cards）、
-// ダッシュボード（dashboards。区画・フィルター・タブを含む）。
+// ダッシュボード（dashboards。区画・フィルター・タブを含む）、セグメント・メトリック（segments・metrics。0.48 の旧形式）。
 // 形の説明は docs/tool/f4-changes.md
 
 import type { SiteInfo } from './backup';
 import { dashboardParts, type Change } from './changePlan';
-import { entryFingerprint, exportedCard, exportedCollection, exportedDashboard, type ConfigExport } from './configExport';
+import { entryFingerprint, exportedCard, exportedCollection, exportedDashboard, exportedLegacy, type ConfigExport } from './configExport';
 import { ref } from './execplan';
 import { fingerprint, sameSite } from './guards';
 import type { Json, JsonObject } from './types';
@@ -53,6 +53,10 @@ export const DASHBOARD_FIELDS = [
 export const COLLECTION_FIELDS = ['name', 'description', 'location'] as const;
 export const DEFAULT_COLLECTION_COLOR = '#509EE3';
 
+// セグメント・メトリックで変えられる項目（PUT /api/segment/:id・/api/metric/:id）。変更・アーカイブには理由の文（revision_message）が
+// 要るので、ツールが足す（changePlan.ts）。テーブル（table_id）は変えられない（別のテーブルに作るときは追加する）
+export const LEGACY_FIELDS = ['name', 'description', 'definition', 'caveats', 'points_of_interest', 'show_in_getting_started', 'how_is_this_calculated'] as const;
+
 export const DASHBOARD_CREATE_FIELDS = ['name', 'description', 'collection_id', 'collection_position', 'parameters', 'cache_ttl'] as const;
 
 const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -74,8 +78,9 @@ export function parseConfigExport(text: string): ConfigExport {
   if (!Array.isArray(v['cards'])) throw new Error('出力に質問（cards）がありません');
   if (!Array.isArray(v['dashboards'])) throw new Error('出力にダッシュボード（dashboards）がありません');
   if (!Array.isArray(v['collections'])) throw new Error('出力にコレクション（collections）がありません');
+  if (!Array.isArray(v['segments']) || !Array.isArray(v['metrics'])) throw new Error('出力にセグメント・メトリック（segments・metrics）がありません');
   const fps = v['fingerprints'];
-  if (!isObj(fps) || !['cards', 'dashboards', 'collections'].every((k) => isObj(fps[k])))
+  if (!isObj(fps) || !['cards', 'dashboards', 'collections', 'segments', 'metrics'].every((k) => isObj(fps[k])))
     throw new Error('この出力には指紋（fingerprints）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
   return v as unknown as ConfigExport;
 }
@@ -100,7 +105,7 @@ export function configSiteStop(from: SiteInfo, current: SiteInfo): string | null
   return sameSite(from, current) ? null : `${head}いまつないでいるサイト（${current.name || current.url}）とは別の Metabase です（URL が違います）`;
 }
 
-export type List = 'collections' | 'cards' | 'dashboards';
+export type List = 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics';
 // 読んだ今の中身（GET /api/collection/:id・/api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ
 export type Live = Record<List, Map<number, JsonObject | null>>;
 
@@ -117,7 +122,7 @@ interface Ctx {
 }
 
 interface Spec {
-  kind: 'collection' | 'card' | 'dashboard';
+  kind: 'collection' | 'card' | 'dashboard' | 'segment' | 'metric';
   label: string;
   fields: Set<string>;
   exported: (x: JsonObject) => JsonObject;
@@ -130,6 +135,24 @@ interface Spec {
 
 const pick = (c: JsonObject, keys: Set<string>) => Object.fromEntries(Object.entries(c).filter(([k]) => keys.has(k))) as JsonObject;
 const nameOf = (c: JsonObject) => (typeof c['name'] === 'string' ? c['name'] : '');
+
+// セグメント・メトリック。追加には名前・テーブル（table_id）・定義（definition）が要る
+const legacySpec = (kind: 'segment' | 'metric', label: string): Spec => ({
+  kind,
+  label,
+  fields: new Set(LEGACY_FIELDS),
+  exported: exportedLegacy,
+  create: (c, at, problems) => {
+    const n = problems.length;
+    const name = nameOf(c) || '名前なし';
+    if (!nameOf(c)) problems.push(`${at}：追加する${label}に名前（name）がありません`);
+    if (!Number.isInteger(c['table_id'])) problems.push(`${at}（${name}）：追加する${label}にテーブル（table_id）がありません`);
+    if (!isObj(c['definition'])) problems.push(`${at}（${name}）：追加する${label}に定義（definition）がありません`);
+    return problems.length === n ? { ...pick(c, new Set(LEGACY_FIELDS)), table_id: c['table_id']! } : null;
+  },
+});
+const SEGMENT = legacySpec('segment', 'セグメント');
+const METRIC = legacySpec('metric', 'メトリック');
 
 const CARD: Spec = {
   kind: 'card',
@@ -267,6 +290,8 @@ export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo):
     ['collections', COLLECTION],
     ['cards', CARD],
     ['dashboards', DASHBOARD],
+    ['segments', SEGMENT],
+    ['metrics', METRIC],
   ] as const)
     unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems, ctx);
   problems.push(...cycleProblems(changes, ctx));

@@ -121,6 +121,10 @@ export const exportedDashboard = (d: JsonObject) =>
 // だけある項目（親の ID・祖先の写し）は除く（F-4 で今の中身と比べるとき、同じ形にする）
 export const exportedCollection = (x: JsonObject) => canonical(without(x, ['effective_ancestors', 'effective_location', 'parent_id'])) as JsonObject;
 
+// セグメント・メトリック 1 件を、出力の形にする。一覧（GET /api/segment・/api/metric）にだけある項目（定義を文にしたもの
+// definition_description、メトリックの database_id）と、テーブルの写し（table）は除く（F-4 で 1 件を読んだ応答と比べるとき、同じ形にする）
+export const exportedLegacy = (x: JsonObject) => canonical(without(x, ['table', 'definition_description', 'database_id'])) as JsonObject;
+
 // 出力の 1 件の指紋（出力の形にしたものから取る）
 export const entryFingerprint = (x: JsonObject) => fingerprint(canonical(x));
 
@@ -206,8 +210,8 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     collections: byId(kept.map(exportedCollection)),
     cards: byId(cards.map(exportedCard)),
     dashboards: byId(dashboards.map(exportedDashboard)),
-    segments: c(byId(legacy(raw.segments).map((x) => without(x, ['table'])))),
-    metrics: c(byId(legacy(raw.metrics).map((x) => without(x, ['table'])))),
+    segments: byId(legacy(raw.segments).map(exportedLegacy)),
+    metrics: byId(legacy(raw.metrics).map(exportedLegacy)),
     fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {} },
     permissions: { format: 'v0.48', groups: byId(groups as unknown as JsonObject[]) as unknown as { id: number; name: string }[], data: c(data), collections: c(colPerms) },
     names,

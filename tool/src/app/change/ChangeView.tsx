@@ -258,7 +258,7 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
             {record && <span className="muted small">{fileLabel}</span>}
           </div>
           <p className="muted small">
-            直し方：項目の値を書き換える（変更）、"archived": true にする（アーカイブ）、id を書かずに足す（追加）。出力から消しても何もしません。いまはコレクション（collections。親は location で動かす。追加するコレクションに負の id を書くと、ほかから collection_id や location で指せる）、質問・モデル（cards）、ダッシュボード（dashboards。区画 dashcards・フィルター parameters・タブ tabs を含む）が対象です。詳しくは docs/tool/f4-changes.md を見てください。
+            直し方：項目の値を書き換える（変更）、"archived": true にする（アーカイブ）、id を書かずに足す（追加）。出力から消しても何もしません。いまはコレクション（collections。親は location で動かす。追加するコレクションに負の id を書くと、ほかから collection_id や location で指せる）、質問・モデル（cards）、ダッシュボード（dashboards。区画 dashcards・フィルター parameters・タブ tabs を含む）、セグメント・メトリック（segments・metrics）が対象です。詳しくは docs/tool/f4-changes.md を見てください。
           </p>
           {problems.length > 0 && (
             <Notice tone="bad">

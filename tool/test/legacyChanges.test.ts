@@ -92,11 +92,12 @@ describe('直した構成の出力から、セグメント・メトリックを�
     expect(one(api, 'segment', 900)).toMatchObject({ archived: true, revision_message: 'F-4 の変更を元に戻した' });
   });
 
-  it('テーブルの付け替え、足りない追加、アーカイブ済みのものの変更を止める', () => {
+  it('テーブルの付け替え、足りない追加、アーカイブ済みのものの変更、セグメントの how_is_this_calculated を止める', () => {
     const api = site();
     const x = exportOf(api);
-    x.segments[0]!['table_id'] = 11;
-    x.metrics.push({ name: '定義なし', table_id: 10 }, { name: 'テーブルなし', definition: {} });
+    Object.assign(x.segments[0]!, { table_id: 11, how_is_this_calculated: '数える' });
+    x.metrics.push({ name: '定義なし', table_id: 10 }, { name: 'テーブルなし', definition: {} }, { name: 'テーブル 0', table_id: 0, definition: {} });
+    x.segments.push({ name: '計算の説明つき', table_id: 10, definition: {}, how_is_this_calculated: 'x' });
     x.metrics.find((m) => m['id'] === 30)!['name'] = 'x';
     const live = {
       collections: new Map(),
@@ -106,10 +107,14 @@ describe('直した構成の出力から、セグメント・メトリックを�
       metrics: new Map([[30, { ...one(api, 'metric', 30), archived: true }]]),
     };
     expect(configChanges(x, live, SITE).problems).toEqual([
-      'セグメントの 1 件目：セグメント #20（有効な顧客） の table_id は変えられません',
+      'セグメントの 1 件目：セグメント #20（有効な顧客） の table_id・how_is_this_calculated は変えられません',
       'メトリックの 1 件目：メトリック #30（x）をサイトで読めません（アーカイブされたか、なくなった）',
       'メトリックの 3 件目（定義なし）：追加するメトリックに定義（definition）がありません',
       'メトリックの 4 件目（テーブルなし）：追加するメトリックにテーブル（table_id）がありません',
+      'メトリックの 5 件目（テーブル 0）：追加するメトリックにテーブル（table_id）がありません',
     ]);
+    // how_is_this_calculated はメトリックだけの項目なので、セグメントの追加では送らない
+    expect(configChanges(x, live, SITE).changes.find((c) => c.name === '計算の説明つき')).toMatchObject({ body: { name: '計算の説明つき', table_id: 10, definition: {} } });
+    expect(JSON.stringify(configChanges(x, live, SITE).changes)).not.toContain('how_is_this_calculated');
   });
 });

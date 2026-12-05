@@ -47,13 +47,19 @@ export interface ConfigExport {
   };
   // ID → 出力した中身の指紋（F-4、4-1b）。出力を直して読み込むとき、直した項目（指紋が違う）と、
   // 出力のあとにサイトで変わったもの（今の中身の指紋が違う）を見分けるのに使う。毎回変わる項目は除いた中身なので、同じ構成なら同じ値
-  fingerprints: Record<FingerprintKind, Record<string, string>>;
+  // 権限（permissions）は、グループとデータソース（コレクション）の組ごと（"グループの ID/データソースの ID"）
+  fingerprints: Record<FingerprintKind, Record<string, string>> & { permissions: Record<PermissionList, Record<string, string>> };
   // ID → 名前。差分確認（3-2）で、ID が違うものを名前で突き合わせるのに使う
   names: Record<'databases' | 'tables' | 'fields' | 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics' | 'groups', Record<string, string>>;
   excluded: { collections: number; cards: number; dashboards: number; reason: string };
 }
 
 export type FingerprintKind = 'collections' | 'cards' | 'dashboards' | 'segments' | 'metrics';
+export const FINGERPRINT_KINDS: readonly FingerprintKind[] = ['collections', 'cards', 'dashboards', 'segments', 'metrics'];
+export type PermissionList = 'data' | 'collections';
+// 権限の指紋：グループ → 相手 → 値 を、"グループ/相手" → 値の指紋 にする
+export const permissionFingerprints = (p: Record<string, JsonObject>): Record<string, string> =>
+  Object.fromEntries(Object.entries(p).flatMap(([g, ts]) => Object.entries(ts).map(([t, v]) => [`${g}/${t}`, fingerprint(canonical(v))])));
 
 // 毎回変わる項目・見る人で変わる項目・ほかの項目の写し。どの深さにあっても除く
 export const VOLATILE_KEYS = [
@@ -212,7 +218,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     dashboards: byId(dashboards.map(exportedDashboard)),
     segments: byId(legacy(raw.segments).map(exportedLegacy)),
     metrics: byId(legacy(raw.metrics).map(exportedLegacy)),
-    fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {} },
+    fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {}, permissions: { data: {}, collections: {} } },
     permissions: { format: 'v0.48', groups: byId(groups as unknown as JsonObject[]) as unknown as { id: number; name: string }[], data: c(data), collections: c(colPerms) },
     names,
     excluded: {
@@ -222,8 +228,8 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
       reason: '個人用コレクションなど対象外のコレクション（ゴミ箱・名前空間つきを含む）とその中身、監査用データソースの質問（人に当たるもの・範囲外のものは出さない）',
     },
   };
-  for (const k of Object.keys(out.fingerprints) as FingerprintKind[])
-    out.fingerprints[k] = Object.fromEntries(out[k].map((x) => [String(x['id']), entryFingerprint(x)]));
+  for (const k of FINGERPRINT_KINDS) out.fingerprints[k] = Object.fromEntries(out[k].map((x) => [String(x['id']), entryFingerprint(x)]));
+  out.fingerprints.permissions = { data: permissionFingerprints(out.permissions.data), collections: permissionFingerprints(out.permissions.collections) };
   return out;
 }
 

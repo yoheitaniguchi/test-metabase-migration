@@ -7,7 +7,7 @@ import { compareRuns } from '../core/backup';
 import type { DoneCheck, ExecutionPlan, Ref, Step, StepState } from '../core/execplan';
 import { buildExecutionPlan, buildRollbackPlan, buildSiteExecutionPlan, counts, doneResult, fillSecrets, irreversibleStop, isRef, maskSecrets, resolvePath, resolveRefs, skipReason } from '../core/execplan';
 import { buildChangePlan, buildChangeRollbackPlan, changePath, changeProblems, makeChangeRecord, type Change, type ChangeRecord } from '../core/changePlan';
-import { configChanges, configSiteStop, editedIds, parseConfigExport, type Live } from '../core/configChanges';
+import { configChanges, configSiteStop, editedIds, parseConfigExport, permissionsEdited, type Live } from '../core/configChanges';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
 import type { Json, JsonObject, RunResult } from '../core/types';
@@ -238,6 +238,18 @@ export async function prepareConfigChanges(mb: Api & Pick<Metabase, 'url' | 'sit
       live[list].set(id, x);
       if (x) current.set(`/api/${kind}/${id}`, x);
     }
+  // 権限を直したときは、今のグラフを読む（記録の「送る前」にも使う）
+  if (permissionsEdited(edited)) {
+    live.graphs = { data: null, collections: null };
+    for (const [list, path] of [
+      ['data', '/api/permissions/graph'],
+      ['collections', '/api/collection/graph'],
+    ] as const) {
+      const g = await mb.call<JsonObject>('GET', path).catch(() => null);
+      if (g) current.set(path, g);
+      live.graphs[list] = g && typeof g['groups'] === 'object' && g['groups'] !== null ? (g['groups'] as JsonObject) : null;
+    }
+  }
   const { changes, problems } = configChanges(edited, live, site);
   if (problems.length > 0) throw new Error(`この出力からは送れません：${problems.join('／')}`);
   return makeChangeRecord(changes, current, site, executor, now);

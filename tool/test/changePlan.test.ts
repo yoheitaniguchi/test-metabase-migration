@@ -179,14 +179,16 @@ describe('送る計画と元に戻す計画', () => {
     expect(() => buildChangePlan(r, [{ ...done, rollback: back }])).not.toThrow();
   });
 
-  it('もう一度送ると、変更・アーカイブ・権限は済んでいるので送らない', async () => {
+  it('もう一度送ると、変更・アーカイブ・権限は済んでいるので送らない（アーカイブしたダッシュボードは読めないので送り直す）', async () => {
     const api = siteWith();
     const r = await prepareChanges(api, changes().slice(2), SITE.name, WHO, AT);
     await executeChanges(api, r, opts);
     const calls = api.calls.length;
     const again = await runPlan(api, buildChangePlan(r), new Map(), opts);
-    expect(again.items.every((i) => i.ok && i.done)).toBe(true);
-    expect(writes(api.calls.slice(calls))).toEqual([]);
+    expect(again.items.every((i) => i.ok)).toBe(true);
+    expect(again.items.filter((i) => !i.done).map((i) => i.kind)).toEqual(['ダッシュボード']);
+    // v0.48.5 はアーカイブ済みのダッシュボードを読むと 404 なので、済んだかを確かめられず、同じものを送り直す
+    expect(writes(api.calls.slice(calls))).toEqual(['PUT /api/dashboard/20']);
   });
 
   it('作れなかった追加を参照する変更は送らない。元に戻すときは、作れなかったものは飛ばす', async () => {

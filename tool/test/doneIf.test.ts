@@ -64,6 +64,15 @@ describe('含むかの比べ方', () => {
     expect(contains({}, { port: { $any: [5432] } }, top)).toBe(false);
   });
 
+  it('順を問わない配列（$set）は要素ごとに別々の要素と突き合わせ、一部だけ比べるオブジェクト（$part）はその段の余分な項目を見ない', () => {
+    // 先に当てはまる要素を、ほかに回せるなら回す（{ a: 1 } は 2 つめに回して、{ a: 1, b: 1 } を 1 つめに当てる）
+    expect(contains([{ a: 1, b: 1 }, { a: 1 }], { $set: [{ $part: { a: 1 } }, { a: 1, b: 1 }] }, top)).toBe(true);
+    expect(contains([{ a: 1 }, { a: 1 }], { $set: [{ a: 1 }, { a: 2 }] }, top)).toBe(false);
+    expect(contains([{ a: 1 }], { $set: [{ a: 1 }, { a: 1 }] }, top)).toBe(false);
+    expect(contains({ a: 1, v: { x: 1, y: 2 } }, { $part: { v: { x: 1 } } }, top)).toBe(false);
+    expect(contains({ a: 1, v: { x: 1 } }, { $part: { v: { x: 1 } } }, top)).toBe(true);
+  });
+
   it('一覧から探すときは、含む最初の要素を結果にする。応答そのものが配列でも探す', () => {
     const check = { path: ['/api/database'], list: ['data'], has: { name: 'b', details: { host: 'h' } }, loose: 2 };
     const b = { id: 2, name: 'b', details: { host: 'h', port: 5432 } };

@@ -12,6 +12,7 @@ import { rollbackSiteStop } from '../../core/guards';
 import type { Site } from '../../relay/sites';
 import { Badge, JsonDiff, Notice, Tabs, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
 import {
+  changeAdvice,
   changeFileName,
   problemLines,
   changeRollbackBlock,
@@ -142,9 +143,15 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
     }
   };
 
-  const save = (s: SavedScript, mark: (n: string) => void) => {
-    downloadText(s.name, s.text, 'text/x-python');
-    mark(s.name);
+  // スクリプトを作れないとき（計画を作る確かめで止まったなど）は、画面に理由を出す
+  const save = (make: () => SavedScript, mark: (n: string) => void) => {
+    try {
+      const s = make();
+      downloadText(s.name, s.text, 'text/x-python');
+      mark(s.name);
+    } catch (e) {
+      setError(errText(e));
+    }
   };
 
   // 送る・元に戻す（どちらも、送る直前につないでいる先がつないだときと同じかを確かめる。F-6）
@@ -216,10 +223,10 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
         </div>
         <Notice tone="info">
           {done.kind === 'result'
-            ? '送った結果を足した変更の記録です。元に戻すときは、この記録を「元に戻す」で読み込みます。保存しておいてください。'
+            ? '送った結果を足した変更の記録です。元に戻すときは、この記録を、この画面の「変更を元に戻す」で読み込みます。保存しておいてください。'
             : '元に戻した結果を足した変更の記録です。同じ変更をもう一度送れるかの確かめに使うので、保存しておいてください。'}
         </Notice>
-        <ResultTables log={log} runs={false} advise={done.kind === 'result'} subject={done.kind === 'result' ? '変えた' : '元に戻した'} />
+        <ResultTables log={log} runs={false} advise={done.kind === 'result'} adviceOf={changeAdvice} subject={done.kind === 'result' ? '変えた' : '元に戻した'} />
       </section>
     );
   }
@@ -250,7 +257,7 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
             {record && <span className="muted small">{fileLabel}</span>}
           </div>
           <p className="muted small">
-            直し方：項目の値を書き換える（変更）、"archived": true にする（アーカイブ）、id を書かずに足す（追加）。出力から消しても何もしません。いまは質問・モデル（cards）だけが対象です。詳しくは docs/tool/f4-changes.md を見てください。
+            直し方：項目の値を書き換える（変更）、"archived": true にする（アーカイブ）、id を書かずに足す（追加）。出力から消しても何もしません。いまは質問・モデル（cards）とダッシュボード（dashboards。区画 dashcards・フィルター parameters・タブ tabs を含む）が対象です。詳しくは docs/tool/f4-changes.md を見てください。
           </p>
           {problems.length > 0 && (
             <Notice tone="bad">
@@ -286,21 +293,21 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
                       <td>{r.name}</td>
                       <td className="small" style={{ overflowWrap: 'anywhere' }}>
                         {r.fields.join('、')}
+                        {r.parts && <div className="muted">{r.parts}</div>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {rows
-                .filter((r) => r.before !== null)
-                .map((r, i) => (
-                  <details key={i} className="box">
-                    <summary>
-                      {r.op}：{r.name}（{r.id}）の前と後
-                    </summary>
-                    <JsonDiff before={r.before} after={r.after} />
-                  </details>
-                ))}
+              {rows.map((r, i) => (
+                <details key={i} className="box">
+                  <summary>
+                    {r.op}：{r.kind}「{r.name}」{r.id !== null ? `（${r.id}）` : ''}
+                    {r.before === null ? 'の作る中身' : 'の前と後'}
+                  </summary>
+                  {r.before === null ? <pre>{JSON.stringify(r.after, null, 2)}</pre> : <JsonDiff before={r.before} after={r.after} />}
+                </details>
+              ))}
               {/* 件数は送る呼び出しの一覧（DryRun）が段ごとに出す */}
               {dry && <DryRun plan={dry} />}
               {saveBlocked && <Notice tone="bad">{saveBlocked}</Notice>}
@@ -311,7 +318,7 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
                     <div className="actions">
                       <button
                         className="primary"
-                        disabled={running}
+                        disabled={running || !!scripted}
                         onClick={() => {
                           downloadJson(changeFileName('before', site, stamp()), record);
                           setSaved(true);
@@ -349,11 +356,15 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
                   <h3>または、スクリプトとして保存する</h3>
                   <p className="small">ここで送る代わりに、同じ変更を Python スクリプトとして保存し、ターミナルで流せます（1・2 は同じく要ります）。流し方は docs/tool/script.md にあります。</p>
                   <div className="actions">
-                    <button onClick={() => record && !scriptBlock && save(changeScript(record, site, info, history, new Date()), setScripted)} disabled={!!scriptBlock || !!scripted || busy}>
+                    <button onClick={() => record && !scriptBlock && save(() => changeScript(record, site, info, history, new Date()), setScripted)} disabled={!!scriptBlock || !!scripted || busy}>
                       スクリプトとして保存
                     </button>
                     {scripted && <Badge tone="ok">保存しました</Badge>}
-                    {scripted && <span className="muted small">{scripted}</span>}
+                    {scripted && (
+                      <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+                        {scripted}
+                      </span>
+                    )}
                   </div>
                   {!running && !scripted && scriptBlock && <div className="muted small">{scriptBlock}</div>}
                 </>
@@ -388,7 +399,7 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
               ))}
               <ol className="steps-list">
                 <li>
-                  <SiteConfirm site={site} siteUuid={siteUuid} action="変更を元に戻します" typed={rbTyped} onTyped={setRbTyped} disabled={running || !!otherSite || !!rbScripted} />
+                  <SiteConfirm site={site} siteUuid={siteUuid} action="変更前の定義を送り直します（追加したものはアーカイブします）" typed={rbTyped} onTyped={setRbTyped} disabled={running || !!otherSite || !!rbScripted} />
                 </li>
                 <li>
                   <div>
@@ -410,11 +421,15 @@ export function ChangeView({ mb, site, siteUuid, onUnsaved }: { mb: Metabase; si
               </ol>
               <h3>または、スクリプトとして保存する</h3>
               <div className="actions">
-                <button onClick={() => rbRecord && !rbScriptBlock && save(changeRollbackScript(rbRecord, site, info, new Date()), setRbScripted)} disabled={!!rbScriptBlock || !!rbScripted || busy}>
+                <button onClick={() => rbRecord && !rbScriptBlock && save(() => changeRollbackScript(rbRecord, site, info, new Date()), setRbScripted)} disabled={!!rbScriptBlock || !!rbScripted || busy}>
                   スクリプトとして保存
                 </button>
                 {rbScripted && <Badge tone="ok">保存しました</Badge>}
-                {rbScripted && <span className="muted small">{rbScripted}</span>}
+                {rbScripted && (
+                  <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+                    {rbScripted}
+                  </span>
+                )}
               </div>
               {!running && !rbScripted && rbScriptBlock && !otherSite && <div className="muted small">{rbScriptBlock}</div>}
             </>

@@ -315,6 +315,31 @@ describe('スクリプトを流す（python3）', () => {
     expect(current.api.state.objects.get('/api/collection/800')).toMatchObject({ archived: true });
   });
 
+  it('F-4 のダッシュボード（区画・タブ）の変更も、Python で送り、もう一度流すと済んでいる。元に戻すと区画を作り直し、もう一度戻すと済んでいる（4-1d）', async () => {
+    const dc = (id: number, card: number, tab: number) => ({ id, card_id: card, dashboard_tab_id: tab, row: 0, col: 0, size_x: 4, size_y: 4, parameter_mappings: [], visualization_settings: {}, series: [] });
+    const dash = { id: 30, name: 'b', archived: false, tabs: [{ id: 1, name: 'A', position: 0 }, { id: 2, name: 'B', position: 1 }], dashcards: [dc(100, 10, 1), dc(101, 11, 2)] };
+    current = { api: memApi({ objects: new Map<string, JsonObject>([['/api/dashboard/30', structuredClone(dash)]]) }, { nextId: 800 }), uuid: SITE.uuid };
+    const body = { tabs: [{ id: 1, name: 'A' }, { id: -1, name: 'C' }], dashcards: [dc(100, 10, 1), { ...dc(-1, 12, -1), size_x: 8 }] };
+    const rec = await prepareChanges(current.api, [{ op: 'update', kind: 'dashboard', id: 30, name: 'b', body }], SITE.name, { via: 'session', email: 'admin@example.com' }, AT);
+    const plan = buildChangePlan(rec);
+    const script = (p: ExecutionPlan, backup: JsonObject) => buildScript({ plan: p, site: { ...SITE_INFO, url: base }, createdAt: AT, planId: rec.planId, backup: backup as never });
+    const r = await runScript(plan, { text: script(plan, rec as unknown as JsonObject) });
+    expect(r.code).toBe(0);
+    const tabs = () => (current!.api.state.objects.get('/api/dashboard/30')!['tabs'] as JsonObject[]).map((t) => t['name']);
+    expect(tabs()).toEqual(['A', 'C']);
+    const again = await runScript(plan, { text: script(plan, rec as unknown as JsonObject) });
+    expect(again.record!.results.items.every((i) => i.ok && i.done)).toBe(true);
+    const back = parseChangeRecord(JSON.stringify(r.record!['backup']));
+    const rp = buildChangeRollbackPlan(back, SITE);
+    expect((await runScript(rp, { text: script(rp, back as unknown as JsonObject) })).code).toBe(0);
+    expect(tabs()).toEqual(['A', 'B']);
+    const cards = current.api.state.objects.get('/api/dashboard/30')!['dashcards'] as JsonObject[];
+    expect(cards.map((x) => x['card_id'])).toEqual([10, 11]);
+    expect(cards[1]!['id']).not.toBe(101); // 消した区画は別の ID で作り直される
+    const back2 = await runScript(rp, { text: script(rp, back as unknown as JsonObject) });
+    expect(back2.record!.results.items.every((i) => i.ok && i.done)).toBe(true);
+  });
+
   it('登録：パスワードは環境変数から読み、なければ何も送らない。Metabase のエラー文に入っていても記録と画面では伏せる', async () => {
     const file = parseDefinitions({
       kind: 'metabase-database-definitions',
@@ -521,6 +546,13 @@ describe('Python の実行部分は、TypeScript と同じに比べる', () => {
     { actual: { p: 1 }, expected: { p: { $any: [5432, null] } }, loose: 1 },
     { actual: { p: 5 }, expected: { p: { $any: 5 } }, loose: 1 },
     { actual: { d: [{ id: true }] }, expected: { d: [{ id: 1 }] }, loose: 2 },
+    { actual: { d: [{ a: 2, x: 0 }, { a: 1 }] }, expected: { d: { $set: [{ $part: { a: 1 } }, { $part: { a: 2 } }] } }, loose: 1 },
+    { actual: { d: [{ a: 1, b: 1 }, { a: 1 }] }, expected: { d: { $set: [{ $part: { a: 1 } }, { a: 1, b: 1 }] } }, loose: 1 },
+    { actual: { d: [{ a: 1 }, { a: 1 }] }, expected: { d: { $set: [{ a: 1 }, { a: 2 }] } }, loose: 1 },
+    { actual: { d: [{ a: 1 }] }, expected: { d: { $set: [] } }, loose: 1 },
+    { actual: {}, expected: { d: { $set: [] } }, loose: 1 },
+    { actual: { d: { a: 1, v: { x: 1, y: 2 } } }, expected: { d: { $part: { v: { x: 1 } } } }, loose: 1 },
+    { actual: { d: [1] }, expected: { d: { $part: {} } }, loose: 1 },
     { actual: { g: { '3': { '5': { data: { native: 'write' }, download: 'x' } } } }, expected: { g: { '3': { '6': { data: { native: 'none' } } } } }, loose: 3, absent: ['none', 'no'] },
     { actual: { g: { '3': { '5': { data: { native: 'write' } } } } }, expected: { g: { '3': { '5': { data: { native: 'none' } } } } }, loose: 3, absent: ['none', 'no'] },
     { actual: { g: { '3': { '5': { data: { native: 'write', schemas: 'none' } } } } }, expected: { g: { '3': { '5': { data: { native: 'write' } } } } }, loose: 3, absent: ['none', 'no'] },

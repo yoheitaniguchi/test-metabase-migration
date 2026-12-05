@@ -3,7 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { executeChanges, prepareChanges, prepareConfigChanges, rollbackChanges } from '../src/api/executor';
 import { buildChangeRollbackPlan, parseChangeRecord, type ChangeRecord } from '../src/core/changePlan';
-import { cardChanges, editedCardIds, parseConfigExport } from '../src/core/configChanges';
+import { configChanges, editedIds, parseConfigExport } from '../src/core/configChanges';
+import type { SiteInfo } from '../src/core/backup';
+
+const cardChanges = (x: ConfigExport, live: Map<number, JsonObject | null>, s: SiteInfo) => configChanges(x, { cards: live, dashboards: new Map() }, s);
+const editedCardIds = (x: ConfigExport) => editedIds(x, 'cards');
 import { buildConfigExport, type ConfigExport, type RawConfig } from '../src/core/configExport';
 import type { JsonObject } from '../src/core/types';
 import { memApi } from './memApi';

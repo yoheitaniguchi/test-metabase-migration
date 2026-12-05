@@ -2,11 +2,12 @@
 // - 直した項目は、出力の指紋（fingerprints）と比べて見分ける。直していない項目は、サイトで変わっていても送らない（ほかの人の変更を戻さない）
 // - 直した項目の今の中身が、出力したときと違えば（出力のあとにサイトで変わった）止める。出力し直してから直してもらう
 // - 出力から消した項目は、アーカイブにしない（誤って消したものを外さないため）。アーカイブは "archived": true と書く
-// 対象は第 1 回の順に足していく。いまは質問・モデル（cards）。形の説明は docs/tool/f4-changes.md
+// 対象は第 1 回の順に足していく。いまは質問・モデル（cards）とダッシュボード（dashboards。区画・フィルター・タブを含む）。
+// 形の説明は docs/tool/f4-changes.md
 
 import type { SiteInfo } from './backup';
-import type { Change } from './changePlan';
-import { entryFingerprint, exportedCard, type ConfigExport } from './configExport';
+import { dashboardParts, type Change } from './changePlan';
+import { entryFingerprint, exportedCard, exportedDashboard, type ConfigExport } from './configExport';
 import { fingerprint, sameSite } from './guards';
 import type { Json, JsonObject } from './types';
 
@@ -27,7 +28,25 @@ export const CARD_FIELDS = [
   'parameter_mappings',
   'cache_ttl',
 ] as const;
-const FIELDS = new Set<string>(CARD_FIELDS);
+
+// ダッシュボードで変えられる項目（PUT /api/dashboard/:id）。区画（dashcards）とタブ（tabs）は、どちらかを変えたら一緒に送る。
+// 埋め込み（enable_embedding・embedding_params）は対象外（K-5）。追加（POST）で書けるのは DASHBOARD_CREATE_FIELDS だけ
+export const DASHBOARD_FIELDS = [
+  'name',
+  'description',
+  'collection_id',
+  'collection_position',
+  'parameters',
+  'dashcards',
+  'tabs',
+  'cache_ttl',
+  'auto_apply_filters',
+  'caveats',
+  'points_of_interest',
+  'show_in_getting_started',
+  'position',
+] as const;
+export const DASHBOARD_CREATE_FIELDS = ['name', 'description', 'collection_id', 'collection_position', 'parameters', 'cache_ttl'] as const;
 
 const isObj = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const same = (a: Json, b: Json) => fingerprint(a) === fingerprint(b);
@@ -46,16 +65,17 @@ export function parseConfigExport(text: string): ConfigExport {
   if (!isObj(site) || typeof site['url'] !== 'string' || typeof site['name'] !== 'string' || !(site['uuid'] === null || typeof site['uuid'] === 'string'))
     throw new Error('出力のサイト（site）が欠けているか、形が違います。出力し直してください');
   if (!Array.isArray(v['cards'])) throw new Error('出力に質問（cards）がありません');
-  if (!isObj(v['fingerprints']) || !isObj(v['fingerprints']['cards']))
+  if (!Array.isArray(v['dashboards'])) throw new Error('出力にダッシュボード（dashboards）がありません');
+  if (!isObj(v['fingerprints']) || !isObj(v['fingerprints']['cards']) || !isObj(v['fingerprints']['dashboards']))
     throw new Error('この出力には指紋（fingerprints）がありません。前の版のツールで出力したものなので、出力し直してから直してください');
   return v as unknown as ConfigExport;
 }
 
-// 直した質問の ID（出力にある ID で、指紋と中身が違うもの）。今の中身を読むのは、これだけでよい（重なりは 1 つに）
-export function editedCardIds(edited: ConfigExport): number[] {
-  const ids = edited.cards.flatMap((c) => {
+// 直したものの ID（出力にある ID で、指紋と中身が違うもの）。今の中身を読むのは、これだけでよい（重なりは 1 つに）
+export function editedIds(edited: ConfigExport, list: List): number[] {
+  const ids = edited[list].flatMap((c) => {
     if (!isObj(c) || !Number.isInteger(c['id'])) return [];
-    const fp = edited.fingerprints.cards[String(c['id'])];
+    const fp = edited.fingerprints[list][String(c['id'])];
     return fp !== undefined && entryFingerprint(c) !== fp ? [c['id'] as number] : [];
   });
   return [...new Set(ids)];
@@ -71,47 +91,151 @@ export function configSiteStop(from: SiteInfo, current: SiteInfo): string | null
   return sameSite(from, current) ? null : `${head}いまつないでいるサイト（${current.name || current.url}）とは別の Metabase です（URL が違います）`;
 }
 
+export type List = 'cards' | 'dashboards';
+// 読んだ今の中身（GET /api/card/:id・/api/dashboard/:id の応答。読めない・アーカイブ済みは null）。editedIds のものだけ
+export type Live = Record<List, Map<number, JsonObject | null>>;
+
 export interface ConfigChanges {
   changes: Change[];
   problems: string[]; // 直すこと（空なら変更の記録を作れる）
-  unchanged: number; // 直していない質問の数
+  unchanged: number; // 直していないものの数
 }
 
-// 直した出力と、いまのサイトの中身から、変更の一覧を作る。
-// live は editedCardIds の質問の今の中身（GET /api/card/:id の応答。読めない・アーカイブ済みは null）。site はいまつないでいるサイト
-export function cardChanges(edited: ConfigExport, live: Map<number, JsonObject | null>, site: SiteInfo): ConfigChanges {
+interface Spec {
+  kind: 'card' | 'dashboard';
+  label: string;
+  fields: Set<string>;
+  exported: (x: JsonObject) => JsonObject;
+  // 追加の中身を確かめて作る（直すことは problems に足す）
+  create: (c: JsonObject, at: string, problems: string[]) => JsonObject | null;
+  // 変更の中身を、送る形にする（ダッシュボードの区画とタブ）
+  update?: (body: JsonObject, c: JsonObject, now: JsonObject, at: string, problems: string[]) => void;
+}
+
+const pick = (c: JsonObject, keys: Set<string>) => Object.fromEntries(Object.entries(c).filter(([k]) => keys.has(k))) as JsonObject;
+const nameOf = (c: JsonObject) => (typeof c['name'] === 'string' ? c['name'] : '');
+
+const CARD: Spec = {
+  kind: 'card',
+  label: '質問',
+  fields: new Set(CARD_FIELDS),
+  exported: exportedCard,
+  // 追加：変えられる項目だけを送る（写してきた entity_id などは送らない）
+  create: (c, at, problems) => {
+    const body = pick(c, CARD.fields);
+    const n = problems.length;
+    const name = nameOf(c) || '名前なし';
+    if (!nameOf(c)) problems.push(`${at}：追加する質問に名前（name）がありません`);
+    if (!isObj(body['dataset_query'])) problems.push(`${at}（${name}）：追加する質問に中身（dataset_query）がありません`);
+    if (typeof body['display'] !== 'string') problems.push(`${at}（${name}）：追加する質問に表示の形（display）がありません`);
+    return problems.length === n ? { visualization_settings: {}, ...body } : null;
+  },
+};
+
+const DASHBOARD: Spec = {
+  kind: 'dashboard',
+  label: 'ダッシュボード',
+  fields: new Set(DASHBOARD_FIELDS),
+  exported: exportedDashboard,
+  // 追加：区画とタブは、作ったあとでないと載せられない（POST では送れない）
+  create: (c, at, problems) => {
+    const n = problems.length;
+    if (!nameOf(c)) problems.push(`${at}：追加するダッシュボードに名前（name）がありません`);
+    if (objs(c['dashcards']).length > 0 || objs(c['tabs']).length > 0)
+      problems.push(`${at}（${nameOf(c) || '名前なし'}）：追加するダッシュボードには区画（dashcards）とタブ（tabs）を書けません。追加して出力し直してから足してください`);
+    return problems.length === n ? pick(c, new Set(DASHBOARD_CREATE_FIELDS)) : null;
+  },
+  update: (body, c, now, at, problems) => {
+    if (!('dashcards' in body) && !('tabs' in body)) return;
+    const parts = dashboardParts({ dashcards: c['dashcards'] ?? [], tabs: c['tabs'] ?? [] });
+    const cur = dashboardParts(now);
+    // v0.48.5 は、いまある区画の質問（card_id）を PUT で変えない（黙って前のまま）。質問を差し替えた区画は、
+    // 新しい区画として作り直す（前の区画は消える。元に戻すときは前の区画を作り直す）
+    const was = new Map(cur.dashcards.map((x) => [x['id'], x['card_id'] ?? null]));
+    for (const x of parts.dashcards) if (was.has(x['id']) && was.get(x['id']) !== (x['card_id'] ?? null)) delete x['id'];
+    const n = problems.length;
+    partProblems(parts, cur, at, problems);
+    if (problems.length > n) return;
+    body['dashcards'] = parts.dashcards;
+    body['tabs'] = parts.tabs;
+  },
+};
+
+const objs = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.filter(isObj) : []);
+
+// 区画とタブを確かめ、新しいもの（ID なし）に負の ID を振る（Metabase は負の ID を新しいものとして作る）。
+// 正の ID は、いまある区画・タブのものに限る（ない ID を書くと、Metabase は別の ID で作るので、済んだかを確かめられない）
+function partProblems(p: { dashcards: JsonObject[]; tabs: JsonObject[] }, now: { dashcards: JsonObject[]; tabs: JsonObject[] }, at: string, problems: string[]) {
+  const label = { dashcards: '区画', tabs: 'タブ' } as const;
+  for (const k of ['tabs', 'dashcards'] as const) {
+    const have = new Set(now[k].map((x) => x['id']));
+    const seen = new Set<Json>();
+    const used = p[k].flatMap((x) => (typeof x['id'] === 'number' && x['id'] < 0 ? [x['id']] : []));
+    let next = Math.min(0, ...used) - 1;
+    p[k].forEach((x, i) => {
+      if (x['id'] === null || x['id'] === undefined) x['id'] = next--;
+      const id = x['id'];
+      if (!Number.isInteger(id)) return void problems.push(`${at}：${label[k]}の ${i + 1} 件目の id は整数で書いてください`);
+      if ((id as number) > 0 && !have.has(id)) problems.push(`${at}：${label[k]} ${String(id)} はいまありません。新しく足すときは id を消すか、負の数にしてください`);
+      if (seen.has(id)) problems.push(`${at}：${label[k]} ${String(id)} が 2 回あります`);
+      seen.add(id);
+    });
+  }
+  const tabs = new Set(p.tabs.map((t) => t['id']));
+  p.tabs.forEach((t, i) => {
+    if (typeof t['name'] !== 'string' || t['name'] === '') problems.push(`${at}：タブの ${i + 1} 件目に名前（name）がありません`);
+  });
+  p.dashcards.forEach((dc, i) => {
+    const tab = dc['dashboard_tab_id'] ?? null;
+    if (tabs.size > 0 ? !tabs.has(tab) : tab !== null)
+      problems.push(`${at}：区画の ${i + 1} 件目の dashboard_tab_id（${String(tab)}）が、タブ（tabs）にありません${tabs.size > 0 ? '。新しいタブに載せるときは、タブに負の id を書いて、それを指してください' : ''}`);
+    if (!(dc['card_id'] === null || dc['card_id'] === undefined || Number.isInteger(dc['card_id']))) problems.push(`${at}：区画の ${i + 1} 件目の card_id は質問の ID（整数）で書いてください`);
+  });
+}
+
+// 直した出力と、いまのサイトの中身から、変更の一覧を作る。site はいまつないでいるサイト
+export function configChanges(edited: ConfigExport, live: Live, site: SiteInfo): ConfigChanges {
   const problems: string[] = [];
   const changes: Change[] = [];
   let unchanged = 0;
   const other = configSiteStop(edited.site, site);
   if (other) problems.push(`${other}。いまつないでいるサイトで出力したものを直してください`);
+  for (const [list, spec] of [
+    ['cards', CARD],
+    ['dashboards', DASHBOARD],
+  ] as const)
+    unchanged += entryChanges(spec, edited[list], edited.fingerprints[list], live[list], changes, problems);
+  return { changes, problems, unchanged };
+}
+
+// 1 つの一覧（質問・ダッシュボード）の変更を作る。直していないものの数を返す
+function entryChanges(spec: Spec, entries: Json[], fps: Record<string, string>, live: Map<number, JsonObject | null>, changes: Change[], problems: string[]): number {
+  const { kind, label: L, fields } = spec;
   const seen = new Set<number>();
-  edited.cards.forEach((c, i) => {
-    const at = `質問の ${i + 1} 件目`;
+  let unchanged = 0;
+  entries.forEach((c, i) => {
+    const at = `${L}の ${i + 1} 件目`;
     if (!isObj(c)) return void problems.push(`${at}：形が違います`);
-    const name = typeof c['name'] === 'string' ? c['name'] : '';
-    // 追加：ID を書かない。変えられる項目だけを送る（写してきた entity_id などは送らない）
+    const name = nameOf(c);
+    // 追加：ID を書かない
     if (c['id'] === undefined || c['id'] === null) {
-      const body = Object.fromEntries(Object.entries(c).filter(([k]) => FIELDS.has(k))) as JsonObject;
-      const n = problems.length;
-      if (c['archived'] === true) problems.push(`${at}（${name || '名前なし'}）：追加するものに archived は書けません`);
-      if (!name) problems.push(`${at}：追加する質問に名前（name）がありません`);
-      if (!isObj(body['dataset_query'])) problems.push(`${at}（${name || '名前なし'}）：追加する質問に中身（dataset_query）がありません`);
-      if (typeof body['display'] !== 'string') problems.push(`${at}（${name || '名前なし'}）：追加する質問に表示の形（display）がありません`);
-      if (problems.length === n) changes.push({ op: 'create', kind: 'card', name, body: { visualization_settings: {}, ...body } });
+      if (c['archived'] === true) return void problems.push(`${at}（${name || '名前なし'}）：追加するものに archived は書けません`);
+      const body = spec.create(c, at, problems);
+      if (body) changes.push({ op: 'create', kind, name, body });
       return;
     }
     const id = c['id'];
     if (typeof id !== 'number') return void problems.push(`${at}（${name}）：ID（id）は数で書いてください`);
-    if (seen.has(id)) return void problems.push(`${at}：質問 #${id} が 2 回あります`);
+    if (seen.has(id)) return void problems.push(`${at}：${L} #${id} が 2 回あります`);
     seen.add(id);
-    const fp = edited.fingerprints.cards[String(id)];
-    if (fp === undefined) return void problems.push(`${at}：質問 #${id} はこの出力にありません（ID を書き換えたか、別の出力から写したもの）。追加するときは id を消してください`);
+    const fp = fps[String(id)];
+    if (fp === undefined) return void problems.push(`${at}：${L} #${id} はこの出力にありません（ID を書き換えたか、別の出力から写したもの）。追加するときは id を消してください`);
     if (entryFingerprint(c) === fp) return void unchanged++;
     const now = live.get(id);
-    if (!now || now['archived'] === true) return void problems.push(`${at}：質問 #${id}（${name}）をサイトで読めません（アーカイブされたか、なくなった）`);
-    const orig = exportedCard(now);
-    if (entryFingerprint(orig) !== fp) return void problems.push(`${at}：質問 #${id}（${String(orig['name'])}）は、出力したあとにサイトで変わっています。出力し直してから直してください`);
+    // v0.48.5 は、アーカイブ済みのダッシュボードを読むと 404 を返す（読めないのと同じに扱う）
+    if (!now || now['archived'] === true) return void problems.push(`${at}：${L} #${id}（${name}）をサイトで読めません（アーカイブされたか、なくなった）`);
+    const orig = spec.exported(now);
+    if (entryFingerprint(orig) !== fp) return void problems.push(`${at}：${L} #${id}（${String(orig['name'])}）は、出力したあとにサイトで変わっています。出力し直してから直してください`);
     const body: JsonObject = {};
     const fixed: string[] = [];
     const removed: string[] = [];
@@ -124,17 +248,20 @@ export function cardChanges(edited: ConfigExport, live: Map<number, JsonObject |
       }
       if (k in orig && same(c[k] as Json, orig[k] as Json)) continue;
       if (k === 'archived' && c[k] === true) archive = true;
-      else if (FIELDS.has(k)) body[k] = c[k] as Json;
+      else if (fields.has(k)) body[k] = c[k] as Json;
       else fixed.push(k);
     }
-    const label = `${at}：質問 #${id}（${String(orig['name'])}）`;
+    const label = `${at}：${L} #${id}（${String(orig['name'])}）`;
     if (fixed.length > 0) problems.push(`${label} の ${fixed.join('・')} は変えられません`);
     if (removed.length > 0) problems.push(`${label} の ${removed.join('・')} を消しています。変えるときは、消さずに値を書き換えてください`);
     const both = archive && Object.keys(body).length > 0;
     if (both) problems.push(`${label}：アーカイブと変更は一緒にできません。どちらかにしてください`);
     if (fixed.length > 0 || removed.length > 0 || both) return;
-    if (archive) changes.push({ op: 'archive', kind: 'card', id, name: String(orig['name']) });
-    else if (Object.keys(body).length > 0) changes.push({ op: 'update', kind: 'card', id, name: String(orig['name']), body });
+    const n = problems.length;
+    if (!archive) spec.update?.(body, c, now, label, problems);
+    if (problems.length > n) return;
+    if (archive) changes.push({ op: 'archive', kind, id, name: String(orig['name']) });
+    else if (Object.keys(body).length > 0) changes.push({ op: 'update', kind, id, name: String(orig['name']), body });
   });
-  return { changes, problems, unchanged };
+  return unchanged;
 }

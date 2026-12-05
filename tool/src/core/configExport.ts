@@ -109,6 +109,14 @@ const without = (o: JsonObject, keys: string[]): JsonObject => Object.fromEntrie
 // 質問 1 件を、出力の形にする（GET /api/card/:id の応答から。F-4 で今の中身と比べるときも同じ形にする）
 export const exportedCard = (x: JsonObject) => canonical(without(x, ['collection'])) as JsonObject;
 
+// ダッシュボード 1 件を、出力の形にする（GET /api/dashboard/:id の応答から）。区画に載せた質問の写し（card と、系列の series）は
+// ID だけにする（質問は cards にある。系列の順は変えない）。写しには、対象外のコレクションの質問の定義やコレクションの名前が入っていることがある
+export const exportedDashboard = (d: JsonObject) =>
+  canonical({
+    ...without(d, ['collection']),
+    dashcards: byId(((d['dashcards'] as JsonObject[] | undefined) ?? []).map((dc) => ({ ...without(dc, ['card', 'series']), series: seriesIds(dc['series']) }))),
+  }) as JsonObject;
+
 // 出力の 1 件の指紋（出力の形にしたものから取る）
 export const entryFingerprint = (x: JsonObject) => fingerprint(canonical(x));
 
@@ -193,16 +201,7 @@ export function buildConfigExport(raw: RawConfig, site: SiteInfo, now: Date): Co
     tables: c(byId(tables)),
     collections: c(byId(kept.map((x) => without(x, ['effective_ancestors', 'effective_location'])))),
     cards: byId(cards.map(exportedCard)),
-    // 区画に載せた質問の写し（card と、系列の series）は ID だけにする（質問は cards にある。系列の順は変えない）。
-    // 写しには、対象外のコレクションの質問の定義やコレクションの名前が入っていることがある
-    dashboards: c(
-      byId(
-        dashboards.map((d) => ({
-          ...without(d, ['collection']),
-          dashcards: byId(((d['dashcards'] as JsonObject[] | undefined) ?? []).map((dc) => ({ ...without(dc, ['card', 'series']), series: seriesIds(dc['series']) }))),
-        })),
-      ),
-    ),
+    dashboards: byId(dashboards.map(exportedDashboard)),
     segments: c(byId(legacy(raw.segments).map((x) => without(x, ['table'])))),
     metrics: c(byId(legacy(raw.metrics).map((x) => without(x, ['table'])))),
     fingerprints: { collections: {}, cards: {}, dashboards: {}, segments: {}, metrics: {} },

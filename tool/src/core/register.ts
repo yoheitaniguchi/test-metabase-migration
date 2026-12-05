@@ -7,8 +7,8 @@
 
 import type { ExecutionLog, Executor, SiteInfo } from './backup';
 import type { ExecutionPlan, Step } from './execplan';
-import { secret } from './execplan';
-import type { Database, Json } from './types';
+import { entries, ref, secret } from './execplan';
+import type { Database, Json, PermissionGroup } from './types';
 
 export type Engine = 'postgres' | 'mysql';
 
@@ -201,10 +201,39 @@ function settingsNote(def: DbDefinition, d: Database): string {
 
 export const toRegister = (rp: RegistrationPlan) => rp.rows.filter((r) => r.action === 'register');
 
-// 登録の実行計画。止める理由があれば作らない。パスワードは { $secret: passwordEnv } の置き場だけを入れる
-export function buildRegistrationPlan(rp: RegistrationPlan): ExecutionPlan {
+// 外すのは、管理者のほかのグループ（Metabase が管理者の権限を変えさせない）
+export const ADMIN_GROUP_ID = 2;
+export const revocableGroups = (groups: PermissionGroup[]) => groups.filter((g) => g.id !== ADMIN_GROUP_ID);
+
+// 登録したデータソースから外すデータの権限（#80）。v0.48.5 は、登録したデータソースに All Users のデータの権限（SQL を含む）を
+// 既定で付けるので、登録した直後に、管理者のほかの全グループのデータの権限を「なし」にする。付け替えを送ると旧と同じ権限に直る
+const NO_DATA = { data: { schemas: 'none', native: 'none' } };
+function revokeSteps(def: DbDefinition, groups: PermissionGroup[]): Step[] {
+  const reg = `database:${def.name}`;
+  const graph = `permissions:graph:${def.name}`;
+  const body = Object.fromEntries(revocableGroups(groups).map((g) => [String(g.id), entries([[ref(reg, 'id'), NO_DATA]])]));
+  const item = { kind: 'データの権限', id: ref(reg, 'id'), name: `${def.name}（管理者のほかのデータの権限を外す）` };
+  const skipIf = [{ on: { [reg]: def.name }, message: '「{failed}」を登録できなかったので、権限は外しません' }];
+  return [
+    // 権限の revision は、送る直前に取る
+    { key: graph, phase: 'データの権限を外す', item, quiet: true, request: { method: 'GET', path: ['/api/permissions/graph'] }, skipIf: [{ ...skipIf[0]!, message: null }] },
+    {
+      key: `permissions:${def.name}`,
+      phase: 'データの権限を外す',
+      item,
+      request: { method: 'PUT', path: ['/api/permissions/graph'], body: { revision: ref(graph, 'revision') as unknown as Json, groups: body } },
+      // もう外れていれば済んでいる（Metabase は「なし」の権限をグラフから省く）
+      doneIf: { path: ['/api/permissions/graph'], has: { groups: body }, absent: ['none', 'no'], loose: 4 },
+      skipIf: [...skipIf, { on: { [graph]: '' }, message: null }],
+    },
+  ];
+}
+
+// 登録の実行計画。止める理由があれば作らない。パスワードは { $secret: passwordEnv } の置き場だけを入れる。
+// revoke にグループを渡すと、登録した直後に、そのデータソースから管理者のほかのデータの権限を外す（#80）
+export function buildRegistrationPlan(rp: RegistrationPlan, revoke: PermissionGroup[] | null = null): ExecutionPlan {
   if (rp.stops.length > 0) throw new Error(`登録できません：${rp.stops.join('／')}`);
-  const steps: Step[] = toRegister(rp).map(({ def }) => ({
+  const steps: Step[] = toRegister(rp).flatMap(({ def }): Step[] => [{
     key: `database:${def.name}`,
     phase: 'データソースの登録',
     item: { kind: 'データソース', id: '-', name: def.name },
@@ -235,7 +264,7 @@ export function buildRegistrationPlan(rp: RegistrationPlan): ExecutionPlan {
         },
       },
     },
-  }));
+  }, ...(revoke && revocableGroups(revoke).length > 0 ? revokeSteps(def, revoke) : [])]);
   return { kind: 'metabase-execution-plan', version: 1, purpose: 'register', doneLabel: '登録', steps, runAfter: { label: '', cards: [] } };
 }
 
@@ -258,10 +287,19 @@ export interface RegistrationRecord {
   site: SiteInfo;
   executor: Executor;
   rows: { name: string; engine: Engine; target: string; user: string; passwordEnv: string; action: Action; reason: string; existingId: number | null }[];
+  // 登録した直後にデータの権限を外したグループの名前（#80）。外さなかったときは null（この項目がない前の記録も同じ）
+  revokedGroups?: string[] | null;
   results: ExecutionLog;
 }
 
-export function makeRegistrationRecord(rp: RegistrationPlan, site: SiteInfo, executor: Executor, results: ExecutionLog, now: Date): RegistrationRecord {
+export function makeRegistrationRecord(
+  rp: RegistrationPlan,
+  site: SiteInfo,
+  executor: Executor,
+  results: ExecutionLog,
+  now: Date,
+  revoke: PermissionGroup[] | null = null,
+): RegistrationRecord {
   return {
     kind: 'metabase-database-registration',
     version: 1,
@@ -278,6 +316,7 @@ export function makeRegistrationRecord(rp: RegistrationPlan, site: SiteInfo, exe
       reason: r.reason,
       existingId: r.existing?.id ?? null,
     })),
+    revokedGroups: revoke ? revocableGroups(revoke).map((g) => g.name) : null,
     results,
   };
 }

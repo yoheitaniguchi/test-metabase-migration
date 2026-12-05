@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { sitePlanOf } from '../src/core/sitePlan';
 import { execute, rollback, runPlan } from '../src/api/executor';
 import { backupCards, makeBackup, parseBackup, type MigrationPlan } from '../src/core/backup';
-import { buildExecutionPlan, buildRollbackPlan, counts, ref, skipReason, type ExecutionPlan, type Ref, type Step, type StepState } from '../src/core/execplan';
+import { buildExecutionPlan, buildRollbackPlan, counts, entries, ref, resolveRefs, skipReason, type ExecutionPlan, type Ref, type Step, type StepState } from '../src/core/execplan';
 import { emptyOverrides } from '../src/core/mapping';
 import { buildSwitchPlan } from '../src/core/switchPlan';
 import type { Card, Dashboard, DatabaseMetadata, Json, JsonObject, LegacyItems, PermissionGraph, PermissionGroup } from '../src/core/types';
@@ -281,5 +281,20 @@ describe('参照と止める条件', () => {
         expect(pos(reversed, `card:${d}`)).toBeLessThan(pos(reversed, `card:${c.card.id}`));
     expect(p.cards.some((c) => c.deps.length > 0)).toBe(true); // 確かめる意味があること
     expect(ordered.length).toBe(reversed.length);
+  });
+});
+
+describe('$entries：項目名に前の呼び出しの結果を使う（#80）', () => {
+  const results = new Map<string, StepState>([['db', { ok: true, result: { id: 500, name: 'x', o: { a: 1 } } }]]);
+  it('項目名の参照を埋めてオブジェクトにする（入れ子の参照も埋める）', () => {
+    const v = entries([
+      [ref('db', 'id'), { data: ref('db', 'name') as unknown as Json }],
+      ['1', 'all'],
+    ]);
+    expect(resolveRefs({ g: v }, results)).toEqual({ g: { '500': { data: 'x' }, '1': 'all' } });
+  });
+  it('項目名に使えない値や、結果がないときは送らない', () => {
+    expect(() => resolveRefs(entries([[ref('db', 'o'), 1]]), results)).toThrow('項目名に使える値ではない');
+    expect(() => resolveRefs(entries([[ref('none', 'id'), 1]]), results)).toThrow('none の結果がないので');
   });
 });

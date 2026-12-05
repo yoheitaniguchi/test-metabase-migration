@@ -46,6 +46,10 @@
 - 付加項目（注意など）を付ける PUT の宛先：`"path": ["/api/segment/", { "$ref": "segment:1", "$path": ["id"] }]`
 - 権限の revision：送る直前に `GET /api/permissions/graph`（key は `permissions:graph`）を置き、`PUT` の body を `{ "revision": { "$ref": "permissions:graph", "$path": ["revision"] }, "groups": … }` にする
 
+項目名に結果を使うときは、`{ "$entries": [[<項目名>, <値>], …] }` と書きます（#80）。項目名は文字列か `$ref` で、実行器はこの組からオブジェクトを作ります。権限のグラフは、データソースの ID が項目名になるので、登録したデータソースの権限を送るときに使います。項目名の参照が文字列と数のほかの値なら、送らずに失敗にします。
+
+- 登録した直後に権限を外す：`"groups": { "1": { "$entries": [[{ "$ref": "database:新1", "$path": ["id"] }, { "data": { "schemas": "none", "native": "none" } }]] } }`
+
 ## 止める条件
 
 `skipIf` は `{ "on": { "<key>": "<名前>" }, "message": "…" }` の配列です。`on` のどれかが失敗していたら、その呼び出しは送らず、失敗として `message` を記録に残します。`message` の `{failed}` は、当てはまったものの名前を「、」でつないだものに置き換えます。`message` が `null` なら記録に残しません。

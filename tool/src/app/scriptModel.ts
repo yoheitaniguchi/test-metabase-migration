@@ -8,7 +8,7 @@ import { fingerprint } from '../core/guards';
 import { buildRegistrationPlan, toRegister, type RegistrationPlan } from '../core/register';
 import { buildScript, scriptFileName, type ScriptInput } from '../core/script';
 import type { SitePlan } from '../core/sitePlan';
-import type { Json, RunResult } from '../core/types';
+import type { Json, PermissionGroup, RunResult } from '../core/types';
 import type { Site } from '../relay/sites';
 import { rollbackBlock, runBlock, siteConfirmed } from './switchModel';
 
@@ -48,5 +48,6 @@ export function registerScriptBlock(rp: RegistrationPlan, site: Site, siteTyped:
   return null;
 }
 
-export const registerScript = (rp: RegistrationPlan, site: Site, info: SiteInfo, now: Date): SavedScript =>
-  make({ plan: buildRegistrationPlan(rp), site: target(site, info), createdAt: now }, now);
+// groups を渡すと、登録した直後に、そのグループ（管理者のほか）のデータの権限を外す（#80）。グループは保存するときに読んだもの
+export const registerScript = (rp: RegistrationPlan, site: Site, info: SiteInfo, now: Date, groups: PermissionGroup[] | null = null): SavedScript =>
+  make({ plan: buildRegistrationPlan(rp, groups), site: target(site, info), createdAt: now }, now);

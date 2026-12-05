@@ -10,7 +10,7 @@ import { buildChangePlan, buildChangeRollbackPlan, changePath, changeProblems, m
 import { configChanges, configSiteStop, editedIds, parseConfigExport, permissionsEdited, type Live } from '../core/configChanges';
 import type { SitePlan } from '../core/sitePlan';
 import { buildRegistrationPlan, planRegistration, registrationChanged, type DefinitionFile, type RegistrationPlan } from '../core/register';
-import type { Json, JsonObject, RunResult } from '../core/types';
+import type { Json, JsonObject, PermissionGroup, RunResult } from '../core/types';
 import type { Metabase } from './metabase';
 import { siteInfo } from './site';
 
@@ -182,6 +182,7 @@ export async function rollback(mb: Api & Pick<Metabase, 'url' | 'siteUuid'>, b: 
 
 // データソースを登録する（F-2）。送る直前にサイトの登録を読み直し、画面で見せた一覧と同じときだけ送る。
 // 作り直した計画（読み直した登録で決めたもの）と結果を返す。secrets はパスワードの置き場の値（記録には入れない）
+// revoke が true なら、登録した直後に、管理者のほかの全グループのデータの権限を外す（#80）。グループは送る直前に読む
 export async function executeRegistration(
   mb: Api & Pick<Metabase, 'databases'>,
   file: DefinitionFile,
@@ -189,11 +190,13 @@ export async function executeRegistration(
   shown: RegistrationPlan,
   secrets: Record<string, string>,
   o: RunOptions,
-): Promise<{ plan: RegistrationPlan; log: ExecutionLog }> {
+  revoke = false,
+): Promise<{ plan: RegistrationPlan; log: ExecutionLog; groups: PermissionGroup[] | null }> {
   const plan = planRegistration(file, siteName, await mb.databases());
   const changed = registrationChanged(shown, plan);
   if (changed) throw new Error(changed);
-  return { plan, log: await runPlan(mb, buildRegistrationPlan(plan), new Map(), o, secrets) };
+  const groups = revoke ? await mb.call<PermissionGroup[]>('GET', '/api/permissions/group') : null;
+  return { plan, log: await runPlan(mb, buildRegistrationPlan(plan, groups), new Map(), o, secrets), groups };
 }
 
 // F-4（4-2a）：変える相手の今の定義を読み、変更前の記録を作る。利用者は記録を保存してから送る（付け替えと同じ）

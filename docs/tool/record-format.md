@@ -118,7 +118,7 @@
 
 ## 登録の記録（#30）
 
-データソースの一括登録（F-2）の記録は、付け替えの記録とは別の形（`kind: "metabase-database-registration"`）です。形とパスワードを入れないことは [registration.md](registration.md) の「登録の記録」にあります。実行の結果（`results`）は、上の実行記録と同じ形です。
+データソースの一括登録（F-2）の記録は、付け替えの記録とは別の形（`kind: "metabase-database-registration"`）です。形とパスワードを入れないことは [registration.md](registration.md) の「登録の記録」にあります。登録した直後にデータの権限を外したときは、外したグループの名前を `revokedGroups` に残します（#80。この項目のない前の記録は、外していないものとして読みます）。実行の結果（`results`）は、上の実行記録と同じ形です。
 
 ## F-4 の変更の記録（#61）
 

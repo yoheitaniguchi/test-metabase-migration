@@ -103,6 +103,22 @@ describe('定義ファイルからの一括登録（検証環境）', () => {
     );
   });
 
+  it('登録した直後に、管理者のほかのグループのデータの権限を外す（#80）', async () => {
+    const name = `${TAG} 新3 の管理用 DB（権限を外す）`;
+    const file = parseDefinitions({ ...definitions, databases: [{ name, engine: 'postgres', host: 'data-new-3', dbname: 'postgres', user: 'dbuser', passwordEnv: DB_PASSWORD_ENV }] });
+    const shown = planRegistration(file, SITE, await mb.databases());
+    const { log, groups } = await executeRegistration(mb, file, SITE, shown, { [DB_PASSWORD_ENV]: DB_PASSWORD }, opts, true);
+    expect(log.items.every((i) => i.ok)).toBe(true);
+    const [d] = registeredOf(log);
+    const graph = await mb.call<{ groups: Record<string, Record<string, { data?: unknown }>> }>('GET', '/api/permissions/graph');
+    const access = Object.entries(graph.groups)
+      .filter(([, dbs]) => dbs[String(d!.id)]?.data !== undefined)
+      .map(([g]) => groups!.find((x) => String(x.id) === g)?.name ?? g);
+    // 残るのは管理者だけ（Metabase が既定で付ける All Users の権限は外した）
+    expect(access).toEqual(['Administrators']);
+    report.push(`登録した直後に権限を外す：「${name}」（ID ${d!.id}）。データの権限が残ったグループ：${access.join('、')}（外したグループ：${groups!.filter((g) => g.id !== 2).map((g) => g.name).join('、')}）`);
+  });
+
   it('別のサイトの定義ファイルでは登録しない（F-6）', async () => {
     const file = parseDefinitions({ ...definitions, site: 'test-site-2' });
     const rp = planRegistration(file, SITE, await mb.databases());

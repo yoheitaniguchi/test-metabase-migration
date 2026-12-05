@@ -156,6 +156,10 @@ def is_ref(x):
     return isinstance(x, dict) and isinstance(x.get("$ref"), str) and isinstance(x.get("$path"), list)
 
 
+def is_entries(x):
+    return isinstance(x, dict) and len(x) == 1 and isinstance(x.get("$entries"), list)
+
+
 def is_secret(x):
     return isinstance(x, dict) and len(x) == 1 and isinstance(x.get("$secret"), str)
 
@@ -178,6 +182,14 @@ def resolve_refs(v, results):
         if x is None:
             raise ValueError("{} の結果に {} がありません".format(v["$ref"], ".".join(str(p) for p in v["$path"])))
         return x
+    if is_entries(v):
+        out = {}
+        for k, e in v["$entries"]:
+            key = k if isinstance(k, str) else resolve_refs(k, results)
+            if isinstance(key, bool) or not isinstance(key, (str, int)):
+                raise ValueError("項目名に使える値ではないので、送れません")
+            out[str(key)] = resolve_refs(e, results)
+        return out
     if isinstance(v, list):
         return [resolve_refs(e, results) for e in v]
     if isinstance(v, dict):

@@ -83,6 +83,7 @@ export function parseConfigExport(text: string): ConfigExport {
   const site = v['site'];
   if (!isObj(site) || typeof site['url'] !== 'string' || typeof site['name'] !== 'string' || !(site['uuid'] === null || typeof site['uuid'] === 'string'))
     throw new Error('出力のサイト（site）が欠けているか、形が違います。出力し直してください');
+  if (!Array.isArray(v['databases'])) throw new Error('出力にデータソース（databases）がありません');
   if (!Array.isArray(v['cards'])) throw new Error('出力に質問（cards）がありません');
   if (!Array.isArray(v['dashboards'])) throw new Error('出力にダッシュボード（dashboards）がありません');
   if (!Array.isArray(v['collections'])) throw new Error('出力にコレクション（collections）がありません');
@@ -437,6 +438,13 @@ function dataProblem(d: Json | undefined): string | null {
   const schemas = d['schemas'];
   if (!(schemas === 'all' || schemas === 'none' || isObj(schemas)))
     return schemas === 'block' ? 'block は有料版の機能なので、OSS 版では書けません' : 'schemas は all・none か、スキーマ・テーブルごとの形で書いてください';
+  // スキーマ・テーブルごと：{ "スキーマ": "all" | "none" | { "テーブルの ID": "all" | "none" } }。行単位の制限（sandboxed など）は有料版の機能
+  if (isObj(schemas)) {
+    const bad = Object.entries(schemas).flatMap(([sc, v]) =>
+      v === 'all' || v === 'none' ? [] : isObj(v) ? Object.entries(v).flatMap(([t, x]) => (x === 'all' || x === 'none' ? [] : [`${sc}.${t}`])) : [sc],
+    );
+    if (bad.length > 0) return `スキーマ・テーブルごとの値は all か none で書いてください（${bad.join('・')}。行単位の制限などは有料版の機能）`;
+  }
   if (!(d['native'] === undefined || d['native'] === 'write' || d['native'] === 'none')) return 'native は write か none で書いてください';
   if (d['native'] === 'write' && schemas !== 'all') return 'SQL を書ける（native が write）ときは、schemas を all にしてください';
   return null;

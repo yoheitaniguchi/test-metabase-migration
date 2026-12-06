@@ -26,6 +26,8 @@ export function registerBlock(rp: RegistrationPlan, site: Site, i: RegisterInput
 // 外せなかったもの（送って失敗した、途中で止めて送っていない）を返す。外さなかった記録（revokedGroups が null）なら null
 export function revokeShortfall(record: RegistrationRecord): { id: number; name: string; reason: string }[] | null {
   if (!record.revokedGroups) return null;
+  // 管理者のほかにグループがなければ、外すものはない（計画にも権限の呼び出しを入れていない）
+  if (record.revokedGroups.length === 0) return [];
   const perms = record.results.items.filter((i) => i.kind === 'データの権限');
   return registeredOf(record.results).flatMap((d) => {
     if (perms.some((i) => i.id === d.id && i.ok)) return [];

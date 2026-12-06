@@ -47,6 +47,7 @@ describe('登録した直後に権限を外せたか', () => {
   it('全部外せたら空。外さなかった記録（前の記録も）なら null', () => {
     expect(revokeShortfall(rec([ds(5, 'A'), perm(5, 'A'), ds(6, 'B'), perm(6, 'B')]))).toEqual([]);
     expect(revokeShortfall(rec([ds(5, 'A')], null))).toBeNull();
+    expect(revokeShortfall(rec([ds(5, 'A')], []))).toEqual([]);
     expect(revokeShortfall({ results: { items: [ds(5, 'A')], runs: [] } } as unknown as RegistrationRecord)).toBeNull();
   });
 

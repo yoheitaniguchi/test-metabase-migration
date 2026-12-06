@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseDefinitions, planRegistration } from '../src/core/register';
 import type { Site } from '../src/relay/sites';
-import { registerBlock } from '../src/app/registerModel';
+import { registerBlock, revokeShortfall } from '../src/app/registerModel';
+import type { RegistrationRecord } from '../src/core/register';
 
 const site: Site = { name: 'test-site-1', environment: '検証', url: 'http://localhost:3000' };
 const defs = (site = 'test-site-1') =>
@@ -33,5 +34,32 @@ describe('登録のボタンを押せるまで', () => {
       { id: 2, name: 'B', engine: 'postgres', details: { host: 'b', dbname: 'b' } },
     ];
     expect(registerBlock(planRegistration(defs(), 'test-site-1', all), site, ok)).toBe('登録するものがありません（全部登録済みです）');
+  });
+});
+
+// #80：登録できたデータソースごとに、権限を外せた記録があるかを見る
+describe('登録した直後に権限を外せたか', () => {
+  const ds = (id: number | string, name: string, ok = true, error?: string) => ({ kind: 'データソース', id, name, ok, ...(error ? { error } : {}) });
+  const perm = (id: number | string, name: string, ok = true, error?: string) => ({ kind: 'データの権限', id, name: `${name}（管理者のほかのデータの権限を外す）`, ok, ...(error ? { error } : {}) });
+  const rec = (items: RegistrationRecord['results']['items'], revokedGroups: string[] | null = ['All Users']) =>
+    ({ revokedGroups, results: { items, runs: [] } }) as unknown as RegistrationRecord;
+
+  it('全部外せたら空。外さなかった記録（前の記録も）なら null', () => {
+    expect(revokeShortfall(rec([ds(5, 'A'), perm(5, 'A'), ds(6, 'B'), perm(6, 'B')]))).toEqual([]);
+    expect(revokeShortfall(rec([ds(5, 'A')], null))).toBeNull();
+    expect(revokeShortfall({ results: { items: [ds(5, 'A')], runs: [] } } as unknown as RegistrationRecord)).toBeNull();
+  });
+
+  it('途中で止めて送っていないものを見落とさない', () => {
+    expect(revokeShortfall(rec([ds(5, 'A'), perm(5, 'A'), ds(6, 'B')], ['All Users']))).toEqual([{ id: 6, name: 'B', reason: '途中で止めたので、権限を外していません' }]);
+  });
+
+  it('送って失敗したものは、その理由を出す', () => {
+    expect(revokeShortfall(rec([ds(5, 'A'), perm(5, 'A', false, '断られました')]))).toEqual([{ id: 5, name: 'A', reason: '断られました' }]);
+  });
+
+  it('登録できなかったもの（権限は外さない）は、知らせに入れない', () => {
+    const items = [ds('-', 'A', false, '接続できません'), perm('-', 'A', false, '「A」を登録できなかったので、権限は外しません'), ds(6, 'B'), perm(6, 'B')];
+    expect(revokeShortfall(rec(items))).toEqual([]);
   });
 });

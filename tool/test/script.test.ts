@@ -373,6 +373,27 @@ describe('スクリプトを流す（python3）', () => {
     const db = (current.api.state.lists.get('/api/database') ?? [])[0] as JsonObject;
     expect((db['details'] as JsonObject)['password']).toBe(pw);
   });
+  it('登録：登録した直後にデータの権限を外す（#80。項目名に登録した ID を使う $entries を画面と同じに埋める）', async () => {
+    const file = parseDefinitions({
+      kind: 'metabase-database-definitions',
+      version: 1,
+      site: 'test-site-1',
+      databases: [{ name: '新4（会計）', engine: 'postgres', host: 'data-new-4', dbname: 'data_new_4', user: 'dbuser' }],
+    });
+    const groups = [
+      { id: 2, name: 'Administrators' },
+      { id: 1, name: 'All Users' },
+    ];
+    const plan = buildRegistrationPlan(planRegistration(file, 'test-site-1', []), groups);
+    current = { api: memApi({ graph: { revision: 1, groups: { '1': { '500': { data: { schemas: 'all', native: 'write' } } } } } }), uuid: SITE.uuid };
+    const r = await runScript(plan, { env: { MB_DB_PASSWORD: 'pw' } });
+    expect(r.code).toBe(0);
+    expect(r.record!.results.items.map((i) => [i.kind, i.id, i.ok])).toEqual([
+      ['データソース', 500, true],
+      ['データの権限', 500, true],
+    ]);
+    expect(current.api.state.graph.groups).toEqual({});
+  });
 });
 
 describe('スクリプトを流す：つなぎ方と止め方', () => {

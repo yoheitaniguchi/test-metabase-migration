@@ -82,4 +82,13 @@ describe('データソースの登録', () => {
     const all = [{ id: 1, name: 'A', engine: 'postgres', details: { host: 'a', port: 5432, dbname: 'a' } }];
     expect(registerScriptBlock(planRegistration(defs, 'test-site-1', all), site, 'test-site-1')).toBe('登録するものがありません（全部登録済みです）');
   });
+  it('権限を外すのにグループを読めていなければ保存しない（外さないスクリプトにしない。#80）', () => {
+    const rp = planRegistration(defs, 'test-site-1', []);
+    expect(registerScriptBlock(rp, site, 'test-site-1', { on: true, groups: null })).toContain('権限のグループの一覧を読めていない');
+    expect(registerScriptBlock(rp, site, 'test-site-1', { on: false, groups: null })).toBeNull();
+    const groups = [{ id: 2, name: 'Administrators' }, { id: 1, name: 'All Users' }];
+    expect(registerScriptBlock(rp, site, 'test-site-1', { on: true, groups })).toBeNull();
+    const steps = payloadOf(registerScript(rp, site, SITE, AT, groups).text).plan.steps.map((x: { key: string }) => x.key);
+    expect(steps).toEqual(['database:A', 'permissions:graph:A', 'permissions:A']);
+  });
 });

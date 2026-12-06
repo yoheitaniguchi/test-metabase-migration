@@ -122,6 +122,15 @@ export function maskSecrets(text: string, secrets: Record<string, string>): stri
 export const isRef = (x: unknown): x is Ref =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && typeof (x as Ref).$ref === 'string' && Array.isArray((x as Ref).$path);
 
+// 項目名に前の呼び出しの結果を使うオブジェクト（#80。権限のグラフは、登録したデータソースの ID が項目名になる）。
+// 実行のときに、[項目名, 値] の組からオブジェクトを作る。項目名は文字列か参照（埋めた値は文字列か数）
+export interface Entries {
+  $entries: [string | Ref, Json][];
+}
+export const entries = (list: [string | Ref, Json][]): Json => ({ $entries: list }) as unknown as Json;
+export const isEntries = (x: unknown): x is Entries =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) && Object.keys(x).length === 1 && Array.isArray((x as Entries).$entries);
+
 // actual が expected の中身を含むか（#42）。
 // - オブジェクト：expected に書いた項目を比べる。根から loose 段目までは、actual にある余分な項目を見ない（Metabase が足す
 //   更新日時などのため）。それより深いところ（質問のクエリ、列の settings、セグメントの定義、権限の中身など値そのもの）は、
@@ -511,6 +520,16 @@ export function resolveRefs(v: Json | Ref, results: Map<string, StepState>): Jso
     }
     if (x === null) throw new Error(`${v.$ref} の結果に ${v.$path.join('.')} がありません`);
     return x;
+  }
+  if (isEntries(v)) {
+    const out: JsonObject = {};
+    for (const [k, e] of v.$entries) {
+      const key = typeof k === 'string' ? k : resolveRefs(k, results);
+      // 数は整数だけ（runner.py と同じ）
+      if (typeof key !== 'string' && !(typeof key === 'number' && Number.isInteger(key))) throw new Error('項目名に使える値ではないので、送れません');
+      out[String(key)] = resolveRefs(e, results);
+    }
+    return out;
   }
   if (Array.isArray(v)) return v.map((e) => resolveRefs(e, results));
   if (v !== null && typeof v === 'object') {

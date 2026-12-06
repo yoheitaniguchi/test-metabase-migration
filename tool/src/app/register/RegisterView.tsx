@@ -9,6 +9,7 @@ import { executeRegistration, type Progress } from '../../api/executor';
 import type { Metabase } from '../../api/metabase';
 import { executorOf, siteInfo } from '../../api/site';
 import {
+  ADMIN_GROUP_ID,
   buildRegistrationPlan,
   ENGINES,
   makeRegistrationRecord,
@@ -20,11 +21,11 @@ import {
   type DefinitionFile,
   type RegistrationRecord,
 } from '../../core/register';
-import type { Database } from '../../core/types';
+import type { Database, PermissionGroup } from '../../core/types';
 import type { Site } from '../../relay/sites';
 import { Badge, Counts, Notice, downloadJson, downloadText, readFileText, stamp } from '../../ui/ui';
 import { registerScript, registerScriptBlock } from '../scriptModel';
-import { actionLabel, registerBlock } from '../registerModel';
+import { actionLabel, registerBlock, revokeShortfall } from '../registerModel';
 import { currentSite, fileName, liveSiteStop } from '../switchModel';
 import { DryRun, ProgressBar, SiteConfirm } from '../switch/parts';
 import { useWork } from '../work';
@@ -48,6 +49,9 @@ export function RegisterView({
   const [file, setFile] = useState<{ name: string; defs: DefinitionFile } | null>(null);
   const [loadError, setLoadError] = useState<string[]>([]);
   const [dbs, setDbs] = useState<Database[] | null>(null);
+  const [groups, setGroups] = useState<PermissionGroup[] | null>(null);
+  // 登録した直後に、管理者のほかのグループのデータの権限を外す（#80。既定は外す）
+  const [revoke, setRevoke] = useState(true);
   const [siteTyped, setSiteTyped] = useState('');
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState('');
@@ -64,11 +68,11 @@ export function RegisterView({
   const rp = useMemo(() => (file && dbs ? planRegistration(file.defs, site.name, dbs) : null), [file, dbs, site.name]);
   const dry = useMemo(() => {
     try {
-      return rp ? buildRegistrationPlan(rp) : null;
+      return rp ? buildRegistrationPlan(rp, revoke ? groups : null) : null;
     } catch {
       return null;
     }
-  }, [rp]);
+  }, [rp, revoke, groups]);
   const busy = work.busy !== '' || running;
 
   // サイトの登録を読む（定義ファイルを読んだときと、「読み直す」で）
@@ -76,9 +80,14 @@ export function RegisterView({
     setWork((w) => ({ ...w, busy: 'データソースの一覧の読み込み' }));
     setError('');
     try {
-      setDbs(await mb.databases());
+      // 両方そろってから入れる（グループだけ前のものが残ったり、読めないまま進んだりしないように）
+      setDbs(null);
+      setGroups(null);
+      const [d, g] = await Promise.all([mb.databases(), mb.permissionGroups()]);
+      setDbs(d);
+      setGroups(g);
     } catch (e) {
-      setError(`データソースの一覧を読めませんでした：${errText(e)}`);
+      setError(`データソースと権限のグループの一覧を読めませんでした：${errText(e)}`);
     } finally {
       setWork((w) => ({ ...w, busy: '' }));
     }
@@ -108,7 +117,7 @@ export function RegisterView({
 
   // スクリプトとして保存したら、画面からは送らない（両方で送ると二重になる）
   const block = !rp ? '定義ファイルを読み込んでください' : scripted ? 'スクリプトとして保存したので、画面からは登録しません' : registerBlock(rp, site, { siteTyped, passwords, confirm });
-  const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped) : '定義ファイルを読み込んでください';
+  const scriptBlock = rp ? registerScriptBlock(rp, site, siteTyped, { on: revoke, groups }) : '定義ファイルを読み込んでください';
   const saveScript = () => {
     if (!rp || scriptBlock || scripted) return;
     setError('');
@@ -116,7 +125,7 @@ export function RegisterView({
     setPasswords({});
     setConfirm('');
     try {
-      const s = registerScript(rp, site, currentSite(site, siteUuid), new Date());
+      const s = registerScript(rp, site, currentSite(site, siteUuid), new Date(), revoke ? groups : null);
       downloadText(s.name, s.text, 'text/x-python');
       setScripted(s.name);
     } catch (e) {
@@ -146,12 +155,12 @@ export function RegisterView({
       if (moved) throw new Error(moved);
       // 実行者も送る前に取る（送ったあとの読み取りが失敗して、登録の結果と記録を失わないように。F-8）
       const executor = await executorOf(amb);
-      const { plan, log } = await executeRegistration(amb, file.defs, site.name, rp, secrets, o);
+      const { plan, log, groups: revoked } = await executeRegistration(amb, file.defs, site.name, rp, secrets, o, revoke);
       if (log.stopped && log.items.length === 0) {
         setNotice('登録する前に止めました。何も登録していません。');
         return;
       }
-      const record = makeRegistrationRecord(plan, currentSite(site, siteUuid), executor, log, new Date());
+      const record = makeRegistrationRecord(plan, currentSite(site, siteUuid), executor, log, new Date(), revoked);
       setResult({ record, saved: false });
       onRegistered();
     } catch (e) {
@@ -167,8 +176,10 @@ export function RegisterView({
   if (result) {
     const log = result.record.results;
     const done = registeredOf(log);
-    const failed = log.items.filter((i) => !i.ok);
-    const itemOf = (name: string) => log.items.find((i) => i.name === name);
+    const failed = log.items.filter((i) => !i.ok && i.kind === 'データソース');
+    const revoked = result.record.revokedGroups ?? null;
+    const shortfall = revokeShortfall(result.record);
+    const itemOf = (name: string) => log.items.find((i) => i.name === name && i.kind === 'データソース');
     return (
       <section>
         <h2>データソースの一括登録</h2>
@@ -189,6 +200,7 @@ export function RegisterView({
               setResult(null);
               setFile(null);
               setDbs(null);
+              setGroups(null);
               setSiteTyped('');
             }}
           >
@@ -208,6 +220,25 @@ export function RegisterView({
         ) : (
           !log.stopped && <Notice tone="ok">登録するものは、すべて登録できました。Metabase がテーブルの読み取り（同期）を始めています。</Notice>
         )}
+        {done.length > 0 &&
+          (shortfall && shortfall.length > 0 ? (
+            <Notice tone="bad">
+              次のデータソースは、データの権限を外せていません。全員が見られるおそれがあるので、構成の出力の変更（F-4）でデータの権限を外してください。
+              <ul>
+                {shortfall.map((s) => (
+                  <li key={s.id}>
+                    {s.name}（ID {s.id}）：{s.reason}
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          ) : revoked ? (
+            <Notice tone="info">
+              登録したデータソースから、管理者のほかのグループ（{revoked.join('、') || 'なし'}）のデータの権限を外しました。付け替えを送ると、旧と同じ権限が付きます。
+            </Notice>
+          ) : (
+            <Notice tone="warn">登録したデータソースには、Metabase の既定で All Users（全員）のデータの権限が付いています。付け替えを送るまでは、全員が見られます。</Notice>
+          ))}
         <table className="grid">
           <thead>
             <tr>
@@ -323,6 +354,15 @@ export function RegisterView({
               ))}
             </tbody>
           </table>
+          {toRegister(rp).length > 0 && rp.stops.length === 0 && (
+            <label className="box" style={{ display: 'block' }}>
+              <input type="checkbox" checked={revoke} disabled={running || !!scripted} onChange={(e) => setRevoke(e.target.checked)} />
+              登録した直後に、管理者のほかのグループ（{groups ? groups.filter((g) => g.id !== ADMIN_GROUP_ID).map((g) => g.name).join('、') : '…'}）のデータの権限を外す
+              <span className="muted small">
+                （Metabase は、登録したデータソースに All Users のデータの権限（SQL を含む）を付けます。外しておくと、付け替えを送るまでと、付け替えを元に戻したあとに、全員が見られることはありません。付け替えを送ると、旧と同じ権限が付きます）
+              </span>
+            </label>
+          )}
           {dry && dry.steps.length > 0 && <DryRun plan={dry} />}
           {toRegister(rp).length > 0 && rp.stops.length === 0 && (
             <ol className="steps-list">

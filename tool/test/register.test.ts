@@ -12,8 +12,9 @@ import {
   registeredOf,
   registrationChanged,
 } from '../src/core/register';
-import type { Database, JsonObject } from '../src/core/types';
+import type { Database, Json, JsonObject } from '../src/core/types';
 import { fakeApi } from './fakeApi';
+import { memApi } from './memApi';
 
 const opts = { onProgress: () => {}, shouldStop: () => false };
 const PASS = 'test-db-pass-9';
@@ -288,5 +289,99 @@ describe('境界の場合（レビューで足したもの）', () => {
     expect(log.stopped).toBe(true);
     expect(log.items).toEqual([]);
     expect(api.calls).toEqual([]);
+  });
+});
+
+// #80：v0.48.5 は、登録したデータソースに All Users のデータの権限を既定で付ける。登録した直後に外す
+describe('登録した直後にデータの権限を外す（#80）', () => {
+  const GROUPS = [
+    { id: 2, name: 'Administrators' },
+    { id: 1, name: 'All Users' },
+    { id: 63, name: '閲覧者' },
+  ];
+  const two = parseDefinitions(file([def(), def({ name: '新5', host: 'data-new-5', dbname: 'data_new_5' })]));
+  const rp = planRegistration(two, 'test-site-1', []);
+  // 実機と同じく、登録したデータソース（500・501）に All Users の権限が付いている状態から始める
+  const opened = () => ({ revision: 1, groups: { '1': { '500': { data: { schemas: 'all', native: 'write' } }, '501': { data: { schemas: 'all', native: 'write' } } } } });
+
+  it('外すときは、登録ごとに権限を読み直して、管理者のほかの全グループを「なし」にする', () => {
+    const plan = buildRegistrationPlan(rp, GROUPS);
+    expect(plan.steps.map((s) => s.key)).toEqual([
+      'database:新4（会計）',
+      'permissions:graph:新4（会計）',
+      'permissions:新4（会計）',
+      'database:新5',
+      'permissions:graph:新5',
+      'permissions:新5',
+    ]);
+    const put = plan.steps[2]!;
+    expect(put.request).toEqual({
+      method: 'PUT',
+      path: ['/api/permissions/graph'],
+      body: {
+        revision: { $ref: 'permissions:graph:新4（会計）', $path: ['revision'] },
+        groups: {
+          '1': { $entries: [[{ $ref: 'database:新4（会計）', $path: ['id'] }, { data: { schemas: 'none', native: 'none' } }]] },
+          '63': { $entries: [[{ $ref: 'database:新4（会計）', $path: ['id'] }, { data: { schemas: 'none', native: 'none' } }]] },
+        },
+      },
+    });
+    expect(put.skipIf![0]).toEqual({ on: { 'database:新4（会計）': '新4（会計）' }, message: '「{failed}」を登録できなかったので、権限は外しません' });
+    // 外さないとき・管理者のほかにグループがないときは、登録だけ
+    expect(buildRegistrationPlan(rp).steps).toHaveLength(2);
+    expect(buildRegistrationPlan(rp, [GROUPS[0]!]).steps).toHaveLength(2);
+  });
+
+  it('送ると、登録したデータソースの ID でデータの権限を外す。もう一度送っても何も送らない', async () => {
+    const api = memApi({ graph: opened() });
+    const plan = buildRegistrationPlan(rp, GROUPS);
+    const log = await runPlan(api, plan, new Map(), opts, { MB_DB_PASSWORD: PASS });
+    expect(log.items).toEqual([
+      { kind: 'データソース', id: 500, name: '新4（会計）', ok: true },
+      { kind: 'データの権限', id: 500, name: '新4（会計）（管理者のほかのデータの権限を外す）', ok: true },
+      { kind: 'データソース', id: 501, name: '新5', ok: true },
+      { kind: 'データの権限', id: 501, name: '新5（管理者のほかのデータの権限を外す）', ok: true },
+    ]);
+    expect(api.state.graph.groups).toEqual({});
+    expect(registeredOf(log)).toEqual([
+      { id: 500, name: '新4（会計）' },
+      { id: 501, name: '新5' },
+    ]);
+    const before = api.calls.filter((c) => !c.startsWith('GET')).length;
+    const again = await runPlan(api, plan, new Map(), opts, { MB_DB_PASSWORD: PASS });
+    expect(api.calls.filter((c) => !c.startsWith('GET')).length).toBe(before);
+    expect(again.items.every((i) => i.ok && i.done)).toBe(true);
+  });
+
+  it('登録できなかったものは、権限を外さない（ほかのものは外す）', async () => {
+    const api = memApi({ graph: opened() });
+    const shown = planRegistration(two, 'test-site-1', []);
+    let n = 0;
+    // 1 件目の登録だけ断る。グループは送る直前に読む
+    const wrapped = {
+      ...api,
+      databases: async () => [] as Database[],
+      call: async <T,>(m: string, p: string, b?: unknown): Promise<T> => {
+        if (p === '/api/permissions/group') return GROUPS as T;
+        if (m === 'POST' && p === '/api/database' && n++ === 0) throw new Error('接続できません');
+        return api.call<T>(m, p, b as Json);
+      },
+    };
+    const { log, groups } = await executeRegistration(wrapped, two, 'test-site-1', shown, { MB_DB_PASSWORD: PASS }, opts, true);
+    expect(groups).toEqual(GROUPS);
+    expect(log.items.map((i) => [i.kind, i.name, i.ok, i.error ?? ''])).toEqual([
+      ['データソース', '新4（会計）', false, '接続できません'],
+      ['データの権限', '新4（会計）（管理者のほかのデータの権限を外す）', false, '「新4（会計）」を登録できなかったので、権限は外しません'],
+      ['データソース', '新5', true, ''],
+      ['データの権限', '新5（管理者のほかのデータの権限を外す）', true, ''],
+    ]);
+    // 新4 は作られず、新5 が 500 番になって、その権限だけを外した（501 は使われていない番号）
+    expect(api.state.graph.groups).toEqual({ '1': { '501': { data: { schemas: 'all', native: 'write' } } } });
+  });
+
+  it('記録に、外したグループの名前を残す（外さなかったときは null）', () => {
+    const log = { items: [], runs: [] };
+    expect(makeRegistrationRecord(rp, SITE, { via: 'session', email: 'admin@example.com' }, log, new Date(), GROUPS).revokedGroups).toEqual(['All Users', '閲覧者']);
+    expect(makeRegistrationRecord(rp, SITE, { via: 'session', email: 'admin@example.com' }, log, new Date()).revokedGroups).toBeNull();
   });
 });

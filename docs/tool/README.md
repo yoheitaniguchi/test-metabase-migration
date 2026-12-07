@@ -4,6 +4,7 @@ Metabase DB 移行支援ツール（`tool/`）の計画と記録を置く場所�
 
 | 文書 | 中身 |
 | --- | --- |
+| [setup.md](setup.md) | 環境構築手順（新人向け。道具、検証環境の起動と初期設定、ツールの起動、サイト定義、つなぐまで。各手順に確認ポイント） |
 | [plan.md](plan.md) | 実装計画（段階 1〜5 の作業と完了条件） |
 | [k11-assessment.md](k11-assessment.md) | K-11 見極め報告（既存アプリの殻と芯の線引き、移植の可否） |
 | [operations.md](operations.md) | 1-2 運用の細部（フォルダ構成、Issue・PR・CI・レビューの決まり） |
